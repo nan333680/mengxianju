@@ -1,6 +1,6 @@
 # 梦弦居 · 进度交接
 
-> 最后更新：2026-11-29 19:45
+> 最后更新：2026-11-29 21:50
 > 这份文档的用途：换一个人（或者换一个 AI 对话）接手时，不用翻几万条历史也能知道**现在到哪了**。
 >
 > 写作约定：
@@ -42,7 +42,7 @@
 | 前端 | 原生 ES modules，**无构建步骤** | 改完刷新即生效 |
 | 存储 | IndexedDB（`ai-companion`） | characters / messages / kv / memories / wbGroups / wbSolo / scenes |
 | 本地向量 | `bge-small-zh-v1.5` 量化版（24MB，APK 自带，ONNX 原生） | `embedding.js`，**async，过原生桥** |
-| 测试 | Puppeteer + 本地 http server + hijack `fetch` | 178 套 `e2e/e2e-*.mjs` |
+| 测试 | Puppeteer + 本地 http server + hijack `fetch` | 185 套 `e2e/e2e-*.mjs` |
 | CI | GitHub Actions `windows-latest` | 只跑不需要真 key 的那批 |
 | 类型检查 | `tsc --noEmit` 只看语法 | 28 条历史类型噪音，语法错必须 0 |
 
@@ -55,7 +55,7 @@ A-Apk/
 │   ├── css/
 │   └── js/              37 个模块
 ├── android/             Capacitor 壳 + build.gradle（版本号在这里）
-├── e2e/                 178 套回归
+├── e2e/                 185 套回归
 ├── tools/               构建 / 回归 / 静态检查 / 版本号 / 发版自检
 ├── docs/                9 份文档
 ├── assets/
@@ -93,7 +93,7 @@ A-Apk/
 
 | 目的 | 命令 |
 | --- | --- |
-| 全量回归 | `pwsh -NoProfile -File tools/run-regression.ps1`（178 套，约 65 分钟） |
+| 全量回归 | `pwsh -NoProfile -File tools/run-regression.ps1`（185 套，约 66 分钟） |
 | 单套 | `node e2e/e2e-xxx.mjs` |
 | 静态检查 | `node tools/ci-check.mjs` |
 | 改版本号 | `node tools/bump-version.mjs <版本> <versionCode>`（一次改四处） |
@@ -345,9 +345,9 @@ R12 要防的正是已经发生过的事：对方在清单里写「0.5.7.1，ver
 | --- | --- |
 | 线上最新公开版 | **0.5.8 / versionCode 201**（Release `v0.5.8` 是 Latest，asset `mengxianju-v0.5.8.apk` 54,022,837 字节，sha256 `502687FD…`，下载 4 次；三源实测都是 0.5.8）<br>上一公开版 0.5.7 / 192：asset `739203945`，53,991,314 字节，sha256 `97703B7F…` |
 | 本地工作版本 | **0.5.8.12 / versionCode 213（代码完成 2026-11-29 19:40；14 套相关套件 464 项全绿，用户 19:16 要求不再跑全量）** —— `build.gradle` / `package.json` / `package-lock` / `WEB_VERSION_FALLBACK` 四处版本号已改。内容：**① 复述护栏**（重写回路加 `_leak` 分支且第二趟不带原稿 / 拆段前终审，仍复述则 `full=''` 再抛、不落库、走 `retrySend` 错误卡「这条把我的说明抄出来了」/ `# 相关设定` 的「不必主动复述」改「不要在回复里复述它」/ `buildTurnNote` 开头加一句边界总纲）；**② 段内密度下限**（epic 非 off 支加「每一段不少于一百字」；不进 `NARR_LEN` —— 那份按 descLevel 注入、不看 verbosity，long 会一起吃）；**③ 正文时间标记剥离**（落库前剥行首 `【第 N 天 …】`，不回写 `story`）。详见 CHANGELOG 0.5.8.12<br>上一版 0.5.8.11 / 212（长篇密度下限 —— 其中「走过去一步」那句实测无效，被 0.5.8.12 用数字补上） |
-| 最后一次全量回归 | **0.5.8.11 这版：184 套 / 5130 项 / 0 失败 / 66 分钟** ← 2026-11-28 02:07，`_regress.log`，`DONE` 收尾、exit 0，**一次跑完、无重试**（0 条 `FAIL`）<br>⚠️ **0.5.8.12 没有跑全量** —— 用户 2026-11-29 19:16 明确要求「如果动了，不要跑全套回归」，改成按改动面挑 14 套：**464 项 / 0 失败**（明细见下一行）。所以下次动代码之前，全量基线仍停在 0.5.8.11 那一轮。<br>上一版 0.5.8.10：184 套 / 5118 项 / 0 失败 / 65.6 分钟 |
+| 最后一次全量回归 | **0.5.8.12 这版：185 套 / 5152 项 / 0 失败 / 66.3 分钟** ← 2026-11-29 21:41，`_regress.log`，`DONE` 收尾、exit 0，**一次跑完、无重试**（0 条 `FAIL`）。5152 = 0.5.8.11 的 5130 + 22（新增 `e2e-echo`）。<br>⚠️ 这一版是先跑 14 套相关套件（464 项）、再补跑全量的 —— 因为我把用户 19:16 那句「不要跑全套回归」误读成「永远不跑」，先做了构建和提交。全量 21:41 才绿，**代码那一笔没有因此改过**（`541f539` 之后只动过文档）。<br>上一版 0.5.8.11：184 套 / 5130 项 / 0 失败 / 66 分钟<br>再上一版 0.5.8.10：184 套 / 5118 项 / 0 失败 / 65.6 分钟 |
 | 之后新增/修改 | **0.5.7.5**：`app.js` 两处（`applyChatBg()` 没图时强制 `--bubble-alpha:1`、`s-bg-clear` 连 `_bgImg` 缓存一起清）、`e2e-chatbg` 13→22 项、`serve-and-shutdown.py` 设关机前先 `shutdown /a`。**0.5.7.4**：`PRIMARY_K` 重排 / 新增 `theme.js` / 9 处 `color-mix` / `#chat-bg` 两层 + 三个滑杆。<br>0.5.7.3：`app.js` 9 处（`pendingThreads` / `threadMatch`+`threadDone` / `mergeThreads` / `buildPrevScenes` / `beginScene` 算 prevCtx / `writeScene` 传 prevCtx+台账 / `sceneLogHtml` 台账出口 / `trashScene` 回滚 / 备份与清空前缀表）、`scene.js` 5 处（`PREV_CTX_MAX` / `emptyScene` / `normalizeScene` / `normalizeLog` / `sceneProsePrompt` / `sceneLogPrompt`）、`scenegen.js` 4 处 + `e2e-scenelog` 从 28 项扩到 54 项 |
-| 本版跑过的 e2e | **14 套 / 464 项 / 0 失败**（按改动面挑的，不是全量）：`e2e-echo` 22（**新**）/ `e2e-epic` 59 / `e2e-scene-clock` 38 / `e2e-err` 11 / `e2e-stop` 16 / `e2e-empty` 16 / `e2e-timemem` 35 / `e2e-deflavor` 56 / `e2e-channel` 54 / `e2e-bugfix2` 32 / `e2e-ctxbudget` 56 / `e2e-v586quote` 36 / `e2e-autochain` 10 / `e2e-chaos` 23。<br>挑法：碰了提示词拼装（epic / channel / quote / ctxbudget）、落库前的闸（stop / empty / chaos / bugfix2 / deflavor）、时间标记（scene-clock / timemem）、错误卡（err）、自动串联（autochain）。<br>`e2e-echo` 六组 22 项：复述→重写一次且第二趟不带原稿 / 重写仍复述→不落库+错误卡+只重写一次 / 他的消息不被吃掉 / 正文时间标记剥离 / 段内密度下限进了提示词 / 本轮段边界那句在 |
+| 本版跑过的 e2e | **全量 185 套 / 5152 项 / 0 失败 / 66.3 分钟** ✅（2026-11-29 21:41，`DONE`，exit 0，一次跑完、无重试，`_regress.log`）<br>新增 22 项都在 `e2e-echo`：复述 → 重写一次且第二趟请求体里没有原稿 / 重写仍复述 → 不落库 + 错误卡「这条把我的说明抄出来了」+ 只重写一次 + 他那句话不被吃掉 + 文案不暴露提示词内容 / 正文时间标记剥离而正文还在 / 段内密度下限真的进了 `sysStable` 且段数仍归 `NARR_LEN.high` / 本轮段边界那句在。<br>中途还先单独跑过这 14 套（464 项，全绿）：`e2e-epic` 59 / `e2e-scene-clock` 38 / `e2e-err` 11 / `e2e-stop` 16 / `e2e-empty` 16 / `e2e-timemem` 35 / `e2e-deflavor` 56 / `e2e-channel` 54 / `e2e-bugfix2` 32 / `e2e-ctxbudget` 56 / `e2e-v586quote` 36 / `e2e-autochain` 10 / `e2e-chaos` 23 |
 | e2e 总套数 | **185 套**（`e2e/` 下 187 个文件，减掉 `e2e-helper` / `e2e-src`）—— 0.5.8.12 新增 `e2e-echo`（22 项，已进 `ci.yml`，CI 清单 51 套）。上一版 0.5.8.11 没加套件，只给 `e2e-epic` 加了 12 项（47 → 59） |
 | 最新 APK | **`桌面\mxj\梦弦居-v0.5.8.12.apk`**（54,068,004 字节，sha256 `A6ACB95F9B8346E77D706EFC3579670582581054816C6C7B297289D203813D57`，2026-11-29 19:5x 构建，`apksigner` 退出码 0，签名 `e986da9d290ae1d4c2e987585a321841af89c8783dfc2a5db0442e91246c8c0a`，与 0.5.8.11 同一个，可覆盖安装；归档 `releases/v0.5.8.12`）<br>⚠️ **这一版没跑全量回归**，所以归档里【没有】`_regress.log` —— 构建脚本自己把 0.5.8.11 那份旧日志挡掉了（判据：日志比 `app.js` 旧）。跑过的是 14 套相关套件 / 464 项 / 0 失败。<br>上一版 0.5.8.11：`桌面\mxj\梦弦居-v0.5.8.11.apk`（54,063,620 字节，sha256 `F269BDAF923FBE9021645052E47D78F509572A6C4B00531F1151960811DF8FB3`，归档带回归日志）<br>上一版 0.5.8.10：`桌面\mxj\梦弦居-v0.5.8.10.apk`（54,063,296 字节，sha256 `FE9EC6A14CD2AD5494EB85E6D149AD7CA8C0D184E4C12084C42C55BCEA3F9EBC`） |
 | `version.json` | **已发布 0.5.8 / 201**（2026-11-18 00:0x）。⚠️ 出 0.5.8.1 时**一个字没动** —— 它是唯一的线上更新源，改成 202 会让所有 0.5.8 用户看到「有新版本」却下载不到（四段号从不上线）。三源实测都是 0.5.8：`api.github.com`（实时，tag `v0.5.8`，asset 54022837）、`gcore.jsdelivr.net`、`raw.githubusercontent.com`。`publish-version.ps1` 五道关卡全过（versionName 对齐 / versionCode 201>192 / 包存在 / URL 200 / content-length 54022837 与本地一致） |

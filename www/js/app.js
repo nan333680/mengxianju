@@ -7682,6 +7682,77 @@ function markHistoryTime(list) {
   return marked ? out : list;
 }
 
+// ---------- 检测「她把给我的说明抄成了回复」（0.5.8.12）----------
+//
+// 起因（0.5.8.11 备份，古明地恋 idx51，2026-11-28 18:24）：用户说了一句
+// 「环境刷新，她和自己身上的衣服和其他的都回来了，像是什么都没发生过一样，如果没有灵魂印记的话」，
+// 她回了 2388 字 —— 从「# 相关设定」一路抄到「# 这几样这一轮别再用」，
+// 连世界书正文、时间、记忆条目都在里面。usage completion 1757，是模型自己生成的。
+// 逐字比对：17 句特征句有 16 句在 persona.js 里原样存在。
+//
+// 为什么分「至少两条特征」而不是一条：
+//   正文里完全可能出现「第 1 天记下」这种正常句子（她在数日子），
+//   也可能出现「你自己回复时不要写这种标记」这种引用。命中一条不能杀。
+//   而真复述必然连标题带引导句一起抄 —— 实测那一条命中 5 条以上。
+const ECHO_SIGS = [
+  /这些是背景设定/,
+  /你自己回复时不要写这种标记/,
+  /这是你们对话内的剧情时间/,
+  // ⚠️ 只认【行首】的标题，不认行中间的。用 [ \t]* 而不是 \s*：
+  //    \s 会跨行，于是「……说完这句。\n# 相关设定」这种正文里的小标题也会被算上 ——
+  //    那正是我们要抓的，但「上一段结尾换行 + 下一段以 # 开头」的 markdown 强调会误伤。
+  /^[ \t]*#{1,3}[ \t]*(相关设定|现在的时间|本轮要求|你这会儿的样子|历史里的时间标记)/m,
+  /第[ \t]*[0-9０-９一二三四五六七八九十百]+[ \t]*天记下[:：]/,
+];
+
+/**
+ * 这条回复像不像「把本轮段整段复述了」。
+ * @param {string} text
+ * @returns {boolean}
+ */
+function looksLikePromptEcho(text) {
+  const t = String(text || '');
+  if (!t) return false;
+  let hit = 0;
+  for (const re of ECHO_SIGS) {
+    if (re.test(t)) hit++;
+    if (hit >= 2) return true;
+  }
+  return false;
+}
+
+// 她自己在正文里写出来的时间标记（B2，0.5.8.12）。
+//
+// 来源：markHistoryTime 只往【请求里的历史副本】拼「【第 3 天 傍晚 18:50】」，
+//       从不落库 —— 所以正文里出现，只能是模型照着历史里的样子学的。
+//       提示词里明明写了「你自己回复时不要写这种标记」，没管住：例子比禁令有力。
+//
+// 只认【行首】的、且括号里带「第 N 天」/「Day N」的：
+//   · 行首 —— 正文中间方括号多半是她自己的旁白（【笑声】），不能碰；
+//   · 必须带第 N 天 —— 同上，光有【】不算。
+const ECHO_STAMP = /^[ \t]*【[^】]{0,60}?(?:第[ \t]*[0-9０-９一二三四五六七八九十百]+[ \t]*天|Day[ \t]+\d+)[^】]{0,40}】[ \t]*/;
+
+/**
+ * 剥掉她写进正文的时间标记。剥完变空就原样返回（同 deflavorFor 的规矩：
+ * 宁可留一句多余的，也不能让这一条凭空消失）。
+ * @param {string} text
+ * @returns {string}
+ */
+function stripEchoStamp(text) {
+  const t = String(text || '');
+  if (!t) return t;
+  let changed = false;
+  const lines = t.split('\n').map(line => {
+    const m = line.match(ECHO_STAMP);
+    if (!m) return line;
+    changed = true;
+    return line.slice(m[0].length);
+  });
+  if (!changed) return t;
+  const joined = lines.join('\n').replace(/^[ \t]*\n/, '').replace(/\n{3,}/g, '\n\n').trim();
+  return joined || t;
+}
+
 /**
  * 模型回了空白/纯标点时的兜底接话（v1.21.23）。
  *
@@ -9242,24 +9313,43 @@ let namedInText = false;
       // ⚠️ 有放弃上限（0.5.3.4 复查）：连续两次补不到就只靠提示词，见上面 innerMiss 的注释。
       const _miss = innerMiss.get(myCharId) || 0;
       const _needInner = !innerSeen && _miss < 2 && !/\*[^*\n]{1,300}\*/.test(full);
-      // v0.5.5.3：原来还有第三个条件 —— 评审说「两条以上毛病」或给了重写方向。
-      // 评审撤了，这条跟着走：现在只有「命中万能动作」和「缺星号那一层」会触发重写。
-      if (_th.length || _needInner) {
+      // 第三个重写条件（0.5.8.12）：她把「本轮段」的说明整段抄成了回复。
+      //
+      // 为什么不干脆判失败、直接弹错误卡：这一条还没写完就放弃，等于把他那一句白发了。
+      // 先给模型一次「同一个场景重写」的机会，重写完还抄才判失败 —— 这和
+      // 0.5.3.4 处理「万能动作」是同一套判断：不指望提示词拦住，写完发现就重写。
+      // 只重写一次，理由同上（边际收益低、每多一次多等十几秒、多花一份钱）。
+      const _echo = looksLikePromptEcho(full);
+      // v0.5.5.3：原来还有第四个条件 —— 评审说「两条以上毛病」或给了重写方向。
+      // 评审撤了，这条跟着走。
+      if (_th.length || _needInner || _echo) {
         const asks = [];
         if (bad.length) asks.push('用了「' + bad.join('」「')
           + '」，这些是模板动作，不是这个角色此刻真会做的 —— 把这些写法全换掉，'
           + '写她这会儿手里在拿什么、身上哪儿不舒服、刚才那个动作还没做完');
         if (_needInner) asks.push('整条里没有那一层没说出口的心里话 —— 补一句，'
           + '单独用一对 * 包住（形如 *……*，一句就够，不要用两个星号）');
-        console.warn('[重写] ' + (bad.length ? '命中万能动作 ' + bad.join(' / ') : '缺星号那一层')
-          + ' —— 要求重写一次');
+        if (_echo) asks.push('你上一条把系统给你的那段说明整段抄了出来 —— '
+          + '那些是给你看的参考，不是你要写的内容');
+        const _why = _echo ? '提示词复述'
+          : (bad.length ? '命中万能动作 ' + bad.join(' / ') : '缺星号那一层');
+        console.warn('[重写] ' + _why + ' —— 要求重写一次');
         try {
-          const retryMsgs = apiMsgs.concat([
-            { role: 'assistant', content: full },
-            { role: 'user', content: '（上面这条不合格：' + asks.join('；')
-              + '。同一个场景、同一件事、同样的情绪，重写这一条。'
-              + '只输出重写后的完整消息，不要解释，不要提这条要求。）' }
-          ]);
+          // ⚠️ 复述这一路【不把原稿发回去】（0.5.8.12）：原稿本身就是那 2388 字的泄漏示范，
+          //    带上它等于把要它别学的东西再喂一遍，输入还翻倍（第一趟已经 13024 token）。
+          //    另外两路仍要带 —— 要指出「哪几句用了模板动作」，它得看得见那几句。
+          const retryMsgs = _echo
+            ? apiMsgs.concat([
+                { role: 'user', content: '（上一条不合格：' + asks.join('；')
+                  + '。同一个场景、同一件事，重写这一条，直接从她的动作或台词开始。'
+                  + '只输出正文，不要解释，不要提这条要求。）' }
+              ])
+            : apiMsgs.concat([
+                { role: 'assistant', content: full },
+                { role: 'user', content: '（上面这条不合格：' + asks.join('；')
+                  + '。同一个场景、同一件事、同样的情绪，重写这一条。'
+                  + '只输出重写后的完整消息，不要解释，不要提这条要求。）' }
+              ]);
           let alt = '';
           // ⚠️ 必须收第二趟的 finish_reason（0.5.3.4 复查）：原来没传 onFinish，于是
           //    「重写版被 max_tokens 截断」会一路带着第一趟的 'stop' 混过关，
@@ -9288,8 +9378,11 @@ let namedInText = false;
           const okFn = fr2 !== 'length' && fr2 !== 'content_filter' && fr2 !== 'safety';
           const okTxt = !!alt && !/^[\s.…。，,、！!？?~～·]+$/.test(alt);
           const okTpl = !templateHits(alt).length;
+          // 复述过的那一轮，重写版也要过这一道（0.5.8.12）：
+          // 没有它，「重写成另一份复述」也会被当成合格版采用。
+          const okLeak = !looksLikePromptEcho(alt);
           const okInner = !_needInner || /\*[^*\n]{1,300}\*/.test(alt);
-          if (alt && okFn && okTxt && okTpl && okInner) {
+          if (alt && okFn && okTxt && okTpl && okLeak && okInner) {
             full = alt;
             // ⚠️ 不往气泡里写（v2 视觉）：重写版提前显示出来、随后又被打字动画顶掉，
             //    正好就是用户说的「先出一遍、消失、再出一遍」。气泡全程只留三个点。
@@ -9330,6 +9423,36 @@ let namedInText = false;
     // ⚠️ 放在【拆段之前】：拼好整条再按「分段发送」拆，形状和正常一轮一致。
     if (keepPrefix) {
       full = keepPrefix + '\n\n' + stripRepeatedHead(keepPrefix, full);
+    }
+
+    // 5) 落库前最后两道闸（0.5.8.12）。
+    //
+    // ⚠️ 为什么在这里判，而不是在下面那个落库循环里（核查报告写的是「三处写库点」）：
+    //    那个循环拿到的已经是 splitMessages 切完的碎片。2388 字的复述被切成三条之后，
+    //    每条只剩一两句特征串，命中数被稀释到阈值以下 —— 正好漏掉要抓的那一种。
+    //    要判就在整条还在的时候判。半段 / 中断那两路只可能是半截，判了也无害。
+    {
+      if (looksLikePromptEcho(full)) {
+        console.warn('[复述] 这一条把本轮段抄了出来（' + full.length + ' 字），不落库');
+        // ⚠️ 必须先清空 full 再抛：catch 里第一件事是取 half ＝ full.trim()，
+        //    留着它就会被当成「半段」落成「…（已中断）」—— 等于把这份复述换个名字
+        //    存起来，而它照样进历史、照样每轮回灌。
+        full = '';
+        // ⚠️ 用 name 而不是自定义字段（0.5.8.12）：errorkit 的 kindOfError 先认 name，
+        //    挂一个 .kind 上去会多一条 tsc 类型噪音（Error 上没有这个属性）。
+        const _leakErr = new Error('这条把系统说明抄出来了');
+        _leakErr.name = 'PromptEcho';
+        throw _leakErr;
+      }
+      // 她自己写进正文的时间标记（B2，0.5.8.12）：剥掉。
+      // ⚠️ 只剥、不把里面的时间写回 story —— 那个数字是她编的，
+      //    写回去等于奖励「自己编数字」（和注入里那句「不要自己编数字」正面冲突），
+      //    也会让时间条在她胡写的时候无故跳一格。
+      const _noStamp = stripEchoStamp(full);
+      if (_noStamp !== full) {
+        console.warn('[复述] 正文里带着时间标记，剥掉 ' + (full.length - _noStamp.length) + ' 字');
+        full = _noStamp;
+      }
     }
 
     // 4) 拆成要落库的几段
@@ -22931,7 +23054,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.8.11';
+const WEB_VERSION_FALLBACK = '0.5.8.12';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

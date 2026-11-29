@@ -28,6 +28,9 @@ export const ERR_KIND = {
   block: 'block',         // 服务商内容拦截
   tooLong: 'tooLong',     // 上下文超长
   aborted: 'aborted',     // 用户自己按了停止
+  // 提示词复述（0.5.8.12）：她把「本轮段」的说明当成正文抄出来了。
+  // 不是接口问题，但也不能当成功落库 —— 这条内容一旦进历史，往后每轮都在回灌。
+  echo: 'echo',
   unknown: 'unknown'
 };
 
@@ -98,6 +101,13 @@ const T = {
     steps: ['已经试着少带几段历史，还是不行', '那就「从头聊」或者把这段收个尾再往下写'],
     actions: ['retry', 'copy']
   },
+  // ⚠️ 文案不暴露提示词内容（0.5.8.12）：只说她抄了「我的说明」，
+  //    不写具体是哪几句 —— 卡片会被截图、被复制进诊断，那些句子不该流出去。
+  echo: {
+    title: '这条把我的说明抄出来了',
+    steps: ['点「重试一次」会按同一个场景重写这一条', '只重写一次，不会一直循环；还这样就把这一轮拆小一点'],
+    actions: ['retry', 'copy']
+  },
   aborted: {
     title: '已停止',
     steps: [],
@@ -113,7 +123,9 @@ const T = {
 /** 哪些错误【不该】自动重试（清单 §3.1 表里明确「否」的那几行） */
 const NO_RETRY = new Set([
   ERR_KIND.auth, ERR_KIND.balance, ERR_KIND.perm, ERR_KIND.notfound,
-  ERR_KIND.param, ERR_KIND.quota, ERR_KIND.block, ERR_KIND.tooLong, ERR_KIND.aborted
+  ERR_KIND.param, ERR_KIND.quota, ERR_KIND.block, ERR_KIND.tooLong, ERR_KIND.aborted,
+  // 复述已经重写过一次了（0.5.8.12）：再自动重来一遍只是把钱烧在同一件事上。
+  ERR_KIND.echo
 ]);
 
 /**
@@ -144,6 +156,8 @@ export function kindOfStatus(status, detail) {
 export function kindOfError(err) {
   const name = String((err && err.name) || '');
   if (name === 'AbortError') return ERR_KIND.aborted;
+  // 提示词复述（0.5.8.12）：app.js 落库前判出来的，不是接口错误。
+  if (name === 'PromptEcho') return ERR_KIND.echo;
   const k = String((err && err.kind) || '');
   if (k) return k;
   const status = Number(err && err.status) || 0;

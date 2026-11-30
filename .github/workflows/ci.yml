@@ -161,13 +161,25 @@ jobs:
           # ⚠️ 两处必须一起改：这一份和 run-regression.ps1:70 起那几行是【两份独立实现】。
           #    第四、五种是 0.5.8.3 补的（channel / writer / viewmode 三套一直在漏），
           #    tools/ci-check.mjs 第 6 项会扫全仓库，防止再冒出第六种。
-          function Test-HasSummary($text) {
-            if ($text -match 'pass=(\d+)\s+fail=(\d+)') { return $true }
-            if ($text -match '通过\s+(\d+)\s*项[^0-9]*失败\s+(\d+)') { return $true }
-            if ($text -match '通过\s+(\d+)\s*/\s*失败\s+(\d+)') { return $true }
-            if ($text -match '(\d+)\s*项?\s*通过\s*[/／]\s*(\d+)\s*项?\s*失败') { return $true }
-            if ($text -match '通过\s+(\d+)\s*项\s*[/／]\s*失败\s+(\d+)\s*项?') { return $true }
-            return $false
+          # 同样那 5 种格式，但返回【失败数】而不是「有没有汇总行」。
+          # 为什么要它：e2e-v58fix / e2e-v587merge 有汇总行却没调 process.exit(fail?1:0)，
+          # 退出码恒 0 —— 只看 $code 会把它们的红记成绿（0.5.9 之后 e2e-update 进 CI 那次
+          # 撞见的：v587merge 明明有两条 FAIL，失败的套件数还是 1）。全量回归靠解析汇总行，
+          # 一直是好的；只有 CI 漏。
+          # 返回 -1 = 没有汇总行（实况型，或者崩在 puppeteer 层）。
+          function Get-SummaryFail($text) {
+            $pats = @(
+              'pass=(\d+)\s+fail=(\d+)',
+              '通过\s+(\d+)\s*项[^0-9]*失败\s+(\d+)',
+              '通过\s+(\d+)\s*/\s*失败\s+(\d+)',
+              '(\d+)\s*项?\s*通过\s*[/／]\s*(\d+)\s*项?\s*失败',
+              '通过\s+(\d+)\s*项\s*[/／]\s*失败\s+(\d+)\s*项?'
+            )
+            foreach ($p in $pats) {
+              $m = [regex]::Match($text, $p)
+              if ($m.Success) { return [int]$m.Groups[2].Value }
+            }
+            return -1
           }
           $fail = 0
           foreach ($s in $suites) {
@@ -177,32 +189,35 @@ jobs:
             $code = $LASTEXITCODE
             $out = if (Test-Path $tmp) { Get-Content $tmp -Raw -Encoding UTF8 } else { '' }
             Write-Host $out
+            $sumFail = Get-SummaryFail $out
             # 崩溃重试（v0.5.8.2 补）：和 tools/run-regression.ps1:86 同一个判据 ——
             # 【没有汇总行且退出码非 0】= 它在 puppeteer 层崩的（Navigation timeout /
             # detached Frame 那一类），整轮跑时会偶发，重试一次有意义；
             # 【断言失败绝不重试】—— 那有汇总行，是真信号，不会走到这个分支。
             # 原来 CI 里是裸 node：本地有兜底、线上没有，所以每次都得人肉重跑。
-            if ($code -ne 0 -and -not (Test-HasSummary $out)) {
+            if ($code -ne 0 -and $sumFail -lt 0) {
               Write-Host "::warning title=崩溃重试::$s 没有汇总行且退出码 $code —— 按 puppeteer 层崩溃重试一次"
               node "e2e/$s.mjs" *> $tmp
               $code = $LASTEXITCODE
               $out = if (Test-Path $tmp) { Get-Content $tmp -Raw -Encoding UTF8 } else { '' }
               Write-Host $out
+              $sumFail = Get-SummaryFail $out
             }
             Remove-Item $tmp -Force -ErrorAction SilentlyContinue
             # 红的时候让 annotation 直接写出是哪一套：否则页面上只有
             # 「Process completed with exit code 1.」，得下载整份日志才知道谁挂的
             # （v0.5.0 / v0.5.1 两轮都是这么查的）。
-            if ($code -ne 0) {
+            if ($code -ne 0 -or $sumFail -gt 0) {
               $fail++
               # v0.5.8.10：把失败的断言原文带进 annotation。
               # 起因：e2e-posecard 在 CI 里连红两次，而 job 日志要 admin 权限（403），
               # 页面上只剩一句"退出码 1"—— 白猜两轮，每轮二十分钟。
               # ::error:: 的消息里不能有换行，也不能有 ::，先洗掉。
               $why = (@($out -split "\r?\n") | Where-Object { $_ -match '^\s*FAIL|Error:|^汇总' } | Select-Object -Last 6) -join ' / '
+              if (-not $why -and $sumFail -gt 0) { $why = "汇总行报了 fail=$sumFail，但退出码是 0 —— 这套没调 process.exit(fail?1:0)" }
               if (-not $why) { $why = '(没有 FAIL 行，像是 puppeteer 层崩的)' }
               $why = ($why -replace '::', ':').Trim()
-              Write-Host ("::error title=e2e 失败::e2e/$s.mjs 退出码 $code :: " + $why)
+              Write-Host ("::error title=e2e 失败::e2e/$s.mjs 退出码 $code、汇总失败数 $sumFail :: " + $why)
             }
           }
           Write-Host "失败的套件数：$fail / $($suites.Count)"

@@ -261,3 +261,6 @@ console.log('');
 console.log('pageerror:', errs.length ? errs.slice(0, 5) : '无');
 console.log('pass=' + pass + ' fail=' + fail);
 await browser.close(); server.close();
+// 退出码要反映失败数：CI 的判定读 $LASTEXITCODE，不调这一行的话有 FAIL 也永远算绿
+// （全量回归那边靠解析汇总行，一直是好的 —— 只有 CI 会漏）。
+process.exit(fail ? 1 : 0);

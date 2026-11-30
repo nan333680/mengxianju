@@ -207,3 +207,5 @@ server.close();
 console.log('');
 console.log('========================================');
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
+// 退出码要反映失败数：CI 的判定读 $LASTEXITCODE，不调这一行的话有 FAIL 也永远算绿。
+process.exit(fail ? 1 : 0);

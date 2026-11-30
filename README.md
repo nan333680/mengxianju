@@ -434,15 +434,19 @@ App 顶部会有引导条提示。
 ### 重新构建
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1
+pwsh -File tools/build-apk.ps1
 ```
+
+> 必须用 `pwsh` 7，**不要用 Windows 自带的 `powershell`（5.1）**。仓库里的 `.ps1` 都是无 BOM 的，
+> 5.1 会把它们按 GBK 读：中文注释变乱码、引号配对被吃掉 —— 实测 `build-apk.ps1` 报 13 个
+> `Unexpected token`、`run-regression.ps1` 报 5 个、`publish-version.ps1` 报 21 个，一个都跑不起来。
 
 构建脚本会自动：同步 Web 资源 → 打签名 Release 包 → 校验版本号一致性 → 输出 APK。
 
-跑全部回归（178 套 e2e 串行，约 65 分钟）：
+跑全部回归（串行，**一小时上下**；套件还在加，别照抄数字 —— 当前 186 套）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\run-regression.ps1
+pwsh -File tools/run-regression.ps1
 ```
 
 改版本号（**只走这一条路**，别再拿字符串替换去动 `package-lock.json` —— v0.4.1 那次

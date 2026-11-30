@@ -2,7 +2,7 @@
   一键构建签名 Release APK。
 
   用法：
-    powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1
+    pwsh -File tools/build-apk.ps1
 
   ⚠️ 三个坑，都是踩过的：
     1) 仓库根不能用 $MyInvocation.MyCommand.Path —— 它给的是【脚本自己所在的目录】，
@@ -178,7 +178,7 @@ $assetName = "mengxianju-v" + $vn + ".apk"
 Write-Host ""
 Write-Host "   ⚠️ 仓库根的 version.json 没有动（构建 ≠ 发版）。" -ForegroundColor Yellow
 Write-Host "      发布时（Release 已建、APK 已传、curl 验到 200 之后）跑：" -ForegroundColor Yellow
-Write-Host ("        powershell -ExecutionPolicy Bypass -File tools\publish-version.ps1 -Version " + $vn) -ForegroundColor Yellow
+Write-Host ("        pwsh -File tools/publish-version.ps1 -Version " + $vn) -ForegroundColor Yellow
 Write-Host "   本次构建的说明（会进 version.json 的 notes）："
 if ($notes) { Write-Host ("     " + $notes) } else { Write-Host "   ⚠️ CHANGELOG 里没找到这一版的标题行，notes 会是空的" -ForegroundColor Yellow }
 

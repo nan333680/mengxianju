@@ -2,7 +2,7 @@
   发版：把仓库根的 version.json 指向【已经上传好的】那个 Release。
 
   用法：
-    powershell -ExecutionPolicy Bypass -File tools\publish-version.ps1 -Version 0.5.7.2
+    pwsh -File tools/publish-version.ps1 -Version 0.5.7.2
     ... -DryRun                只打印将要写什么，不动文件
     ... -SkipUrlCheck          不联网校验资产地址（没有代理时用；慎用）
     ... -Apk "C:\path\x.apk"   指定包（默认去归档目录和桌面找）

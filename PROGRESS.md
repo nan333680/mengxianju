@@ -98,7 +98,7 @@ A-Apk/
 | 静态检查 | `node tools/ci-check.mjs` |
 | 改版本号 | `node tools/bump-version.mjs <版本> <versionCode>`（一次改四处） |
 | 校验版本号 | `node tools/bump-version.mjs --check` |
-| 构建 APK | `powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1` |
+| 构建 APK | `pwsh -File tools/build-apk.ps1` |
 | 发布自检 | `node tools/release-check.mjs` |
 | 同步到 Android | `npm run sync` |
 

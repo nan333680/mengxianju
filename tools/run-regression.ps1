@@ -6,16 +6,16 @@
      去解码这些字节，把注释里的引号和括号吃掉，然后在第 57 行附近报
      「Unexpected token '$('  in expression or statement」—— 一套都跑不起来，
      而且报错行号和真实内容对不上，很容易以为是文件坏了。
-     （和 build-apk.ps1 正好相反：那个必须带 BOM。两个脚本对编码的要求不同，
-      这一点最容易记混，所以各写在自己文件里。）
+     （pwsh 7 按 UTF-8 读，带不带 BOM 都能跑，所以别为了迁就 5.1 去补 ——
+      补了也只过「能解析」这一关，npx 那个坑（见 build-apk.ps1）照样卡住。）
 
   ⚠️ 必须串行：每套自己起一个 http server 并驱动一个 Chrome 实例，
      并发跑会互相抢 Chrome，报 "Navigating frame was detached" /
      "LifecycleWatcher terminated"，结果是随机的假失败。
 
   用法：
-    powershell -ExecutionPolicy Bypass -File tools\run-regression.ps1
-    powershell -ExecutionPolicy Bypass -File tools\run-regression.ps1 -Only "e2e-mem*.mjs"
+    pwsh -NoProfile -File tools/run-regression.ps1
+    pwsh -NoProfile -File tools/run-regression.ps1 -Only "e2e-mem*.mjs"
 
   结果同时写进 _regress.log（每套一行 + 末尾汇总 + DONE 结尾）。
 #>

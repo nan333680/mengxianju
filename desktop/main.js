@@ -1,0 +1,385 @@
+// 梦弦居桌面端 —— Electron 壳
+//
+// 三种模式：
+//   默认      正式运行：显示窗口，不退出
+//   --probe   探针页（probe/index.html），3 秒后退出
+//   --once    加载真实 www，打印渲染结果后退出（打包验证用，无窗口）
+//
+// 顺序不能错：registerSchemesAsPrivileged 与 setPath 必须在 ready 之前，
+// protocol.handle 必须在 ready 之后。
+
+const { app, protocol, net, BrowserWindow, screen, dialog, session } = require('electron')
+const path = require('node:path')
+const fs = require('node:fs')
+const os = require('node:os')
+const { pathToFileURL } = require('node:url')
+
+const PROBE = process.argv.includes('--probe')
+const ONCE = process.argv.includes('--once')
+const HEADLESS = PROBE || ONCE
+
+const ROOT = PROBE ? path.join(__dirname, 'probe') : path.join(__dirname, '..', 'www')
+
+// 日志必须可写 —— 打包后 __dirname 在 app.asar 里，是只读的。
+const LOG = path.join(app.getPath('userData'), 'main.log')
+try { fs.writeFileSync(LOG, '') } catch {}
+function log(...args) {
+  const line = args.map(a => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
+  // 只写文件。不要写 stdout：electron.exe 是 GUI 程序，父进程没接管道时会 EPIPE，
+  // 而 EPIPE 是异步 emit 的 error 事件，try/catch 抓不住，会弹「A JavaScript error occurred」。
+  try { fs.appendFileSync(LOG, line + '\n') } catch {}
+}
+
+process.on('uncaughtException', (e) => {
+  try { fs.appendFileSync(LOG, '[uncaught] ' + ((e && e.stack) || e) + '\n') } catch {}
+})
+process.stdout.on('error', () => {})
+
+// CSP：自写壳默认没有，这个头必须自己加。策略抄 capawesome 的那套，
+// 已核对 www/ 满足前提：单个 type="module" 脚本、0 处 eval、0 个 inline handler、0 个 iframe、0 个 Worker。
+// connect-src 的 https: 是协议级通配，15 个外部域 + 用户自配的 LLM endpoint 全通。
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' blob:",
+  // 必须含 http:。api.js:78 内置 Ollama 预设就是 http://localhost:11434/v1，
+  // api.js:82 还教用户填局域网 IP。只放 https: 等于把本地模型端点挡死。
+  "connect-src 'self' https: wss: http:",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join('; ')
+
+// --- ready 之前 -----------------------------------------------------------
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+  }
+])
+
+// 数据落点（D7 已定）：文档\梦弦居\数据
+//
+// ⚠️ 关键：**第一次选完就记住，之后不再重新探测**。
+// 每次启动重判会产生「双库」——OneDrive 锁住目录那天回落到 AppData 空库，
+// 用户看到的是「角色全没了」；第二天恢复又切回来。数据没丢，但用户经历两次惊吓，
+// 中间在新库聊的内容也再也找不回来。
+const DATA_PREF = path.join(app.getPath('userData'), 'data-dir.json')
+
+function dataDirArg() {
+  const eq = process.argv.find((a) => a.startsWith('--data-dir='))
+  if (eq) return eq.slice('--data-dir='.length)
+  const i = process.argv.indexOf('--data-dir')
+  if (i >= 0 && process.argv[i + 1]) return process.argv[i + 1]
+  return process.env.MXJ_DATA_DIR || null
+}
+
+function readDataPref() {
+  try {
+    const j = JSON.parse(fs.readFileSync(DATA_PREF, 'utf8'))
+    if (j && typeof j.dir === 'string' && j.dir) return j.dir
+  } catch {}
+  return null
+}
+
+function writeDataPref(dir) {
+  try {
+    fs.mkdirSync(path.dirname(DATA_PREF), { recursive: true })
+    fs.writeFileSync(DATA_PREF, JSON.stringify({ dir }, null, 2))
+  } catch (e) {
+    log('[warn] 写 data-dir.json 失败：' + e.message)
+  }
+}
+
+/** 真的写一次才算数。unlink 失败不算「不可写」—— 杀软/索引器恰好锁住文件而已。 */
+function isWritable(dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const probe = path.join(dir, '.write-test')
+    fs.writeFileSync(probe, '')
+    try { fs.unlinkSync(probe) } catch (e) { log('[warn] 探针文件删不掉（目录仍可用）：' + e.message) }
+    return true
+  } catch (e) {
+    log('[warn] 目录不可写 ' + dir + ' ：' + e.message)
+    return false
+  }
+}
+
+/** 记住的目录为什么打不开。返回 null = 可用。 */
+function checkSavedDir(dir) {
+  if (!fs.existsSync(dir)) return '目录不存在了'
+  try {
+    fs.accessSync(dir, fs.constants.W_OK)
+  } catch {
+    return '目录不可写'
+  }
+  return null
+}
+
+function pickDataDir() {
+  // 探针 / 自动化：临时目录，且**不写 pref**，免得污染正式选择
+  if (HEADLESS) {
+    const dir = path.join(os.tmpdir(), 'mengxianju-desktop-probe')
+    try { fs.mkdirSync(dir, { recursive: true }) } catch {}
+    return { dir, fallback: null, source: 'headless' }
+  }
+
+  // 显式指定（--data-dir / MXJ_DATA_DIR）：尊重，不回落。便携版将来用同一个开关。
+  const forced = dataDirArg()
+  if (forced) {
+    const dir = path.resolve(forced)
+    if (!isWritable(dir)) {
+      log('[error] 指定的数据目录不可用：' + dir)
+      // 静默跳过会得到一个「能开但数据层坏」的应用（renderer 抛 DOMException），
+      // 比直接退出更糟。这里明确失败。
+      if (!HEADLESS) {
+        dialog.showErrorBox(
+          '数据目录不可用',
+          '写不进这个目录：\n' + dir + '\n\n换一个可写的目录，或去掉 --data-dir / MXJ_DATA_DIR。'
+        )
+      }
+      app.exit(1)
+      return { dir, fallback: null, source: 'arg', unusable: true }
+    }
+    // 便携版：把这次指定的位置记成长期选择。
+    // 不加这个开关，用户双击 exe（而不是快捷方式）时参数就丢了，会掉回文档目录 —— 等于换库。
+    if (process.argv.includes('--data-dir-persist') || process.env.MXJ_DATA_DIR_PERSIST === '1') {
+      writeDataPref(dir)
+      log('[data] 已记为长期数据目录：' + dir)
+    }
+    return { dir, fallback: null, source: 'arg' }
+  }
+
+  // 已记住：直接用，**不重新探测**，也**不偷偷换库**。
+  // 打不开就停下来 —— 但必须给出路，否则用户的下一步一定是「重装试试」，
+  // 而重装会清掉 %APPDATA% 里的 data-dir.json，那才是真的找不回来。
+  const saved = readDataPref()
+  if (saved) {
+    const why = checkSavedDir(saved)
+    if (why) {
+      log('[fatal] 已记住的数据目录不可用（' + why + '）：' + saved)
+      if (!HEADLESS) {
+        dialog.showErrorBox(
+          '数据目录打不开',
+          '原来的数据目录：\n' + saved + '\n\n' +
+          '原因：' + why + '\n\n' +
+          '常见是这三种：OneDrive 等云盘正在同步 / 目录权限被改 / 盘符（移动硬盘）没接上。\n\n' +
+          '修好它再打开这个应用，数据会原样回来。\n' +
+          '⚠️ 不要删除这个目录，也不要重装 —— 重装会清掉记录这个位置的配置。'
+        )
+      }
+      app.exit(1)
+      return { dir: saved, fallback: null, source: 'pref', unusable: true }
+    }
+    return { dir: saved, fallback: null, source: 'pref' }
+  }
+
+  // 首次：探测文档目录，结果写进 pref，之后就不再改
+  const wanted = path.join(app.getPath('documents'), '梦弦居', '数据')
+  if (isWritable(wanted)) {
+    writeDataPref(wanted)
+    return { dir: wanted, fallback: null, source: 'first' }
+  }
+  const fallback = path.join(app.getPath('userData'), '数据')
+  try { fs.mkdirSync(fallback, { recursive: true }) } catch {}
+  writeDataPref(fallback)
+  log('[warn] 文档目录不可用，首次落点改为 ' + fallback)
+  return { dir: fallback, fallback, source: 'first-fallback' }
+}
+
+const picked = pickDataDir()
+const DATA_DIR = picked.dir
+app.setPath('sessionData', DATA_DIR)
+
+// 哨兵：sessionData 掉回默认值 = 上面那行没生效（改代码时被吃掉、或 API 行为变了）。
+// 这种错最要命的地方是「应用照常能跑」，所以必须显式停。
+if (!HEADLESS && !picked.unusable && app.getPath('sessionData') === app.getPath('userData')) {
+  log('[fatal] sessionData 没生效，仍是 userData')
+  dialog.showErrorBox('数据落点异常', '数据目录设置没有生效，为避免写进错误的位置，应用已停止。\n\n请看 main.log。')
+  app.exit(1)
+}
+
+// 单实例锁：两个进程同时写同一个 LevelDB 会锁冲突 / 数据损坏
+const STATE_FILE = path.join(app.getPath('userData'), 'window-state.json')
+let mainWin = null
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWin) return
+    if (mainWin.isMinimized()) mainWin.restore()
+    mainWin.show()
+    mainWin.focus()
+  })
+
+  // --- ready 之后 ---------------------------------------------------------
+  app.whenReady().then(async () => {
+    // 只给明文 http 补 CORS 头 —— 要救的只有「自建本地服务白名单里没有 app://mxj」这一种场景。
+    // 官方 API（DeepSeek / OpenAI / OpenRouter）本来就回正确的 ACAO，不补。
+    //
+    // ⚠️ 这个 ['*'] 和 CSP 的 frame-src 'none' 是一对：哪天要嵌任何外部内容
+    //    （Markdown 外链预览 / 图床直链 / 内嵌网页），两条必须同时重新评估。
+    session.defaultSession.webRequest.onHeadersReceived(
+      { urls: ['http://*/*'] },
+      (details, cb) => cb({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'access-control-allow-origin': ['*'],
+          'access-control-allow-methods': ['GET, POST, OPTIONS'],
+          // allow-headers 不支持通配，必须逐项列。各家 SDK 还会带 x-stainless-* 之类。
+          'access-control-allow-headers': ['authorization, content-type, x-api-key, x-stainless-lang, x-stainless-arch']
+        }
+      })
+    )
+
+    protocol.handle('app', async (req) => {
+      const url = new URL(req.url)
+      let rel = decodeURIComponent(url.pathname)
+      // app://mxj/ 要映射到 index.html，否则 net.fetch 拿到的是目录
+      if (rel === '/' || rel === '') rel = '/index.html'
+      const filePath = path.normalize(path.join(ROOT, rel))
+      // 前缀匹配必须带分隔符，否则 C:\...\www-evil 也能过
+      if (filePath !== ROOT && !filePath.startsWith(ROOT + path.sep)) {
+        return new Response('forbidden', { status: 403 })
+      }
+      const res = await net.fetch(pathToFileURL(filePath).toString())
+      const headers = new Headers(res.headers)
+      headers.set('Content-Security-Policy', CSP)
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+    })
+
+    log('[probe] mode        =', PROBE ? 'probe' : ONCE ? 'once' : 'normal')
+    log('[probe] userData    =', app.getPath('userData'))
+    log('[probe] sessionData =', app.getPath('sessionData'))
+    log('[probe] root        =', ROOT)
+
+    const win = new BrowserWindow({
+      show: false,
+      width: 1000,
+      height: 700,
+      ...restoreBounds(),
+      webPreferences: { contextIsolation: true }
+    })
+    mainWin = win
+
+    win.webContents.on('console-message', (event) => {
+      // level 记进去：将来 renderer 报错时，日志里能分出 console.log 和 console.error
+      log('[renderer:' + (event && event.level != null ? event.level : '?') + ']', event.message)
+    })
+    win.webContents.on('render-process-gone', (_e, d) => log('[gone] ' + JSON.stringify(d)))
+    win.webContents.on('unresponsive', () => log('[unresponsive]'))
+    win.on('closed', () => { mainWin = null; log('[win-closed]') })
+    app.on('before-quit', () => log('[before-quit]'))
+    app.on('will-quit', () => log('[will-quit]'))
+    win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+      log('[fail] ' + code + ' ' + desc + ' ' + url)
+    })
+
+    // 正式模式才显示窗口
+    if (!HEADLESS) {
+      win.once('ready-to-show', () => {
+        if (restoreState() && restoreState().maximized) win.maximize()
+        win.show()
+        log('[win] shown at ' + JSON.stringify(win.getBounds()))
+        if (picked.fallback) {
+          // 放 setTimeout 0：模态框会在 show() 里卡住首帧
+          setTimeout(() => dialog.showMessageBox(win, {
+            type: 'warning',
+            title: '数据目录',
+            message: '「文档\梦弦居\数据」不可写，数据已改存到：',
+            detail: picked.fallback + '\n\n原因附近的日志在 main.log。把文档目录的权限或云盘同步关掉后，重开即可回到原位置。',
+            buttons: ['知道了']
+          }), 0)
+        }
+      })
+      win.on('close', () => saveWindowState(win))
+    }
+
+    try {
+      log('[stage] before loadURL')
+      await win.loadURL('app://mxj/index.html')
+      log('[probe] loadURL ok')
+    } catch (e) {
+      log('[probe] loadURL FAIL ' + (e && e.message))
+    }
+
+    if (!HEADLESS) return   // 正式模式：交给窗口，用户关窗才退
+
+    if (!PROBE) {
+      log('[stage] waiting 2500ms')
+      await new Promise((r) => setTimeout(r, 2500))
+      try {
+        const info = await win.webContents.executeJavaScript(`
+          (async () => {
+            const o = {
+              origin: location.origin,
+              nodes: document.querySelectorAll('*').length,
+              bodyLen: document.body.innerHTML.length,
+              mods: [...document.querySelectorAll('script[type=module]')].map(s => s.src),
+              imgs: document.images.length
+            }
+            try {
+              const r = await fetch(location.href)
+              o.csp = r.headers.get('content-security-policy') || '(空)'
+            } catch (e) { o.csp = 'ERR ' + e.message }
+            try { eval('1'); o.evalBlocked = false } catch (e) { o.evalBlocked = true }
+            // 必须用「非简单请求」测：GET 不发预检，会得到假绿。
+            // 带上 Authorization + JSON body 才会走 OPTIONS 预检。
+            try {
+              const r = await fetch('http://127.0.0.1:11434/v1/chat/completions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer test' },
+                body: JSON.stringify({ model: 'x', messages: [] })
+              })
+              o.httpProbe = 'status ' + r.status
+            } catch (e) { o.httpProbe = 'rejected: ' + e.message }
+            return JSON.stringify(o)
+          })()
+        `)
+        log('[www] ' + info)
+      } catch (e) {
+        log('[www] executeJavaScript FAIL ' + (e && e.message))
+      }
+    }
+
+    setTimeout(() => {
+      log('[probe] done, quitting')
+      app.quit()
+    }, PROBE ? 3000 : 500)
+  })
+
+  app.on('window-all-closed', () => {
+    app.quit()
+  })
+}
+
+// --- 窗口状态持久化 -------------------------------------------------------
+function restoreState() {
+  try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) } catch { return null }
+}
+
+function restoreBounds() {
+  const s = restoreState()
+  if (!s || typeof s.x !== 'number' || typeof s.width !== 'number') return {}
+  // 校验：存的位置在当前屏幕之外（拔了显示器）就回落默认居中
+  try {
+    const ok = screen.getAllDisplays().some((d) => {
+      const a = d.workArea
+      return s.x < a.x + a.width && s.x + s.width > a.x && s.y < a.y + a.height && s.y + s.height > a.y
+    })
+    if (!ok) return {}
+  } catch { return {} }
+  return { x: s.x, y: s.y, width: s.width, height: s.height }
+}
+
+function saveWindowState(win) {
+  try {
+    const b = win.getNormalBounds ? win.getNormalBounds() : win.getBounds()
+    fs.writeFileSync(STATE_FILE, JSON.stringify({ ...b, maximized: win.isMaximized() }))
+  } catch {}
+}

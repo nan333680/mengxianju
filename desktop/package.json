@@ -1,0 +1,14 @@
+{
+  "name": "mengxianju-desktop",
+  "version": "0.0.10-1",
+  "private": true,
+  "description": "梦弦居 Windows 桌面端（Electron 壳）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "probe": "electron . --probe"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

@@ -437,9 +437,9 @@ App 顶部会有引导条提示。
 pwsh -File tools/build-apk.ps1
 ```
 
-> 必须用 `pwsh` 7，**不要用 Windows 自带的 `powershell`（5.1）**。仓库里的 `.ps1` 都是无 BOM 的，
-> 5.1 会把它们按 GBK 读：中文注释变乱码、引号配对被吃掉 —— 实测 `build-apk.ps1` 报 13 个
-> `Unexpected token`、`run-regression.ps1` 报 5 个、`publish-version.ps1` 报 21 个，一个都跑不起来。
+> 必须用 `pwsh` 7，**不要用 Windows 自带的 `powershell`（5.1）**：它把无 BOM 的脚本按 GBK 读，
+> 中文注释变乱码、引号配对被吃掉。2026-11-30 实测：`build-apk.ps1` 报 13 个 `Unexpected token`、
+> `run-regression.ps1` 报 5 个、`publish-version.ps1` 报 21 个，一个都跑不起来。
 
 构建脚本会自动：同步 Web 资源 → 打签名 Release 包 → 校验版本号一致性 → 输出 APK。
 

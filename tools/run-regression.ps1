@@ -2,7 +2,7 @@
   跑全部 e2e 套件，串行。
 
   ⚠️ 必须在 pwsh 7+ 下跑：pwsh -NoProfile -File tools\run-regression.ps1
-     本文件【没有 BOM】，而通篇是中文注释。Windows PowerShell 5.1 会按 ANSI（GBK）
+     本文件（当前）【没有 BOM】，通篇是中文注释。Windows PowerShell 5.1 会按 ANSI（GBK）
      去解码这些字节，把注释里的引号和括号吃掉，然后在第 57 行附近报
      「Unexpected token '$('  in expression or statement」—— 一套都跑不起来，
      而且报错行号和真实内容对不上，很容易以为是文件坏了。

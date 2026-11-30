@@ -65,8 +65,7 @@ const SRC = readCode(WWW + '/js/app.js');   // 注释已经被剥掉了
   （`_cmd0` / `clockSnapshot` / v0.4.0 的 `speaker`）。症状是"回复被整个回滚删掉"或者
   抛一个盖住真错的 `ReferenceError`
 - `.ps1` 一律用 **`pwsh` 7** 跑（`pwsh -File ...`），**不要用 Windows 自带的 `powershell` 5.1**：
-  5.1 读无 BOM 的文件会按 GBK 解码，中文变乱码、引号配对崩，报一串 `Unexpected token`。
-  仓库里的 `.ps1` 都是无 BOM 的，`pwsh` 下正常，不用补 BOM
+  5.1 读无 BOM 的文件会按 GBK 解码，中文变乱码、引号配对崩，报一串 `Unexpected token`
 - `e2e/*.mjs` 用 `path.resolve(import.meta.dirname, '..')` 定位仓库根 —— 它们不在根目录了
 
 ## 提交

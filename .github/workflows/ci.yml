@@ -54,6 +54,12 @@ jobs:
       - name: 静态检查（语法错 / 文件齐不齐 / 版本号一致）
         run: node tools/ci-check.mjs
 
+      # v0.5.9 后补：这条 lint 一直只在本地跑，于是 e2e-update 带着「读中文文案却没钉
+      # 界面语言」进了 CI —— runner 是 en-US，一跑就 7 条断言红。规则早就写在
+      # ci-precheck.mjs:108，缺的是让它每次都被执行。
+      - name: 静态检查（CI 套件有没有钉界面语言 / 引用被忽略的路径）
+        run: node tools/ci-precheck.mjs --lint-only
+
       # 这一批全部【不需要真 key】：要么是纯函数（node 直接 import），
       # 要么自己拦截请求假造一个模型回复。
       - name: e2e（不依赖真实 key 的套件，清单在下面 $suites 里）

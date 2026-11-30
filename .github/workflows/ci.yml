@@ -16,12 +16,16 @@ on:
   push:
     branches: [main]
     # v0.5.8.2：纯文档改动不再触发那 20 分钟。
-    # 拦的是「改了 CHANGELOG / README / PROGRESS / docs 也要跑全量 49 套」——
+    # 拦的是「改了 CHANGELOG / README / PROGRESS / docs 也要跑一整轮 e2e」——
     # 这条线上已经有过 6 笔纯文档提交各烧掉一轮 CI，比缺套件更浪费。
     # 只在【所有】改动文件都匹配时才跳过；同时改了代码就照跑。
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+      # v0.5.9 后补：只改 tools/*.ps1 的注释 / 自述打印也跳过 —— e2e 跑的是 www/，不可能受影响。
+      # abafef7 / 90d7f9e 两笔各烧掉一轮 18 分钟 CI，干的就是这个。
+      # ⚠️ 别把 tools/*.mjs 加进来 —— ci-check.mjs / ci-precheck.mjs 正是要跑的东西。
+      - 'tools/*.ps1'
   pull_request:
   workflow_dispatch:
 

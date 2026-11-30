@@ -49,7 +49,7 @@ const SRC = readCode(WWW + '/js/app.js');   // 注释已经被剥掉了
 
 ### CI
 
-`.github/workflows/ci.yml` 跑两件事：静态检查（**只认语法错**）+ **14 套不依赖任何 key 的 e2e**。
+`.github/workflows/ci.yml` 跑两件事：静态检查（语法 / 文件齐不齐 / 版本号一致 / CHANGELOG 说明块不越界 / 套件登记）+ **52 套不依赖任何 key 的 e2e**。
 
 - 全量回归需要真实模型的 key（`DSH_API_KEY`），**不进 CI**
 - 类型噪音目前稳定在 28 条（全是 `Element` / 动态键那一类），

@@ -1,10 +1,10 @@
 <#
-  发版：把仓库根的 version.json 指向【已经上传好的】那个 Release。
+  发版：写仓库根的 version.json —— 指向这一版的 Release。
 
   用法：
     pwsh -File tools/publish-version.ps1 -Version 0.5.7.2
     ... -DryRun                只打印将要写什么，不动文件
-    ... -SkipUrlCheck          不联网校验资产地址（没有代理时用；慎用）
+    ... -SkipUrlCheck          不联网校验资产地址（没代理 / 发版前置用，事后必须补验）
     ... -Apk "C:\path\x.apk"   指定包（默认去归档目录和桌面找）
     ... -Proxy http://127.0.0.1:7897
 
@@ -12,7 +12,8 @@
     version.json 是这条链上【唯一会打到真实用户】的文件。它的 apk.url 是按
     ".../releases/download/v<版本>/<资产名>" 拼出来的字符串 —— Release 没建、
     APK 没传的时候，这个 URL 本地看完全正常，用户点「检查更新」才 404。
-    所以它只能在【上传完成之后】才被写。构建脚本不再碰它，
+    所以默认要等上传完成再写。0.5.9 起允许 `-SkipUrlCheck` 把它提到打 tag 之前（发版清单二·B，
+    理由是 tag 快照里不能带上一版的 version.json），代价是那两道要建完 Release 后手工补验。构建脚本不再碰它，
     「构建」和「发版」从此是两个物理上分开的命令，不再依赖谁记得 git checkout。
 
   关卡（任一不过就当场中止，一个字节都不写）：

@@ -187,8 +187,9 @@ const SUM_RE = [
   /(\d+)\s*项?\s*通过\s*[\/／]\s*(\d+)\s*项?\s*失败/,
   /通过\s+(\d+)\s*项\s*[\/／]\s*失败\s+(\d+)\s*项?/,
 ];
-// ⚠️ 上面五条必须和 tools/run-regression.ps1:70 起、.github/workflows/ci.yml 的
-//    Test-HasSummary 保持一致 —— 那是两份独立实现，改一处不改另一处就是新坑。
+// ⚠️ 上面五条必须和 tools/run-regression.ps1:74 起、.github/workflows/ci.yml 的
+//    Get-SummaryFail 保持一致 —— 那是两份独立实现，改一处不改另一处就是新坑。
+//    连「什么算失败」也要一致：「退出码非 0 或 汇总 fail>0」。
 function logExprs(src) {
   const out = []; const re = /console\.log\(/g; let m;
   while ((m = re.exec(src))) {

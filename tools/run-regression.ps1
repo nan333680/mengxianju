@@ -82,6 +82,15 @@ foreach ($f in $files) {
     $note = "通过 $p 项，失败 $fl 项"
     $pass += $p; $fail += $fl
     if ($fl -gt 0) { $fails += "$($f.Name)  pass=$p fail=$fl" }
+    # ⚠️ 汇总说 0 失败、进程退出码却非 0（browser.close() 抛错 / 进程被杀）也算失败。
+    #    ci.yml 的判据是「退出码非 0 或 汇总 fail>0」，两边必须一致 ——
+    #    否则同一次运行会出现「CI 红、本地绿」，那是最难查的一类差异。
+    if ($fl -eq 0 -and $code -ne 0) {
+      $verdict = 'FAIL'
+      $note += "，但退出码 $code"
+      $fail++
+      $fails += "$($f.Name)  汇总 fail=0 但退出码 $code"
+    }
   } else {
     # 实况型（只打印过程给你看，没有断言）：没崩就算过
     if ($code -ne 0) { $verdict = 'FAIL' } else { $verdict = 'PASS' }

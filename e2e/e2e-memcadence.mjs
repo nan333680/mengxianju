@@ -79,6 +79,12 @@ t('含「宁缺毋滥」', promptSrc.includes('宁缺毋滥'));
 t('含「是上限，不是指标」', promptSrc.includes('是上限，不是指标'));
 t('含「宁可这次输出 []」', promptSrc.includes('宁可这次输出'));
 t('含「不要记心情」约束', promptSrc.includes('你自己当时的心情'));
+// ⚠️ 0.5.9：记忆质量段的最后一条 —— 偏好（一直怎样）和一次性事件（某一刻怎样）
+//    不能写进同一条。混着写时 kind=fact + untilDay=null 会让「发生过一次」
+//    变成「一直是这样」，而且每轮注入、永不过期。
+t('★ 含「一条只说一件事」（0.5.9）', promptSrc.includes('一条只说一件事'), '');
+t('分清了「一直怎样」和「某一刻怎样」', promptSrc.includes('一直') && promptSrc.includes('某一刻'), '');
+t('给了判据：同时出现就拆成两条', promptSrc.includes('就拆成两条'), '');
 t('含「不要记推测」约束', promptSrc.includes('你能看出来但没人说出口的推测'));
 t('含「不要记每轮过程」约束', promptSrc.includes('这一轮具体发生了什么'));
 const personaSrc = await page.evaluate(async () => (await fetch('./js/persona.js')).text());

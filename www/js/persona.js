@@ -1268,6 +1268,13 @@ export function buildStablePrompt(char, s, constWb, keepPrefix) {
 
   const exp = [];
   const freq = effKaomojiFreq(char, s);
+  // ⚠️ 0.5.9：ef 必须在这里就位（TDZ）。下面那张【颜文字】表每行尾巴上要按它决定
+  //    带不带 emoji —— 原来它写在 1294，比使用点晚，于是那三列 emoji 无条件拼进去，
+  //    跟着【颜文字】开关走而不是 emoji 开关。
+  //    后果：8 个「颜文字开 + emoji 关」的角色（含古明地恋 kao=0.35/emoji=0）会在同一段
+  //    提示里先看到 27 个 emoji 样例、再看到一句「不要使用 emoji」—— 模型偶尔跟着样例走。
+  //    0.5.3.5 在同一个函数里踩过 descLevel 的同类坑（整条请求发不出去），所以位置必须对。
+  const ef = s.emojiFreq ?? 0;
 
   if (freq <= 0) {
     exp.push('- 你不使用任何颜文字（如 (´・ω・`) 这类符号组合）。');
@@ -1280,7 +1287,7 @@ export function buildStablePrompt(char, s, constWb, keepPrefix) {
   {
     const rows = MOOD_ORDER.map(k => {
       const kk = (KAOMOJI_MOODS[k] || []).slice(0, 5).join(' ');
-      const ee = (EMOJI_MOODS[k] || []).slice(0, 3).join('');
+      const ee = ef > 0 ? (EMOJI_MOODS[k] || []).slice(0, 3).join('') : '';
       return '  ' + MOOD_NAME[k] + '：' + kk + (ee ? '　' + ee : '');
     });
     exp.push('- 你想加颜文字的时候，先看自己这会儿是什么心情，再从下面【对上号的那一组】里挑一个：\n'
@@ -1291,7 +1298,6 @@ export function buildStablePrompt(char, s, constWb, keepPrefix) {
   }
   }
 
-  const ef = s.emojiFreq ?? 0;
   if (ef <= 0) exp.push('- 不要使用 emoji 表情符号。');
   else {
     // freq>0 时上面那张心情表每行尾巴上已经带了 3 个 emoji，这里就不再重复贴一遍表。

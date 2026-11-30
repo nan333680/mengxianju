@@ -255,6 +255,24 @@ t('关闭档位：说不使用颜文字', s0.includes('你不使用任何颜文�
 t('关闭档位：不贴心情表', !s0.includes('先看自己这会儿是什么心情'), '');
 t('关闭档位：不说可以用 emoji', !s0.includes('可以适度使用 emoji'), '');
 
+// ⚠️ 0.5.9：颜文字开 + emoji 关（8 个真实角色就是这一档，含古明地恋 kao=0.35/emoji=0）。
+// 原来那张【颜文字】心情表每行尾巴无条件拼了 3 个 emoji，跟着颜文字开关走而不是 emoji 开关，
+// 于是同一段提示里先给 27 个样例、再说一句「不要使用 emoji」—— 模型偶尔跟着样例走。
+const CID1 = 'cmood2';
+const emojiIn = (str) => {
+  const hit = [];
+  for (const k of MOOD_ORDER) for (const e of (EMOJI_MOODS[k] || [])) if (str.includes(e)) hit.push(e);
+  return hit;
+};
+await seed({ chars: [ baseChar(CID1, '只要颜文字', { kaomojiFreq: 0.35, emojiFreq: 0 }) ] });
+await pickChar(CID1);
+const bE = await say('第三句');
+const se = sysOf(bE);
+t('颜文字开 + emoji 关：心情表照贴', se.includes('先看自己这会儿是什么心情'), '');
+t('颜文字样例还在', se.includes(KAOMOJI_MOODS.calm[0]), '');
+t('★ 整段提示里一个 emoji 都没有（0.5.9）', emojiIn(se).length === 0, emojiIn(se).slice(0, 6).join(' '));
+t('说了不要 emoji', se.includes('不要使用 emoji 表情符号'), '');
+
 console.log('');
 console.log('=== 5. 「本轮更改」的余温 ===');
 await pickChar(CID);

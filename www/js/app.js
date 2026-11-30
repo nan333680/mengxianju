@@ -9273,6 +9273,48 @@ let namedInText = false;
     // 占了 completion 的 100%，全花在纠结"此刻该不该说话"上。
     //
     // 提示词那边已经加了硬约束（persons.js 的「沉默必须写出来」），
+    // ⚠️ 0.5.9：思考吃满预算 → 正文为空。这时【唯一有效】的动作是关掉思考重来，
+    //    不是调大预算，也不是直接走到下面那句兜底。
+    //
+    // 起因（0.5.9 的对照实验抓到的）：56 次调用里出现 1 次 ——
+    //   completion_tokens 596、reasoning_tokens 也是 596、content 空串，
+    //   而 finish_reason 还是 'stop'。客户端看不出任何异常，于是落到兜底接话上，
+    //   用户只会以为「她今天状态不好」。它同时污染长度统计：兜底句都在 100 字上下。
+    //
+    // 判据用「思考占了 completion 的九成以上」，不用「有没有思考」——
+    //   正常的思考轮次也会花不少，但正文总归出来了；按「有思考」判会误伤它们。
+    // ⚠️ 关掉思考必须走 noThink（thinking:{type:'disabled'}）：api.js 实测过
+    //   reasoning_effort:'none' 对 deepseek-flash 关不掉，照样先盘算再吐空正文。
+    const _blankRe = /^[\s.…。，,、！!？?~～·]+$/;
+    const _rt = usage ? Number(usage.reasoning_tokens
+      ?? (usage.completion_tokens_details || {}).reasoning_tokens) || 0 : 0;
+    const _ct = usage ? Number(usage.completion_tokens) || 0 : 0;
+    const _thinkAte = _rt > 0 && _ct > 0 && _rt >= _ct * 0.9;
+    if ((!full || _blankRe.test(full)) && _thinkAte) {
+      try { bubble?.classList.add('dots'); } catch { /* 气泡已经没了就算了 */ }
+      let alt = '';
+      try {
+        alt = String(await onceChat({
+          apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model,
+          messages: apiMsgs, temperature: P.temperature, maxTokens: P.maxTokens,
+          reasoningEffort: P.reasoningEffort, noThink: true,
+          signal: abortCtl && abortCtl.signal
+        }) || '').trim();
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        console.warn('[生成] 思考吃满后关掉思考重发失败：' + ((err && err.message) || err));
+      }
+      try { bubble?.classList.remove('dots'); } catch { /* 同上 */ }
+      if (alt && !_blankRe.test(alt)) {
+        full = alt;
+        // cands 是这一轮的候选池，落库读的是它而不是 full（见 :9189）—— 两处都要改。
+        if (cands && cands.list && cands.list[0]) cands.list[0].text = alt;
+        console.warn('[生成] 思考吃满预算、正文为空 → 关掉思考重发拿到了正文（' + alt.length + ' 字）');
+      } else {
+        console.warn('[生成] 思考吃满预算、正文为空 → 关掉思考重发仍然是空的，改走兜底');
+      }
+    }
+
     // 这里再兜一层：真的空了，就落一句有意义的话，而不是留个省略号让人重试。
     if (!full || /^[\s.…。，,、！!？?~～·]+$/.test(full)) {
       // ⚠️ 第二版兜底（v1.21.23）。第一版是五句「（平静地看着他）」——
@@ -10206,7 +10248,22 @@ function memQualityGuards(max, memLimit) {
     + `    两个都答得出来，再动笔：②是你自己 → 正文里的「我」= 你；②是他 → 正文里的「你」= 他。\n`
     + `    有一个答不出来，就【别写这一条】—— 宁可少一条，不要写一条反的，反了是永久错。\n`
     + `    最容易错的是方向句 —— 「谁比谁厉害」「谁离不开谁」「谁等谁」「谁先低头」：\n`
-    + `    你自己说的「我比你早到」，记下来仍旧是「我比你早到」（是我早到）。\n\n`;
+    + `    你自己说的「我比你早到」，记下来仍旧是「我比你早到」（是我早到）。\n\n`
+    // ⚠️ 0.5.9「一条只说一件事」：起因是用户库里那条唯一的混合记忆 ——
+    //    「你喜欢看我穿黑裤袜…你吃这一套；（没说）刚穿上的裤袜被你从裆部撕开…」
+    //    前半是长期偏好（该永久算数），后半是一次性事件（只发生过一次）。
+    //    kind=fact + untilDay=null ⇒ 每轮注入、永不过期，模型把它读成「现在还是这样」，
+    //    于是复位之后还会「凭空复活」。全库扫 310 条 active，混合写法只有那 1 条，
+    //    所以这条改动的定位是【防止以后再出现】，不是治那条（那条得手动删）。
+    + `【一条只说一件事 —— 写之前先分清两样东西】\n`
+    + `  ① 她【一直】怎样：他喜欢什么、她习惯什么、你们之间成了什么关系。\n`
+    + `     （「你喜欢看我穿黑裤袜」「你吃这一套」）\n`
+    + `  ② 【某一刻】发生了什么：一次性的事，做完就完了。\n`
+    + `     （「刚穿上的裤袜被你从裆部撕开」「那天他把我按在门上」）\n`
+    + `  ① 可以长期算数，② 只是发生过。两样混进一条，读的人会以为是「现在还是这样」——\n`
+    + `  而这条没有失效日，它会一直这么算数下去。\n`
+    + `  判据：一条里同时出现「一直怎样」和「那一刻怎样」，就拆成两条。\n`
+    + `  拆的时候 ② 那句带上时间（「第 N 天那次…」），别写成现在时。\n\n`;
 }
 
 /**
@@ -11149,7 +11206,13 @@ async function dedupeIfNeeded(force = false, charId = null, noTick = false, reas
 
           + `【输出前自检】\n`
           + `  数一遍：有没有两条说的是一回事？有就再合一次。\n`
-          + `  再看每条：还能不能更短、但意思没丢？能就再压。\n\n`
+          + `  再看每条：还能不能更短、但意思没丢？能就再压。\n`
+          // ⚠️ 0.5.9：整理的主旋律是【合并】，所以这一条必须反着写清楚，
+          //    否则它会把「一直怎样」和「那一晚怎样」按「同一个场景会一起想起来」
+          //    的判断合进同一条 —— 那正是用户库里唯一那条混合记忆的来历。
+          + `  ⚠️ 但有一类【不许合并】：一条里同时有「一直怎样」（喜欢 / 习惯 / 总是 /\n`
+          + `     吃这一套）和「某一刻怎样」（被…了 / 刚… / 撕开 / 换上）—— 那是两件事。\n`
+          + `     拆开写：前一条长期算数，后一条带时间（第 N 天那次…），别写成现在时。\n\n`
 
           + `【规则】\n`
           // ⚠️ 整理也要把人称写死（2026-09-27 修）——它会把记忆重新吐一遍，
@@ -19326,6 +19389,17 @@ function bindSettings() {
       if (n) console.log('[0.5.8.8] 回复长度退回跟随全局：' + n + ' 个角色（原值见 kv verbosityBroadcastBackup）');
     }
     await saveSettings({ verbosity: nv });
+    // ⚠️ 0.5.9：curChar 是 selectChar 里 chars.get 的【独立副本】—— IndexedDB 每次读
+    //    都是结构化克隆，它和 allChars 里的对象互不相干。上面那段只删了 allChars 那份，
+    //    curChar 上还挂着旧值；而发消息取参数是 effSettings(myChar, S)，myChar 就是
+    //    curChar（:8065），旧值把新的全局值整个盖掉。
+    //    表现：改完长度，这一轮及之后仍是旧档，切一次角色才认（用户报的「延迟」）。
+    //    归档路径（:5129）早就踩过同一个坑并改成了 chars.get，发送路径没跟着改。
+    // ⚠️ 这里必须是【重读】不是【清键】：「点否」的路径库里没删，重读回来还是角色
+    //    自己那份 —— 那是对的，他明确选了「不一起改」。
+    if (curCharId && curChar) {
+      try { curChar = (await chars.get(curCharId)) || curChar; } catch { /* 读不回来就先信内存 */ }
+    }
     toast('回复长度已改为「' + (LEN_LABEL[nv] || nv) + '」' + (wipe ? '，' + diff.length + ' 个角色也改了' : ''), 3000);
   };
   if ($('s-verbosity')) {
@@ -20711,7 +20785,14 @@ const BACKUP_KV_PREFIXES = [
   //   台账没走 —— 换台机器导回来，每一场的场记还在，但「还悬着什么」一条不剩。
   //   用户看到的是「续写突然不记得前面埋的线了」，而备份界面上写着「完全还原」。
   //   逐段 remap 天然支持：两段键 <prefix>:<charId>，导入时第二段会被换成新 id。
-  'threads:'
+  'threads:',
+  // v0.5.9 补（数据静默丢失级）：状态卡片 'pose:<charId>'（0.5.8.10 起）。
+  //   漏了它的后果：换台机器导回来，她现在什么样整条没了 —— 下一轮从空白重记，
+  //   表现是「衣着 / 身上 / 手里 / 身边」忽然跳回空或上一轮的旧值，而且没有任何提示。
+  //   它和 arc: / hard: 不同：那两个是他手写的东西，清聊天不该跟着删；
+  //   pose: 是【这段对话里她此刻的样子】的记账，清空聊天之后它描述的是一场
+  //   已经不存在的戏 —— 所以让它留在 WIPE_CHAT_PREFIXES 里（跟着一起清）。
+  'pose:'
 ];
 
 // ⚠️ 有几个键【没有冒号】，前缀表装不下它们（v0.4.0）。
@@ -23054,7 +23135,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.8.12';
+const WEB_VERSION_FALLBACK = '0.5.9';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

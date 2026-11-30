@@ -263,7 +263,51 @@ console.log('=== 10. 描写上限 × 驱动力：两档已冻结（v0.5.3.4 三�
 }
 
 console.log('');
-console.log('=== 11. 没有 JS 错误 ===');
+console.log('=== 11. 全局改长度：不切角色也要立刻生效（0.5.9）===');
+{
+  // 守 ②：setVerbosity 只删了 allChars 那份，curChar（selectChar 里 chars.get 的
+  // 独立副本）还挂着旧值 —— effSettings(myChar, S) 是【角色值优先】，旧值把新的
+  // 全局值整个盖掉。表现是「改完这一轮还是旧档，切一次角色才认」。
+  // ⚠️ 所以这一节【故意不切角色】：进设置、改档、返回、直接发 —— 用户真实路径，
+  //    而且不走 putChar（走库就绕开了这个 bug）。
+  await putChar({ verbosity: 'medium' });
+  await putKV({ verbosity: 'medium' });
+  await enterChat();
+  const before = await send('在吗');
+  t('基线：medium 那一句在', before.includes('说出口的话 2-3 句'));
+
+  await page.evaluate(() => document.getElementById('btn-settings').click());
+  await sleep(300);
+  await page.evaluate(() => document.querySelector('[data-wb-drawer="settings"]').click());
+  await sleep(500);
+  t('进到了设置页', await page.evaluate(() => document.getElementById('view-settings').classList.contains('active')));
+  await page.evaluate(() => {
+    const s = document.getElementById('s-verbosity');
+    s.value = 'long';
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await sleep(600);
+  const hadConfirm = await page.evaluate(() => !document.getElementById('modal').classList.contains('hidden'));
+  t('角色带快照 → 弹「要不要一起改」', hadConfirm);
+  await page.evaluate(() => document.getElementById('modal-ok').click());
+  await sleep(800);
+  // 真实返回路径是两跳：设置 ← 抽屉 ← 聊天（齿轮打开的是抽屉，不是直接进设置）
+  await page.evaluate(() => document.getElementById('btn-set-back').click());
+  await sleep(500);
+  const midId = await page.evaluate(() => (document.querySelector('.view.active') || {}).id || '(none)');
+  t('从设置退回到抽屉', midId === 'view-drawer', midId);
+  await page.evaluate(() => document.getElementById('btn-drawer-close').click());
+  await sleep(500);
+  const activeId = await page.evaluate(() => (document.querySelector('.view.active') || {}).id || '(none)');
+  t('关掉抽屉回到聊天页', activeId === 'view-chat', activeId);
+  const after = await send('在吗');
+  t('没切角色 → 新档位立刻进了请求', after.includes('说出口的话可以多聊一些'), after.slice(0, 300));
+  t('旧档位那句不在了', !after.includes('说出口的话 2-3 句'), '');
+  await putKV({ verbosity: 'medium' });
+}
+
+console.log('');
+console.log('=== 12. 没有 JS 错误 ===');
 t('无 pageerror', errs.length === 0, errs.slice(0, 3));
 
 console.log('');

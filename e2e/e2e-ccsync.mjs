@@ -218,6 +218,9 @@ await page.evaluate(async () => {
   const id = 'cc-src-1';
   await kv.set('clock:' + id, { day: 12, phase: 'night', season: '秋', locked: false });
   await kv.set('memRolling:' + id, { text: '我们一起过了第十二天。', upTo: 5, day: 12 });
+  // ⚠️ 0.5.9：状态卡片 'pose:<charId>' 以前【不在】BACKUP_KV_PREFIXES 里 ——
+  //    换台机器导回来，她现在什么样整条没了，下一轮从空白重记。
+  await kv.set('pose:' + id, { text: '她坐在窗边，手里端着杯子。', at: Date.now() });
   await msgs.add({ id: 'm1', charId: id, role: 'user', content: '在吗', ts: Date.now() });
   await msgs.add({ id: 'm2', charId: id, role: 'assistant', content: '在。', ts: Date.now() + 1, archived: true });
   await mem.add({ id: 'mem1', charId: id, text: '他喜欢雨天。', ts: Date.now() });
@@ -242,6 +245,8 @@ if (bk) {
   const kvKeys = (bk.kv || []).map(e => e.k);
   t('★ 备份带上了剧情时间（换机后不会回到第一天）', kvKeys.includes('clock:cc-src-1'), kvKeys.join(', ').slice(0, 120));
   t('★ 备份带上了滚动摘要（换机后不会失忆）', kvKeys.includes('memRolling:cc-src-1'));
+  // ⚠️ 0.5.9：状态卡片（0.5.8.10）漏登记过 —— 数据和 psyche: / threads: 同级
+  t('★ 备份带上了状态卡片（换机后她此刻的样子还在）', kvKeys.includes('pose:cc-src-1'), kvKeys.join(', ').slice(0, 160));
   t('★ 备份里没有 API Key', !/"apiKey"\s*:\s*"[^"]+"/.test(backupText));
 }
 

@@ -26,6 +26,13 @@ on:
       # abafef7 / 90d7f9e 两笔各烧掉一轮 18 分钟 CI，干的就是这个。
       # ⚠️ 别把 tools/*.mjs 加进来 —— ci-check.mjs / ci-precheck.mjs 正是要跑的东西。
       - 'tools/*.ps1'
+      # 桌面版是另一条发布链（Electron + electron-builder + electron-updater），和安卓端
+      # 各走各的账；e2e 用的是 www/，desktop/ 里的东西一行都进不去。
+      # 不加这条，每一笔 desktop/ 的提交都会烧一轮 18~20 分钟全量 CI ——
+      # f0b4a74 / 6c42323 两笔（一笔误提、一笔撤回）就是这么各烧了一轮。
+      # 注意「删除也算」：撤文件的那笔同样匹配，照样不跳过。
+      # ⚠️ 同时改了 www/ 或 e2e/ 的提交照跑 —— paths-ignore 只在【所有】文件都匹配时才跳过。
+      - 'desktop/**'
   pull_request:
   workflow_dispatch:
 

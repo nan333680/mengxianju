@@ -81,16 +81,34 @@ export function pickBest(list) {
   return best;
 }
 
+/**
+ * 这条 tag / versionName 能不能当「安卓端版本号」用 —— 只认「v?数字…」。
+ *
+ * 桌面版是另一条发布链，它的 Release 带 `desktop-` 前缀。不在这里拒掉的话，
+ * `/releases/latest` 拿到 `desktop-0.6.0` 会被当成新版推给安卓用户，而那个包是
+ * .exe / .dmg —— 装不上，也不报错。
+ *
+ * ⚠️ 拒的方式是**把 version 置空**，不是让 normalize 返回 null。两种写法都「不算新版」，
+ *    但 null 会顺带把 checkUpdate 里的 2 秒早退弄失效：那里判的是 `r &&`，api 源一返回
+ *    null 就退化成等满预算（实测 0.6s → 3~6s）。置空版本的对象是 truthy，早退照常，
+ *    而 pickBest 的 `if (!it.version) continue` 会把它跳过，结果一样对。
+ *
+ * 2026-11-30 实测：desktop-0.1.0 / desktop-v1.0.0 / nightly-0.6.0 → 拒；v1.0.0 → 放行。
+ * 也就是说它挡不住「忘了加 desktop- 前缀的桌面版 tag」—— 那种情况只剩 pre-release 那个勾。
+ */
+function isAndroidVersion(v) {
+  return /^\d/.test(String(v || ''));
+}
+
 /** 两种数据源 → 同一个内部形状 */
 function normalize(src, data) {
   if (!data || typeof data !== 'object') return null;
   if (src.kind === 'release') {
     const ver = String(data.tag_name || '').replace(/^v/i, '');
-    if (!ver) return null;
     const assets = Array.isArray(data.assets) ? data.assets : [];
     const apk = assets.find((a) => a && /\.apk$/i.test(String(a.name || ''))) || assets[0] || null;
     return {
-      version: ver,
+      version: isAndroidVersion(ver) ? ver : '',
       notes: String(data.body || data.name || '').trim(),
       url: apk ? String(apk.browser_download_url || '') : '',
       size: apk ? (Number(apk.size) || 0) : 0,
@@ -99,12 +117,11 @@ function normalize(src, data) {
     };
   }
   const ver = String(data.versionName || '').replace(/^v/i, '');
-  if (!ver) return null;
   const apk = (data.apk && typeof data.apk === 'object') ? data.apk : {};
   const mirrors = Array.isArray(apk.mirrors) ? apk.mirrors.filter(Boolean).map(String) : [];
   const primary = String(apk.url || '') || mirrors[0] || '';
   return {
-    version: ver,
+    version: isAndroidVersion(ver) ? ver : '',
     notes: String(data.notes || '').trim(),
     url: primary,
     size: Number(apk.size) || 0,

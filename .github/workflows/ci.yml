@@ -66,6 +66,10 @@ jobs:
             'e2e-wbimport2',
             'e2e-nav','e2e-menu','e2e-empty','e2e-appearance','e2e-ellipsis',
             'e2e-i18n','e2e-privacy',
+            # 检查更新（v0.5.7 起）：版本解析 / 取最大 / 2 秒早退 / 桌面版 tag 要拒。
+            # 全部注入假 fetch，不联网 —— 它之前在 ci-baseline 里挂着的理由是
+            # 「没做成自造请求」，而 0.5.9 之后才发现它一直是自造的。
+            'e2e-update',
             # 剧情卡（v0.5.0 起的主线）：自己假造 SSE，不需要真 key
             'e2e-arc',
             # 非破坏分支（v0.5.4）：老数据串链 / 重聊不删 / 切走向

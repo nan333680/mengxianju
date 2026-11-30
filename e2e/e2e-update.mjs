@@ -208,6 +208,39 @@ const noApi = await page.evaluate(async () => {
 t('主源没回来时不早退，老实等预算（' + noApi + 'ms）', noApi >= 700, String(noApi));
 
 console.log('');
+console.log('=== 9c. 主源给的是桌面版的 tag（desktop-v…）===');
+// 桌面版是另一条发布链，它的 Release 带 desktop- 前缀。安卓端必须拒掉，否则
+// /releases/latest 拿到 desktop-0.6.0 会把 .exe 当成新版推给手机用户 —— 装不上、不报错。
+// ⚠️ 这两条真正的价值不是「验桌面版被拒」（那是副产品），而是钉住**早退没失效**：
+//    拒法有两种，改成 normalize 返回 null 也能让「不算新版」成立，但那样 :184 的
+//    `r &&` 判空 → 早退不触发 → 顶到 8 秒预算。第二条断言就是这个的探针。
+const desktopTag = await page.evaluate(async () => {
+  const m = await import('/js/updater.js');
+  const fetchImpl = async (url) => {
+    if (url === 'api') return { ok: true, json: async () => ({ tag_name: 'desktop-v0.1.0', assets: [] }) };
+    return await new Promise(() => {});          // 备用源永不返回
+  };
+  const t0 = Date.now();
+  const r = await m.checkUpdate({ currentVersion: '0.5.9', fetchImpl, timeoutMs: 8000,
+    sources: [{ id: 'api', kind: 'release', url: 'api' }, { id: 'hang', kind: 'release', url: 'hang' }] });
+  return { r, ms: Date.now() - t0 };
+});
+t('桌面版 tag 不算新版', desktopTag.r.hasUpdate !== true, JSON.stringify(desktopTag.r));
+t('主源回的是桌面版也照样早退（' + desktopTag.ms + 'ms < 3500）', desktopTag.ms < 3500, String(desktopTag.ms));
+
+const desktopPlusBackup = await page.evaluate(async () => {
+  const m = await import('/js/updater.js');
+  const fetchImpl = async (url) => {
+    if (url === 'api') return { ok: true, json: async () => ({ tag_name: 'desktop-v0.1.0', assets: [] }) };
+    if (url === 'backup') { await new Promise(r => setTimeout(r, 600)); return { ok: true, json: async () => ({ versionName: '0.5.9', notes: '', apk: { url: 'x' } }) }; }
+    return await new Promise(() => {});
+  };
+  return await m.checkUpdate({ currentVersion: '0.5.8', fetchImpl, timeoutMs: 8000,
+    sources: [{ id: 'api', kind: 'release', url: 'api' }, { id: 'backup', kind: 'json', url: 'backup' }] });
+});
+t('桌面版 tag 被跳过、后备源照常赢', desktopPlusBackup.ok === true && !!desktopPlusBackup.latest && desktopPlusBackup.latest.version === '0.5.9', JSON.stringify(desktopPlusBackup.latest));
+
+console.log('');
 console.log('=== 10. 节流键 ===');
 const thr = await page.evaluate(async () => {
   const m = await import('/js/updater.js');
@@ -240,7 +273,7 @@ const ui = await page.evaluate(() => {
 });
 t('关于页打开了', ui.aboutActive === true, JSON.stringify(ui));
 t('有「检查更新」按钮', ui.hasBtn === true && ui.label === '检查更新', JSON.stringify(ui));
-t('版本号已显示', /^v0\.5\.\d+/.test(ui.ver), ui.ver);
+t('版本号已显示', /^v\d+\.\d+/.test(ui.ver), ui.ver);   // 别钉死 0.5 —— 0.6.0 那天会红
 
 console.log('');
 console.log('=== 12. 有新版本 → 弹窗 ===');

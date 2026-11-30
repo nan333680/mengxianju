@@ -1,3 +1,9 @@
+// ⚠️ 测「有新版本」时，假版本号必须是**永远不会撞**的值（v99.0.0），或者显式传
+//    `currentVersion`。直接写当前版本号会在下一次发版时静默失效 —— 0.5.9 发布时就
+//    踩过：第 12 节拿 `v0.5.9` 当未来版本，而页面真实版本恰好变成 0.5.9，
+//    `cmpVersion('0.5.9','0.5.9') = 0` → 不弹模态 → 4 条断言全红，
+//    而套件自己在别的节里都是绿的，只有「检查更新」这一条路坏掉。
+//    （同类：e2e-blankretry 里「重写回路会不会多跑一次」也不该写死成永远不发生。）
 import puppeteer from 'puppeteer-core';
 import http from 'http'; import fs from 'fs'; import path from 'path';
 const R = path.resolve(import.meta.dirname, '..').split(path.sep).join('/');
@@ -250,7 +256,8 @@ const mockRelease = (tag, body) => {
     return real(u);
   };
 };
-await page.evaluate(mockRelease, 'v0.5.9', '这一版修了点什么');
+// v99.0.0：永不过时。别改回具体版本号 —— 见文件头那段。
+await page.evaluate(mockRelease, 'v99.0.0', '这一版修了点什么');
 await page.evaluate(() => { document.getElementById('btn-about-check').click(); });
 await sleep(1500);
 const modal = await page.evaluate(() => {
@@ -259,8 +266,8 @@ const modal = await page.evaluate(() => {
   return { open: !!m && !m.classList.contains('hidden'), title: g('modal-title'), text: g('modal-text'), ok: g('modal-ok') };
 });
 t('弹窗出现了', modal.open === true, JSON.stringify(modal));
-t('标题写明新版本号', /发现新版本/.test(modal.title) && /0\.5\.9/.test(modal.title), modal.title);
-t('正文带版本号和说明', /v0\.5\.9/.test(modal.text) && /这一版修了点什么/.test(modal.text), modal.text.slice(0, 100));
+t('标题写明新版本号', /发现新版本/.test(modal.title) && /99\.0\.0/.test(modal.title), modal.title);
+t('正文带版本号和说明', /v99\.0\.0/.test(modal.text) && /这一版修了点什么/.test(modal.text), modal.text.slice(0, 100));
 t('确定按钮是「分享链接」', modal.ok.trim() === '分享链接', modal.ok);
 
 console.log('');

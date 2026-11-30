@@ -123,7 +123,11 @@ console.log('=== 1. 思考吃满 → 关掉思考重发 → 落库的是重发�
 streamCalls.length = 0; onceCalls.length = 0;
 streamMode = 'empty-think'; onceMode = 'ok-text';
 await say('在吗');
-t('主调用发了一次流式', streamCalls.length === 1, streamCalls.length);
+// ⚠️ 这里必须是 >= 1，不是 === 1：空回复走兜底之后，0.5.3.4 那条【重写回路】
+//    可能对兜底文本再评一次（它看的是正文，兜底也是正文）—— 那是既有机制，不是 bug。
+//    写死 === 1 会让「模板表里哪天加了兜底句里的某个词」变成一条莫名其妙的红。
+//    真正要钉的是【重发只发生一次】，由下面 onceCalls.length === 1 守。
+t('主调用的流式请求发了', streamCalls.length >= 1, streamCalls.length);
 t('★ 触发了一次重发（非流式）', onceCalls.length === 1, onceCalls.length);
 t('★ 重发带上了 thinking:{type:disabled}', !!(onceCalls[0] && onceCalls[0].thinking && onceCalls[0].thinking.type === 'disabled'),
   onceCalls[0] && JSON.stringify(onceCalls[0].thinking));

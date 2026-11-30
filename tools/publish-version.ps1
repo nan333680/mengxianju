@@ -172,7 +172,7 @@ if (-not $SkipUrlCheck) {
     Write-Host "   资产地址校验通过：200（没拿到 content-length，无法核对字节数）" -ForegroundColor Yellow
   }
 } else {
-  Write-Host "   ⚠️ 跳过了资产地址校验（-SkipUrlCheck）。请自己确认 Release 和 APK 都传好了。" -ForegroundColor Yellow
+  Write-Host "   ⚠️ 跳过了资产地址校验（-SkipUrlCheck）。按发版清单二·B：建完 Release 后必须补验 url 200 与 content-length。" -ForegroundColor Yellow
 }
 
 # ── 7. 组装 ───────────────────────────────────────────────────────

@@ -305,12 +305,20 @@ async function state() {
     return el ? Math.round(el.getBoundingClientRect().width) : 0
   })
   const bub = document.querySelector('#messages .msg .bub')
+  // apiConfigured 直接读库，不看 banner ——
+  // banner 是渲染聊天页时决定的，saveSettings 之后要等重绘才消失，有延迟。
+  // 靠它判断会得出「配了 key 仍显示未配置」的假阴性。
+  let hasKey = false
+  try {
+    const s = await kv.get('settings', null)
+    hasKey = !!(s && String(s.apiKey || '').trim())
+  } catch (e) {}
   return {
     charId: cid,
     charName: ((document.getElementById('chat-name') || {}).textContent || '').trim(),
     view: active ? active.id : null,
     msgCount: (await messages()).length,
-    apiConfigured: !document.querySelector('.setup-banner'),
+    apiConfigured: hasKey,
     layout: {
       window: [innerWidth, innerHeight],
       cols: cols,
@@ -362,14 +370,16 @@ function help() {
     desc: '梦弦居桌面端控制桥',
     note: '除 help/on 外全部返回 Promise。能力层与入口无关，将来 HTTP 路由调用的是同一个对象。',
     methods: [
-      { name: 'help', args: [], returns: 'object', desc: '列出全部方法签名' },
-      { name: 'state', args: [], returns: 'Promise<object>', desc: 'charId/charName/view/msgCount/apiConfigured/layout' },
-      { name: 'chars', args: [], returns: 'Promise<array>', desc: '全部角色 [{id,name,sub,isCurrent}]，顺序同左栏' },
-      { name: 'messages', args: ['{limit?,before?,charId?}'], returns: 'Promise<array>', desc: '活动分支消息 [{id,role,text,ts}]，不是全表' },
-      { name: 'pose', args: ['charId?'], returns: 'Promise<object>', desc: '姿态 {slots:[[k,v]],text,age,at,charId}' },
-      { name: 'on', args: ['evt','cb'], returns: 'function(unsubscribe)', desc: '订阅 char-changed/message-added/pose-changed（页面内）' },
-      { name: 'setChar', args: ['id'], returns: 'Promise<{ok,reason?,charId}>', desc: '切角色。幂等；输入框有未发送内容时返回 input-dirty 且不切' },
-      { name: 'setView', args: ["'chat'|'chars'"], returns: 'Promise<{ok,view?,reason?}>', desc: '切视图，走 app.js 自己的入口，不直接改 class' }
+      // ⚠️ http 字段必须写：JS 侧是 setChar（驼峰），路由是全小写 /mxj/setchar。
+      // agent 照 help() 里的名字拼 URL 会撞 404，所以把对应路由直接给它。
+      { name: 'help', args: [], returns: 'object', desc: '列出全部方法签名', http: '/mxj/help' },
+      { name: 'state', args: [], returns: 'Promise<object>', desc: 'charId/charName/view/msgCount/apiConfigured/layout', http: '/mxj/state' },
+      { name: 'chars', args: [], returns: 'Promise<array>', desc: '全部角色 [{id,name,sub,isCurrent}]，顺序同左栏', http: '/mxj/chars' },
+      { name: 'messages', args: ['{limit?,before?,charId?}'], returns: 'Promise<array>', desc: '活动分支消息 [{id,role,text,ts}]，不是全表', http: '/mxj/messages?limit=&before=&charId=' },
+      { name: 'pose', args: ['charId?'], returns: 'Promise<object>', desc: '姿态 {slots:[[k,v]],text,age,at,charId}', http: '/mxj/pose?charId=' },
+      { name: 'on', args: ['evt','cb'], returns: 'function(unsubscribe)', desc: '订阅 char-changed/message-added/pose-changed（只在页面内，外部 agent 请轮询 state/messages）', http: null },
+      { name: 'setChar', args: ['id'], returns: 'Promise<{ok,reason?,charId}>', desc: '切角色。幂等；输入框有未发送内容时返回 input-dirty 且不切', http: '/mxj/setchar?id=' },
+      { name: 'setView', args: ["'chat'|'chars'"], returns: 'Promise<{ok,view?,reason?}>', desc: '切视图，走 app.js 自己的入口，不直接改 class', http: '/mxj/setview?view=' }
     ]
   }
 }
@@ -401,8 +411,24 @@ function renderHttpPanel(st) {
   if (rg) rg.onclick = async () => { rg.disabled = true; try { renderHttpPanel(await window.mxjBridge.http.regen()) } catch (e) { rg.disabled = false } }
   const cp = document.getElementById('mxj-hp-copy')
   if (cp) cp.onclick = async () => {
-    try { await navigator.clipboard.writeText(key); cp.textContent = '已复制' }
-    catch (e) { cp.textContent = '复制失败，手动选中' }
+    // navigator.clipboard 需要 secure context（app://mxj 设了 secure:true，已实测可用）
+    // + 用户手势。脚本 .click() 没有手势会 NotAllowedError，所以要 fallback：
+    // execCommand 已废弃但对「有手势的复制」宽容得多。
+    try {
+      await navigator.clipboard.writeText(key)
+      cp.textContent = '已复制'
+      return
+    } catch (e) {}
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = key
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0'
+      document.body.appendChild(ta)
+      ta.select()
+      const ok = document.execCommand('copy')
+      ta.remove()
+      cp.textContent = ok ? '已复制' : '复制失败，手动选中'
+    } catch (e) { cp.textContent = '复制失败，手动选中' }
   }
 }
 

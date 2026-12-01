@@ -8,10 +8,12 @@
 // 顺序不能错：registerSchemesAsPrivileged 与 setPath 必须在 ready 之前，
 // protocol.handle 必须在 ready 之后。
 
-const { app, protocol, net, BrowserWindow, screen, dialog, session } = require('electron')
+const { app, protocol, net, BrowserWindow, screen, dialog, session, ipcMain } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
+const http = require('node:http')
+const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 
 // --bub=<百分比>：只覆盖气泡宽度，用于出「76% vs 88%」对比图。
@@ -96,6 +98,154 @@ protocol.registerSchemesAsPrivileged([
 
 // 必须在 ready 之前
 if (DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', String(DEBUG_PORT))
+
+// ── 本地 HTTP 接口 ───────────────────────────────────────
+// 位置：%APPDATA%\mengxianju-desktop\http.json（和 data-dir.json 同目录，有先例）
+// 结构：{ enabled, port, key, running, updatedAt }
+//   - enabled 保留（下次启动还想起）
+//   - running 是「当前有没有在跑」，退出时置 false
+// agent 读这个文件就知道该连哪个端口、用什么 key —— 这就是「把自己暴露成可发现的服务」。
+// 测试模式写临时文件，不碰正式配置 —— 否则跑一次测试就永久把 HTTP 打开
+const HTTP_CONF = IS_TEST
+  ? path.join(os.tmpdir(), 'mengxianju-desktop-probe-http.json')
+  : path.join(app.getPath('userData'), 'http.json')
+const HTTP_DEFAULT_PORT = 9223
+let httpServer = null
+let httpInfo = null   // { enabled, port, key }
+
+function genKey() { return crypto.randomBytes(16).toString('hex') }
+
+function readHttpConf() {
+  try {
+    const j = JSON.parse(fs.readFileSync(HTTP_CONF, 'utf8'))
+    if (j && typeof j.port === 'number' && typeof j.key === 'string') return j
+  } catch {}
+  return null
+}
+
+function writeHttpConf(o) {
+  try {
+    fs.mkdirSync(path.dirname(HTTP_CONF), { recursive: true })
+    fs.writeFileSync(HTTP_CONF, JSON.stringify(Object.assign({}, o, { updatedAt: Date.now() }), null, 2))
+  } catch (e) { log('[http] 写配置失败：' + e.message) }
+}
+
+/** 调 window.mxj 的某个方法。能力层在页面里，HTTP 只是转发 —— 入口无关。 */
+async function callMxj(method, args) {
+  if (!mainWin) return { ok: false, error: 'no-window' }
+  const a = (args || []).map((x) => JSON.stringify(x)).join(',')
+  const expr = '(async()=>{try{return JSON.stringify({ok:true,data:await window.mxj.' + method + '(' + a + ')})}catch(e){return JSON.stringify({ok:false,error:String((e&&e.message)||e)})}})()'
+  try {
+    return JSON.parse(await mainWin.webContents.executeJavaScript(expr))
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) }
+  }
+}
+
+const HTTP_ROUTES = {
+  help: () => callMxj('help', []),
+  state: () => callMxj('state', []),
+  chars: () => callMxj('chars', []),
+  messages: (q) => callMxj('messages', [{
+    limit: q.get('limit') ? Number(q.get('limit')) : undefined,
+    before: q.get('before') || undefined,
+    charId: q.get('charId') || undefined
+  }]),
+  pose: (q) => callMxj('pose', [q.get('charId') || undefined]),
+  setchar: (q) => callMxj('setChar', [q.get('id')]),
+  setview: (q) => callMxj('setView', [q.get('view')])
+}
+
+function httpHandler(req, res) {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'x-mxj-key, content-type',
+    'access-control-allow-methods': 'GET, OPTIONS'
+  }
+  const send = (code, obj) => {
+    res.writeHead(code, Object.assign({ 'content-type': 'application/json; charset=utf-8' }, cors))
+    res.end(JSON.stringify(obj))
+  }
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end() }
+  if (req.method !== 'GET') return send(405, { ok: false, error: 'method-not-allowed' })
+
+  // 认证：这就是工业软件里那个「key」。CDP 给不了这个 —— 连上就能执行任意 JS。
+  const key = req.headers['x-mxj-key'] || url.searchParams.get('key')
+  if (!key || !httpInfo || key !== httpInfo.key) return send(401, { ok: false, error: 'bad-key' })
+
+  const name = url.pathname.replace(/^\/mxj\/?/, '').replace(/\/$/, '').toLowerCase()
+  if (!name) return send(200, { ok: true, data: { routes: Object.keys(HTTP_ROUTES), hint: 'GET /mxj/<route>?key=<key>' } })
+  const fn = HTTP_ROUTES[name]
+  if (!fn) return send(404, { ok: false, error: 'unknown-route', routes: Object.keys(HTTP_ROUTES) })
+  Promise.resolve(fn(url.searchParams)).then((r) => send(r.ok ? 200 : 502, r), (e) => send(500, { ok: false, error: String((e && e.message) || e) }))
+}
+
+async function stopHttp() {
+  if (!httpServer) return
+  const s = httpServer
+  httpServer = null
+  await new Promise((r) => s.close(() => r()))
+  if (httpInfo) writeHttpConf(Object.assign({}, httpInfo, { running: false }))
+  log('[http] 已停止')
+}
+
+async function startHttp(port) {
+  await stopHttp()
+  const prev = httpInfo || readHttpConf() || {}
+  const p = Number.isInteger(port) && port > 0 && port < 65536 ? port : (prev.port || HTTP_DEFAULT_PORT)
+  const key = prev.key || genKey()
+  const srv = http.createServer(httpHandler)
+  await new Promise((res, rej) => {
+    srv.once('error', rej)
+    // 只绑 127.0.0.1：外部网络连不上
+    srv.listen(p, '127.0.0.1', res)
+  })
+  httpServer = srv
+  httpInfo = { enabled: true, port: p, key: key, running: true }
+  writeHttpConf(httpInfo)
+  log('[http] ⚠️ 已启动 http://127.0.0.1:' + p + '/mxj/  key=' + key + '（配置见 http.json）')
+  return httpInfo
+}
+
+function httpStatus() {
+  return {
+    enabled: !!(httpInfo && httpInfo.enabled),
+    port: httpInfo ? httpInfo.port : null,
+    key: httpInfo ? httpInfo.key : null,
+    running: !!httpServer,
+    routes: Object.keys(HTTP_ROUTES),
+    confPath: HTTP_CONF
+  }
+}
+
+function initHttp() {
+  ipcMain.handle('http:status', () => httpStatus())
+  ipcMain.handle('http:enable', async (_e, port) => { try { await startHttp(port) } catch (e) { log('[http] 启动失败：' + ((e && e.message) || e)) } return httpStatus() })
+  ipcMain.handle('http:disable', async () => { await stopHttp(); if (httpInfo) { httpInfo.enabled = false; writeHttpConf(httpInfo) } return httpStatus() })
+  ipcMain.handle('http:regen', async () => {
+    const key = genKey()
+    httpInfo = Object.assign({}, httpInfo || { enabled: !!httpServer, port: HTTP_DEFAULT_PORT, running: !!httpServer }, { key })
+    writeHttpConf(httpInfo)
+    log('[http] key 已重新生成')
+    return httpStatus()
+  })
+  ipcMain.handle('app:info', () => ({ version: app.getVersion(), dataDir: DATA_DIR, platform: process.platform, mode: MODE }))
+
+  // 上次开着就自动起（默认关闭：http.json 不存在 = 不开）
+  const conf = readHttpConf()
+  if (conf && conf.enabled) {
+    httpInfo = { enabled: true, port: conf.port, key: conf.key }
+    // 要等页面加载完才能 executeJavaScript
+    if (mainWin) {
+      mainWin.webContents.once('did-finish-load', () => {
+        setTimeout(() => { startHttp(conf.port).catch((e) => log('[http] 自动启动失败：' + ((e && e.message) || e))) }, 1500)
+      })
+    }
+  } else {
+    log('[http] 未启用（http.json 不存在或 enabled=false）')
+  }
+}
 
 function headlessSize() {
   const arg = process.argv.find((a) => a.startsWith('--size='))
@@ -368,7 +518,7 @@ if (!app.requestSingleInstanceLock()) {
       return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
     })
 
-    log('[probe] mode        =', PROBE ? 'probe' : ONCE ? 'once' : 'normal')
+    log('[probe] mode        =', MODE)
     log('[probe] userData    =', app.getPath('userData'))
     log('[probe] sessionData =', app.getPath('sessionData'))
     log('[probe] root        =', ROOT)
@@ -382,9 +532,21 @@ if (!app.requestSingleInstanceLock()) {
       width: 1000,
       height: 700,
       ...(HEADLESS ? headlessSize() : restoreBounds()),
-      webPreferences: { contextIsolation: true }
+      webPreferences: {
+        contextIsolation: true,
+        // 渲染进程 ↔ 主进程唯一通道。HTTP 的开关/端口/key 必须走它 ——
+        // 主进程读不到 localStorage（那是渲染进程存储）。
+        preload: path.join(__dirname, 'preload.js')
+      }
     })
     mainWin = win
+
+    // ── 本地 HTTP 接口（agent 入口，带 key）─────────────────
+    // 必须在这里初始化：自动启动要挂 did-finish-load，那需要窗口已经存在。
+    // 为什么不用 localStorage 存开关：主进程读不到它。而 server 跑在主进程，
+    // 启动时就必须知道「开没开 / 哪个端口 / 什么 key」。
+    // 配置落在 %APPDATA%mengxianju-desktophttp.json —— 同时是 agent 的发现入口。
+    initHttp()
 
     win.webContents.on('console-message', (event) => {
       // level 记进去：将来 renderer 报错时，日志里能分出 console.log 和 console.error
@@ -393,7 +555,14 @@ if (!app.requestSingleInstanceLock()) {
     win.webContents.on('render-process-gone', (_e, d) => log('[gone] ' + JSON.stringify(d)))
     win.webContents.on('unresponsive', () => log('[unresponsive]'))
     win.on('closed', () => { mainWin = null; log('[win-closed]') })
-    app.on('before-quit', () => log('[before-quit]'))
+    app.on('before-quit', () => {
+    log('[before-quit]')
+    // 保留 enabled（下次启动还想起），只把 running 置 false
+    if (httpInfo) {
+      try { writeHttpConf(Object.assign({}, httpInfo, { running: false })) } catch (e) {}
+    }
+    if (httpServer) { try { httpServer.close() } catch (e) {} }
+  })
     app.on('will-quit', () => log('[will-quit]'))
     win.webContents.on('did-fail-load', (_e, code, desc, url) => {
       log('[fail] ' + code + ' ' + desc + ' ' + url)
@@ -1198,6 +1367,21 @@ if (!app.requestSingleInstanceLock()) {
           )
           log('[shot] hint=' + hs)
         } catch (e) { log('[shot] hint FAIL ' + ((e && e.message) || e)) }
+        // --shot-view=settings：截图前先打开设置页（CDP 的 Page.captureScreenshot
+        // 在隐藏窗口上会挂住，只能用 --once 的 capturePage）
+        try {
+          const sv = (process.argv.find((a) => a.startsWith('--shot-view=')) || '').slice('--shot-view='.length)
+          if (sv === 'settings') {
+            await win.webContents.executeJavaScript(
+              "(async()=>{const s=ms=>new Promise(r=>setTimeout(r,ms));" +
+              "document.getElementById('btn-settings').click();await s(600);" +
+              "var items=document.querySelectorAll('#view-drawer .drawer-item');" +
+              "if(items[2])items[2].click();await s(1700);return 1})()"
+            )
+            log('[shot] 已切到设置页')
+          }
+        } catch (e) { log('[shot] shot-view FAIL ' + ((e && e.message) || e)) }
+
         // capturePage 抓的是最后一次合成的帧。DOM 变了以后要逼它重合成，
         // 否则截出来还是旧图（实测：提示已在 DOM 里、rect 也可见，图却一点没变）。
         try {

@@ -68,6 +68,25 @@ function injectStyle() {
     }
     #${RAIL_ID} .mxj-foot{ flex: 0 0 auto; padding: 10px 16px 16px; font-size: 11px; color: var(--fg3, #7a7a8c); }
     #${RAIL_ID} .mxj-empty{ padding: 28px 0; text-align: center; color: var(--fg3, #7a7a8c); }
+    /* 设置页里的「本地接口」面板 */
+    #mxj-http-panel{
+      margin: 18px 14px 28px; padding: 14px; border-radius: 12px;
+      border: 1px solid var(--line, #2a2a33); background: rgba(255,255,255,.02);
+      font-size: 13px; line-height: 1.7;
+    }
+    #mxj-http-panel .mxj-hp-title{ font-weight: 600; margin-bottom: 8px; font-size: 14px; }
+    #mxj-http-panel .mxj-hp-row{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+    #mxj-http-panel code{
+      background: rgba(0,0,0,.35); padding: 2px 6px; border-radius: 5px;
+      font-size: 12px; word-break: break-all;
+    }
+    #mxj-http-panel .mxj-hp-btn{
+      padding: 6px 12px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--line, #2a2a33); background: var(--bg3, #23232c);
+      color: var(--fg, #e6e6ee); font: inherit; font-size: 12.5px;
+    }
+    #mxj-http-panel .mxj-hp-btn:active{ opacity: .7; }
+    #mxj-http-panel .mxj-hp-hint{ margin-top: 8px; font-size: 11.5px; color: var(--fg3, #7a7a8c); }
     /* 右键提示：只浮在左栏底部，不做全屏 toast —— 夸父式提示会被当成广告关掉 */
     #mxj-hint{
       position: absolute; left: 12px; bottom: 12px; z-index: 5;
@@ -189,6 +208,9 @@ async function tick() {
         emit('pose-changed', { charId: cid, text: t })
       }
     }
+    // 设置页激活时确保「本地接口」面板在（设置页可能被 app.js 重绘过）
+    if (viewName() === 'view-settings') ensureHttpPanel().catch(() => {})
+
     // message-added：数 DOM 里的 .msg。比 MutationObserver 简单，
     // 也避开「全量重绘时每个节点各触发一次」的问题（数量不变就不算新增）。
     const n = document.querySelectorAll('#messages .msg').length
@@ -350,6 +372,51 @@ function help() {
       { name: 'setView', args: ["'chat'|'chars'"], returns: 'Promise<{ok,view?,reason?}>', desc: '切视图，走 app.js 自己的入口，不直接改 class' }
     ]
   }
+}
+
+// ── 设置页：本地接口开关（需要 preload 桥）──────────────
+// 为什么这个必须走 preload：开关和端口主进程要读，而主进程读不到 localStorage。
+// 面板每次都重建（设置页可能被 app.js 重绘），所以 tick 里检查一次存在性。
+function renderHttpPanel(st) {
+  const box = document.getElementById('mxj-http-panel')
+  if (!box) return
+  const on = !!(st && st.running)
+  const key = (st && st.key) || ''
+  box.innerHTML =
+    '<div class="mxj-hp-title">本地接口（给 AI agent 用）</div>' +
+    '<div class="mxj-hp-row">状态：' + (on ? '<b style="color:#7ed957">已启用</b>' : '未启用') + '</div>' +
+    (on ? '<div class="mxj-hp-row">地址：<code>http://127.0.0.1:' + st.port + '/mxj/</code></div>' : '') +
+    (on ? '<div class="mxj-hp-row">Key：<code id="mxj-hp-key">' + key + '</code></div>' : '') +
+    '<div class="mxj-hp-row"><button class="mxj-hp-btn" id="mxj-hp-toggle">' + (on ? '停用' : '启用') + '</button>' +
+    (on ? '<button class="mxj-hp-btn" id="mxj-hp-regen">重新生成 Key</button><button class="mxj-hp-btn" id="mxj-hp-copy">复制 Key</button>' : '') +
+    '</div>' +
+    '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>'
+
+  const tog = document.getElementById('mxj-hp-toggle')
+  if (tog) tog.onclick = async () => {
+    tog.disabled = true
+    try { renderHttpPanel(on ? await window.mxjBridge.http.disable() : await window.mxjBridge.http.enable()) } catch (e) { tog.disabled = false }
+  }
+  const rg = document.getElementById('mxj-hp-regen')
+  if (rg) rg.onclick = async () => { rg.disabled = true; try { renderHttpPanel(await window.mxjBridge.http.regen()) } catch (e) { rg.disabled = false } }
+  const cp = document.getElementById('mxj-hp-copy')
+  if (cp) cp.onclick = async () => {
+    try { await navigator.clipboard.writeText(key); cp.textContent = '已复制' }
+    catch (e) { cp.textContent = '复制失败，手动选中' }
+  }
+}
+
+async function ensureHttpPanel() {
+  const host = document.getElementById('view-settings')
+  if (!host || !window.mxjBridge) return
+  if (document.getElementById('mxj-http-panel')) return
+  const main = host.querySelector('main') || host
+  const box = document.createElement('section')
+  box.id = 'mxj-http-panel'
+  // 放【最上面】：它是唯一能把应用变成「可被 agent 调用」的开关，
+  // 塞在十几个设置分组的最底部等于藏起来。
+  main.insertBefore(box, main.firstChild)
+  renderHttpPanel(await window.mxjBridge.http.status())
 }
 
 // ── 写入段 L1：切角色 / 切视图 ─────────────────────────

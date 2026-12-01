@@ -1,0 +1,28 @@
+// preload.js —— 渲染进程 ↔ 主进程的桥
+//
+// 为什么必须有它：渲染进程写的东西（localStorage）主进程读不到。
+// 而 HTTP server 跑在主进程，它启动时就必须知道「开没开、哪个端口、什么 key」。
+// 没有这条通道，设置页的开关就永远传不到主进程。
+//
+// 它同时是两件事的共同前置：
+//   ├─ HTTP 开关 / key 显示（这一轮）
+//   └─ 备份导出 Filesystem 桥（还没做）
+//
+// contextIsolation 保持 true：暴露的是一个白名单对象，不是整个 ipcRenderer。
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('mxjBridge', {
+  http: {
+    /** { enabled, port, key, running } */
+    status: () => ipcRenderer.invoke('http:status'),
+    /** 开在指定端口（不传就用上次的/默认 9223） */
+    enable: (port) => ipcRenderer.invoke('http:enable', port),
+    disable: () => ipcRenderer.invoke('http:disable'),
+    /** 重新生成 key，旧 key 立即失效 */
+    regen: () => ipcRenderer.invoke('http:regen')
+  },
+  app: {
+    /** { version, dataDir, platform } —— agent 和设置页都要 */
+    info: () => ipcRenderer.invoke('app:info')
+  }
+})

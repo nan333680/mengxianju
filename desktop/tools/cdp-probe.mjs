@@ -15,6 +15,8 @@
 
 const port = Number(process.argv[2] || 9222)
 const expr = process.argv[3] || 'JSON.stringify(window.mxj.help())'
+// 第四个参数：截图存到哪（可选）。走 Page.captureScreenshot，不依赖 --once 的 capturePage。
+const shotPath = process.argv[4] || null
 
 let list
 try {
@@ -64,6 +66,13 @@ try {
     process.exit(2)
   }
   console.log(typeof r.result.value === 'string' ? r.result.value : JSON.stringify(r.result.value, null, 2))
+  if (shotPath) {
+    const fs = await import('node:fs')
+    await send('Page.enable', {})
+    const s = await send('Page.captureScreenshot', { format: 'png' })
+    fs.writeFileSync(shotPath, Buffer.from(s.data, 'base64'))
+    console.error('[shot] ' + shotPath + ' (' + fs.statSync(shotPath).size + ' bytes)')
+  }
 } finally {
   ws.close()
 }

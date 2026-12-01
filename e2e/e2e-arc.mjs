@@ -113,8 +113,10 @@ async function say(text) {
   //    让断言带着现场信息红，而不是在这里静默返回。
   let busyCleared = false;
   for (let i = 0; i < 80; i++) {
-    const hidden = await page.$eval('#btn-send', el => el.classList.contains('hidden')).catch(() => false);
-    if (!hidden) { busyCleared = true; break; }
+    // catch 必须返回 null 而不是 false：#btn-send 还没挂上时 $eval 会抛，
+    // 当成「没 hidden」就会立刻判定「可发」、退出等待 —— 正是这个循环要防的事。
+    const hidden = await page.$eval('#btn-send', el => el.classList.contains('hidden')).catch(() => null);
+    if (hidden === false) { busyCleared = true; break; }
     await sleep(100);
   }
 
@@ -129,11 +131,15 @@ async function say(text) {
   // 真正承载状态的是 hidden：sendHidden=true 表示按钮还锁着（点击会被吞），
   // stopShown=true 表示已经在生成中。toast 是单例 #toast（app.js:681），
   // 只加 hidden 类、不清文本，所以读 textContent 拿得到最后一条。
+  // toast() 只切 hidden 类、从不清文本（app.js:681），所以光读 textContent
+  // 分不出「这次吞的」和「上一条残留」。带上 toastShown，再对比前后文本：
+  // 文本变了、或从没显示变成显示中，才是这次点击弹出来的。
   const snap = () => page.evaluate(() => ({
     sendHidden: document.getElementById('btn-send').classList.contains('hidden'),
     stopShown: !document.getElementById('btn-stop').classList.contains('hidden'),
+    toastShown: !document.getElementById('toast').classList.contains('hidden'),
     toast: ((document.getElementById('toast') || {}).textContent || '').trim(),
-  })).catch(() => ({ sendHidden: '?', stopShown: '?', toast: '?' }));
+  })).catch(() => ({ sendHidden: '?', stopShown: '?', toastShown: '?', toast: '?' }));
   const before = await snap();
   await page.evaluate(() => document.getElementById('btn-send').click());
   const after = await snap();
@@ -156,11 +162,15 @@ async function say(text) {
   //    ⚠️ 只在失败时调 t()，所以成功的跑法项数不变（171 项）。
   const hitsAfter = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
   if (hitsAfter === hitsBefore) {
-    const fmt = (s) => 'sendHidden=' + s.sendHidden + ' stopShown=' + s.stopShown + ' toast=' + (s.toast || '（空）');
+    const toastIsNew = !!after.toast &&
+      (after.toast !== before.toast || (after.toastShown && !before.toastShown));
+    const fmt = (s) => 'sendHidden=' + s.sendHidden + ' stopShown=' + s.stopShown +
+      ' toast=' + (s.toast ? '「' + s.toast + '」' + (s.toastShown ? '显示中' : '已隐藏') : '（空）');
     t('这次发送真的发出了请求', false,
       'chat 长度 ' + hitsBefore + '→' + hitsAfter +
       '，点击前[' + fmt(before) + ']' +
       '，点击后[' + fmt(after) + ']' +
+      (after.toast ? '，这条 toast 是这次点击弹的吗=' + (toastIsNew ? '是' : '否（多半是上一条残留，别当证据）') : '') +
       '，点击前等按钮解锁=' + busyCleared +
       '，看到过 stop=' + sawStop);
   }

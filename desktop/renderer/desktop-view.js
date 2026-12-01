@@ -132,8 +132,55 @@ function mount() {
   console.log(TAG + ' rail mounted')
 }
 
-// 测试入口：C1/C2 先验纯渲染（不依赖轮询），C3 起才接轮询
-window.__mxjPose = { renderFor, render, parsePose, fmtAgo, mount, RAIL_ID }
+// ── 轮询（判据 C3 跟随 / C8 性能）──────────────────────────
+// lastCharId 是唯一的角色来源：curCharId 是 app.js 私有的（:430），拿不到。
+// 500ms 读两次的代价可忽略，但重绘必须只在【变了】的时候做。
+const POLL_MS = 500
+let _cid = null      // 上一次看到的角色
+let _text = null     // 上一次画过的 pose.text（null = 强制重画一次）
+let _timer = 0
+
+async function tick() {
+  // C8：页面隐藏时完全跳过 —— 不读 kv、不重绘。
+  // 恢复靠下面的 visibilitychange 立刻补一次，不是干等下一个周期。
+  if (document.hidden) { schedule(); return }
+  try {
+    const cid = await kv.get('lastCharId', null)
+    if (cid !== _cid) {
+      _cid = cid
+      _text = null
+      // 先清空再读：不加这句，切到「没有姿态的角色」时会留着上一角色的五槽（C4 残影）
+      render([], null)
+    }
+    if (cid) {
+      const pose = await kv.get('pose:' + cid, null)
+      const t = String((pose && pose.text) || '')
+      if (t !== _text) {
+        _text = t
+        render(parsePose(t), pose && pose.at)
+      }
+    }
+  } catch (e) {
+    console.log(TAG + ' poll FAIL ' + ((e && e.message) || e))
+  }
+  schedule()
+}
+
+function schedule() {
+  clearTimeout(_timer)
+  _timer = setTimeout(tick, POLL_MS)
+}
+
+// C8 的「恢复瞬间」：这是最常见的遗漏点 —— 恢复后要立刻读一次，
+// 而不是等下一个 500ms 周期之外再多等一轮。
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { clearTimeout(_timer); tick() }
+})
+
+// 测试入口。render / fmtAgo / parsePose 都是生产函数本身，不是测试复制品 ——
+// 直接喂 at 测出来的结论才算数。
+window.__mxjPose = { renderFor, render, parsePose, fmtAgo, mount, RAIL_ID, tick }
 
 mount()
+tick()
 console.log(TAG + ' loaded')

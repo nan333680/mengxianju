@@ -481,13 +481,37 @@ if (!app.requestSingleInstanceLock()) {
 
       // 判据 B：控制桥 —— 点隐藏的 #view-chars 里的角色卡，中栏会不会跟着切
       try {
-        const q = `(function(){var e=document.getElementById('chat-title');return e?e.textContent.trim().replace(/\s+/g,' '):'(none)'})()`
+        // #chat-name 才是写名字的那个（app.js:2129 写内容、:2051 写空态）。
+        // 之前用的 #chat-title 是凭印象写的，虽然靠父容器 textContent 侥幸有值。
+        const q = `(function(){var e=document.getElementById('chat-name');return e?e.textContent.trim().replace(/\s+/g,' '):'(none)'})()`
+        const railQ = `(() => {
+          var rows = [].slice.call(document.querySelectorAll('#mxj-pose .mxj-row')).map(function (r) {
+            return r.querySelector('.mxj-k').textContent + '=' + r.querySelector('.mxj-v').textContent
+          })
+          var e = document.querySelector('#mxj-pose .mxj-empty')
+          var f = document.querySelector('#mxj-pose .mxj-foot')
+          return JSON.stringify({ rows: rows, empty: e ? e.textContent : null, foot: f ? f.textContent : null })
+        })()`
         const before = await win.webContents.executeJavaScript(q)
+        const railBefore = JSON.parse(await win.webContents.executeJavaScript(railQ))
+
+        // C3 走完整链路：点角色卡 → app.js:2110 写 lastCharId → 右栏轮询读到。
+        // 直接改 kv 不行 —— app.js 只在启动时读一次，那样右栏变了、中栏不变，看着像 bug。
+        const t0 = Date.now()
         const clk = await win.webContents.executeJavaScript(`(function(){var c=document.querySelector("[data-id='seed-char-2']");if(!c)return 'no-card';c.click();return 'clicked'})()`)
-        await new Promise((r2) => setTimeout(r2, 1800))
+        let railAfter = null, lag = null
+        for (let i = 0; i < 20; i++) {
+          await new Promise((r2) => setTimeout(r2, 100))
+          const o = JSON.parse(await win.webContents.executeJavaScript(railQ))
+          if (o.rows.length === 3) { railAfter = o; lag = Date.now() - t0; break }
+        }
+        const left = 1800 - (Date.now() - t0)
+        if (left > 0) await new Promise((r2) => setTimeout(r2, left))
         const after = await win.webContents.executeJavaScript(q)
         log('[bridge] before=' + before + ' | ' + clk + ' | after=' + after)
         log('[bridge] ' + (before !== after ? 'PASS 切换生效' : 'FAIL 没有切换'))
+        log('[c3] before=' + JSON.stringify(railBefore) + ' | lag=' + (lag === null ? 'TIMEOUT' : lag + 'ms') + ' | after=' + JSON.stringify(railAfter))
+        log('[c3] ' + (lag !== null && lag <= 1000 ? 'PASS 跟随 ≤1s' : 'FAIL lag=' + lag))
       } catch (e) { log('[bridge] FAIL ' + ((e && e.message) || e)) }
 
       // bridge 把视图切到了 seed-char-2（只有 1 条短消息），量布局前必须切回长消息角色，
@@ -520,8 +544,56 @@ if (!app.requestSingleInstanceLock()) {
             out.c2 = { rows: read(), foot: foot(), empty: empty() }
             await P.renderFor(null)
             out.c4 = { rows: read(), foot: foot(), empty: empty() }
-            const r2 = document.getElementById(P.RAIL_ID)
-            out.overflow = { scrollW: r2.scrollWidth, clientW: r2.clientWidth }
+
+            // C5：fmtAgo 分档边界。用生产 render 直接喂 at —— 不是测试复制品，
+            // 所以测出来的结论才算数。必须用【有内容】的 slots：
+            // 空态那条分支会把 foot 清成空串，测不到时间。
+            const now = Date.now()
+            const cases = [
+              ['now', now, '刚刚'],
+              ['-59s', now - 59000, '刚刚'],
+              ['-60s', now - 60000, '1 分钟前'],
+              ['-3599s', now - 3599000, '59 分钟前'],
+              ['-3600s', now - 3600000, '1 小时前'],
+              ['-86399s', now - 86399000, '23 小时前'],
+              ['-86400s', now - 86400000, '1 天前'],
+              ['+120s', now + 120000, '刚刚'],       // 手机/PC 时钟差一上线就会遇到
+              ['undefined', undefined, ''],           // 旧备份没 at，不能显示 NaN 天前
+              ['null', null, '']
+            ]
+            out.c5 = cases.map(function (c) {
+              P.render([['在哪', '测试']], c[1])
+              const got = foot()
+              return [c[0], c[2], got, got === c[2]]
+            })
+            out.c5pass = out.c5.every(function (r) { return r[3] })
+
+            // C6：24 字上限的值要完整显示。断言的不是滚动宽度而是
+            // 「值没被截成半句」—— 换省略号截断的话至少 title 得能看到全文。
+            // ⚠️ posecard.js:40 那个例子只有 18 字，320px 下（可用 288 / 15.5 ≈ 18.6 字）
+            //    刚好一行，测不到换行。真正的上限是 24 字，必须测满。
+            const railEl = document.getElementById(P.RAIL_ID)
+            const probe = (v) => {
+              P.render([['身边', v]], now)
+              const el = document.querySelector('#' + P.RAIL_ID + ' .mxj-v')
+              const rect = el ? el.getBoundingClientRect() : null
+              const lh = el ? parseFloat(getComputedStyle(el).lineHeight) : 0
+              return {
+                chars: v.length,
+                got: el ? el.textContent : null,
+                complete: !!el && el.textContent === v,
+                vH: rect ? Math.round(rect.height) : null,
+                lineH: +lh.toFixed(2),
+                vLines: rect && lh ? Math.round(rect.height / lh) : null
+              }
+            }
+            out.c6 = {
+              at18: probe('门口台阶上搁着咲夜送来的两叠换洗衣裳'),          // posecard.js:40 的例子
+              at24: probe('门口台阶上搁着咲夜送来的两叠换洗衣裳和一个小包裹'), // 24 字上限
+              scrollW: railEl.scrollWidth,
+              clientW: railEl.clientWidth,
+              noHOverflow: railEl.scrollWidth <= railEl.clientWidth
+            }
             return JSON.stringify(out)
           })()
         `)

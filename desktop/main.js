@@ -71,6 +71,20 @@ function headlessSize() {
   return { width: 1280, height: 800 }
 }
 
+// desktop 自己的 renderer 模块。www/ 只读，所以这个 URL 不进 www/，
+// 由下面的 protocol.handle 直接从 desktop/renderer/ 提供。
+// 一个 URL，所有以后的栏（左/中/右）共用这一个入口。
+const VIEW_DIR = path.join(__dirname, 'renderer')
+const VIEW_FILE = 'desktop-view.js'
+const VIEW_URL = '/js/' + VIEW_FILE
+
+/** 在 index.html 的 </body> 前插一个模块脚本。幂等：已经有了就不重复插。 */
+function injectViewScript(html) {
+  if (html.indexOf(VIEW_URL) >= 0) return html
+  const tag = '<script type="module" src="' + VIEW_URL + '"></script>'
+  return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, tag + '\n</body>') : html + '\n' + tag
+}
+
 // 判据 A 的长篇样本（L1 300字 / L2 500字 / L3 500字 / L4 800字 / L5 120字）
 const SEED_MSGS = JSON.parse(fs.readFileSync(path.join(__dirname, 'experiments', 'seed-data.json'), 'utf8'))
 
@@ -254,11 +268,50 @@ if (!app.requestSingleInstanceLock()) {
       let rel = decodeURIComponent(url.pathname)
       // app://mxj/ 要映射到 index.html，否则 net.fetch 拿到的是目录
       if (rel === '/' || rel === '') rel = '/index.html'
+
+      // ① 桌面自己的模块：只认这一个固定文件名，不做目录遍历。
+      //    拼 ROOT 之前就要拦下来，否则会被下面的前缀校验当越界挡掉。
+      if (!PROBE && rel === VIEW_URL) {
+        try {
+          const code = fs.readFileSync(path.join(VIEW_DIR, VIEW_FILE))
+          return new Response(code, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/javascript; charset=utf-8',
+              'Content-Security-Policy': CSP
+            }
+          })
+        } catch (e) {
+          log('[view] 读不到 ' + path.join(VIEW_DIR, VIEW_FILE) + '：' + e.message)
+          // 回 404 而不是 500：页面照常跑，只是右栏不出现
+          return new Response('// ' + VIEW_FILE + ' missing', {
+            status: 404,
+            headers: { 'Content-Type': 'application/javascript; charset=utf-8' }
+          })
+        }
+      }
+
       const filePath = path.normalize(path.join(ROOT, rel))
       // 前缀匹配必须带分隔符，否则 C:\...\www-evil 也能过
       if (filePath !== ROOT && !filePath.startsWith(ROOT + path.sep)) {
         return new Response('forbidden', { status: 403 })
       }
+      // ② index.html：服务端改写，把 desktop-view.js 挂上去。
+      //    不用 executeJavaScript —— 那是主进程单次执行，reload 就没了，
+      //    只适合做测试探针；这里是页面自带的，reload / 重进角色都还在。
+      if (!PROBE && rel === '/index.html') {
+        try {
+          const html = injectViewScript(fs.readFileSync(filePath, 'utf8'))
+          return new Response(html, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Content-Security-Policy': CSP
+            }
+          })
+        } catch (e) { log('[view] 改写 index.html 失败：' + e.message) }
+      }
+
       const res = await net.fetch(pathToFileURL(filePath).toString())
       const headers = new Headers(res.headers)
       headers.set('Content-Security-Policy', CSP)
@@ -335,6 +388,17 @@ if (!app.requestSingleInstanceLock()) {
               persona: '一个用来量布局的测试角色，设定随便写。',
               desc: '', avatar: '', createdAt: Date.now()
             })
+            // 姿态样本：seed 环境没有 API key，runPose 一次都不会跑
+            // （app.js:8690 是 S.poseCard !== false && !!S.apiKey）。
+            // 所以五槽内容必须由 seed 自己写进 kv —— 这不是权宜之计：
+            // runPose 是运行时生产数据，seed 是测试期造数据，两条路本来就不该混。
+            // 格式同 posecard.js:197 的 normalizePose：'标签：值' + 全角竖线。
+            try {
+              await db.kv.set('pose:' + id, {
+                text: '在哪：客厅的沙发｜姿势：蜷着看手机｜手里：手机｜身上：灰色睡裙｜身边：一条毯子',
+                at: Date.now() - 3 * 60 * 1000
+              })
+            } catch (e) {}
             const SEEDS = ${JSON.stringify(SEED_MSGS)}
             let prev = ''
             for (let i = 0; i < SEEDS.length; i++) {

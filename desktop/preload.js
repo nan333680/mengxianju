@@ -21,6 +21,10 @@ contextBridge.exposeInMainWorld('mxjBridge', {
     /** 重新生成 key，旧 key 立即失效 */
     regen: () => ipcRenderer.invoke('http:regen')
   },
+  sync: {
+    /** 生成一次性配对链接：{ok, primary, all:[{ip,name,virt,url}], token, port, ttlSec, firewallHint} */
+    pair: () => ipcRenderer.invoke('sync:pair')
+  },
   app: {
     /** { version, dataDir, platform } —— agent 和设置页都要 */
     info: () => ipcRenderer.invoke('app:info')

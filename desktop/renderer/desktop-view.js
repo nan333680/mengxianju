@@ -413,7 +413,9 @@ function renderHttpPanel(st) {
     '<div class="mxj-hp-row"><button class="mxj-hp-btn" id="mxj-hp-toggle">' + (on ? '停用' : '启用') + '</button>' +
     (on ? '<button class="mxj-hp-btn" id="mxj-hp-regen">重新生成 Key</button><button class="mxj-hp-btn" id="mxj-hp-copy">复制 Key</button>' : '') +
     '</div>' +
-    '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>'
+    '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>' +
+    (on ? '<div class="mxj-hp-row" style="margin-top:12px"><button class="mxj-hp-btn" id="mxj-sync-pair">生成同步配对链接</button></div>' : '') +
+    (on ? '<div id="mxj-sync-out"></div>' : '')
 
   const tog = document.getElementById('mxj-hp-toggle')
   if (tog) tog.onclick = async () => {
@@ -422,6 +424,39 @@ function renderHttpPanel(st) {
   }
   const rg = document.getElementById('mxj-hp-regen')
   if (rg) rg.onclick = async () => { rg.disabled = true; try { renderHttpPanel(await window.mxjBridge.http.regen()) } catch (e) { rg.disabled = false } }
+  const sp = document.getElementById('mxj-sync-pair')
+  if (sp) sp.onclick = async () => {
+    sp.disabled = true
+    const out = document.getElementById('mxj-sync-out')
+    try {
+      const r = await window.mxjBridge.sync.pair()
+      if (!r || !r.ok) {
+        out.innerHTML = '<div class="mxj-hp-hint">生成失败：' + ((r && (r.hint || r.error)) || '未知') + '</div>'
+      } else {
+        const others = (r.all || []).filter((u) => u.url !== r.primary)
+        out.innerHTML =
+          '<div class="mxj-hp-row" style="margin-top:8px">手机上打开（' + Math.round(r.ttlSec / 60) + ' 分钟内有效，用一次作废）：</div>' +
+          '<div class="mxj-hp-row"><code id="mxj-sync-url">' + (r.primary || '(没有局域网地址)') + '</code>' +
+          '<button class="mxj-hp-btn" id="mxj-sync-copy">复制</button></div>' +
+          (others.length ? '<div class="mxj-hp-hint">其他网卡（首选地址连不上时换这个）：' +
+            others.map((u) => u.ip + (u.virt ? '(虚拟)' : '')).join('、') + '</div>' : '') +
+          '<div class="mxj-hp-hint">⚠️ ' + r.firewallHint + '</div>'
+        const c2 = document.getElementById('mxj-sync-copy')
+        if (c2) c2.onclick = async () => {
+          try { await navigator.clipboard.writeText(r.primary) } catch (e) {
+            const ta = document.createElement('textarea'); ta.value = r.primary
+            ta.style.cssText = 'position:fixed;left:-9999px'; document.body.appendChild(ta)
+            ta.select(); try { document.execCommand('copy') } catch (e2) {} ta.remove()
+          }
+          c2.textContent = '已复制'
+        }
+      }
+    } catch (e) {
+      out.innerHTML = '<div class="mxj-hp-hint">生成失败：' + ((e && e.message) || e) + '</div>'
+    }
+    sp.disabled = false
+  }
+
   const cp = document.getElementById('mxj-hp-copy')
   if (cp) cp.onclick = async () => {
     // navigator.clipboard 需要 secure context（app://mxj 设了 secure:true，已实测可用）

@@ -14,6 +14,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const http = require('node:http')
 const crypto = require('node:crypto')
+const dgram = require('node:dgram')
 const { pathToFileURL } = require('node:url')
 
 // --bub=<百分比>：只覆盖气泡宽度，用于出「76% vs 88%」对比图。
@@ -156,13 +157,111 @@ const HTTP_ROUTES = {
   setview: (q) => callMxj('setView', [q.get('view')])
 }
 
-function readBody(req) {
+// body 上限：全量快照可能到几 MB。不给上限的话它会慢慢把内存吃完，
+// 而且失败时不会有人知道原因。超限要回明确错误，别静默 truncate。
+const MAX_BODY = 8 * 1024 * 1024
+
+function readBody(req, limit) {
+  const cap = limit || MAX_BODY
   return new Promise((res) => {
     let b = ''
-    req.on('data', (c) => { b += c; if (b.length > 200000) { try { req.destroy() } catch (e) {} } })
-    req.on('end', () => { try { res(JSON.parse(b || '{}')) } catch (e) { res({}) } })
-    req.on('error', () => res({}))
+    let over = false
+    req.on('data', (c) => {
+      if (over) return
+      b += c
+      if (b.length > cap) { over = true; b = ''; try { req.destroy() } catch (e) {} res({ __tooLarge: true, cap }) }
+    })
+    req.on('end', () => {
+      if (over) return
+      try { res(JSON.parse(b || '{}')) } catch (e) { res({ __badJson: true }) }
+    })
+    req.on('error', () => { if (!over) res({}) })
   })
+}
+
+// ── 同步配对：一次性 token ────────────────────────────────
+// ⚠️ 二维码里【绝不能】放 httpKey —— 那是长期凭证，被拍照/截屏就等于永久接口权限。
+// 放一次性 token：5 分钟过期、用一次就作废、只存在内存里。
+const PAIR_TTL = 5 * 60 * 1000
+const pairTokens = new Map()
+
+function makePairToken() {
+  const now = Date.now()
+  for (const [k, v] of pairTokens) if (v.expires < now) pairTokens.delete(k)
+  const t = crypto.randomBytes(16).toString('hex')
+  pairTokens.set(t, { expires: now + PAIR_TTL, at: now })
+  return t
+}
+
+/** 验证即作废。第二次访问同一条链接直接 401。 */
+function takePairToken(t) {
+  if (!t || typeof t !== 'string') return false
+  const v = pairTokens.get(t)
+  if (!v) return false
+  pairTokens.delete(t)
+  return v.expires >= Date.now()
+}
+
+/**
+ * 手机最可能路由到的那个 IPv4 —— 取【默认路由】的出口地址。
+ * 多网卡（VPN / WSL / Hyper-V / 虚拟网卡）是常见坑：
+ * 只按网卡名猜会把 vgate0 这种排第一，而真正的局域网是「以太网 2」。
+ * UDP connect 到 8.8.8.8 不会真的发包，只是让系统选一次路由 —— 拿到的就是出口地址。
+ */
+function defaultRouteIp() {
+  return new Promise((resolve) => {
+    let done = false
+    const fin = (v) => { if (!done) { done = true; resolve(v) } }
+    try {
+      const s = dgram.createSocket('udp4')
+      s.on('error', () => { try { s.close() } catch (e) {} ; fin(null) })
+      const timer = setTimeout(() => { try { s.close() } catch (e) {} ; fin(null) }, 1500)
+      s.connect(53, '8.8.8.8', () => {
+        clearTimeout(timer)
+        let ip = null
+        try { ip = s.address().address } catch (e) {}
+        try { s.close() } catch (e) {}
+        fin(ip)
+      })
+    } catch (e) { fin(null) }
+  })
+}
+
+/** 手机能路由到的那个 IPv4。多网卡（VPN / WSL / Hyper-V / 虚拟网卡）是常见坑。 */
+function lanCandidates() {
+  const out = []
+  try {
+    const ifs = os.networkInterfaces()
+    for (const name of Object.keys(ifs)) {
+      for (const a of ifs[name] || []) {
+        if (a.family !== 'IPv4' || a.internal) continue
+        const virt = /vEthernet|VMware|VirtualBox|Loopback|Tailscale|ZeroTier|Hyper-V|WSL/i.test(name)
+        out.push({ name, address: a.address, virt })
+      }
+    }
+  } catch (e) {}
+  return out
+}
+
+async function callSync(remoteSnap) {
+  if (!mainWin) return { ok: false, error: 'no-window' }
+  const json = JSON.stringify(remoteSnap)
+  // 传字符串而不是对象：executeJavaScript 的参数要能序列化成 JS 字面量
+  const expr = '(async()=>{' +
+    'const S=window.__mxjSync;if(!S)return JSON.stringify({ok:false,error:"no-sync-core"});' +
+    'const local=await S.snapshot();' +
+    'const remote=JSON.parse(' + JSON.stringify(json) + ');' +
+    'const merged=S.merge(local,remote);' +
+    'const stats=await S.applyDelta(local,merged);' +
+    'return JSON.stringify({ok:true,merged,stats})' +
+    '})()'
+  try {
+    const r = JSON.parse(await mainWin.webContents.executeJavaScript(expr))
+    log('[sync] 来自手机的快照：' + JSON.stringify(r.stats || r.error))
+    return r
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) }
+  }
 }
 
 async function httpHandler(req, res) {
@@ -178,6 +277,22 @@ async function httpHandler(req, res) {
   }
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end() }
   if (req.method !== 'GET' && req.method !== 'POST') return send(405, { ok: false, error: 'method-not-allowed' })
+
+  // ── /mxj/sync：配对同步，用一次性 token 而不是 httpKey ──
+  // 放在 key 检查之前：手机那次 POST 只有 token，没有长期凭证。
+  const route0 = url.pathname.replace(/^\/mxj\/?/, '').replace(/\/$/, '').toLowerCase()
+  if (route0 === 'sync') {
+    if (req.method !== 'POST') return send(405, { ok: false, error: 'use-post' })
+    if (!takePairToken(url.searchParams.get('t'))) {
+      return send(401, { ok: false, error: 'bad-or-used-token', hint: '配对链接一次性、5 分钟过期，重新生成一个' })
+    }
+    const body = await readBody(req)
+    if (body && body.__tooLarge) return send(413, { ok: false, error: 'payload-too-large', capMB: Math.round(MAX_BODY / 1048576), hint: '用 snapshot({limit}) 减量' })
+    if (body && body.__badJson) return send(400, { ok: false, error: 'bad-json' })
+    if (!body || !body.snapshot) return send(400, { ok: false, error: 'missing-snapshot', want: '{snapshot:{...}}' })
+    const r = await callSync(body.snapshot)
+    return send(r.ok ? 200 : 500, r)
+  }
 
   // 认证：这就是工业软件里那个「key」。CDP 给不了这个 —— 连上就能执行任意 JS。
   const key = req.headers['x-mxj-key'] || url.searchParams.get('key')
@@ -259,6 +374,35 @@ function initHttp() {
     return httpStatus()
   })
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), dataDir: DATA_DIR, platform: process.platform, mode: MODE }))
+
+  ipcMain.handle('sync:pair', async () => {
+    if (!httpServer || !httpInfo) {
+      return { ok: false, error: 'http-not-running', hint: '先在上面的「启用」里打开本地接口' }
+    }
+    const t = makePairToken()
+    const cands = lanCandidates()
+    const port = httpInfo.port
+    const all = cands.map((c) => ({
+      ip: c.address, name: c.name, virt: c.virt,
+      url: 'http://' + c.address + ':' + port + '/mxj/sync?t=' + t
+    }))
+    // 首选顺序：默认路由的出口 IP > 非虚拟网卡 > 第一个候选
+    const routeIp = await defaultRouteIp()
+    const best = cands.find((c) => c.address === routeIp) ||
+                 cands.find((c) => !c.virt) ||
+                 cands[0] || null
+    const primary = best ? 'http://' + best.address + ':' + port + '/mxj/sync?t=' + t : null
+    log('[sync] 默认路由出口 IP：' + (routeIp || '(取不到)'))
+    log('[sync] 配对链接已生成（' + Math.round(PAIR_TTL / 60000) + ' 分钟有效，用一次作废）')
+    log('[sync] 首选：' + (primary || '没有局域网地址'))
+    log('[sync] 全部候选：' + (all.map((u) => u.ip + ' (' + u.name + (u.virt ? ' 虚拟' : '') + ')').join(' | ') || '无'))
+    log('[sync] ⚠️ 手机连不上时先查 Windows 防火墙：是否放行了 Node/Electron。本地 curl 通不代表手机通。')
+    return {
+      ok: true, token: t, port, ttlSec: Math.round(PAIR_TTL / 1000),
+      primary, all,
+      firewallHint: '手机连不上时，先检查 Windows 防火墙是否放行了 Node/Electron（本地 curl 能通不代表手机能通）'
+    }
+  })
 
   // 上次开着就自动起（默认关闭：http.json 不存在 = 不开）
   const conf = readHttpConf()

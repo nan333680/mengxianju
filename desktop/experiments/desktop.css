@@ -100,6 +100,19 @@
      ⚠️ 不是「行宽更好看」——31 字/行其实更舒适。理由是桌面端空间利用率。 */
   #messages .msg .bub{ max-width:88% !important; }
 
+  /* ── 视觉收尾（桌面端不需要手机的触控余量）──────────────
+     手机上 16px 圆角 + 9/13 内边距是为了手指点按不误触；桌面上鼠标精确得多，
+     同样的圆角会显得"软"。消息间距同理：手机上一屏就几条，桌面上一屏半条长文，
+     12px 挤在一起读不出段落的边界。 */
+  #messages .msg .bub{ border-radius:12px; padding:10px 14px; }
+  #messages .msg.ai .bub{ border-bottom-left-radius:4px; }
+  #messages .msg.me .bub{ border-bottom-right-radius:4px; }
+  #messages{ gap:14px; }
+
+  /* banner 压扁：46 → 34（padding 10 → 4）。
+     ⚠️ 只影响「刚装好、还没配 key」的异常态，A1 测的是 banner 消失后的 544，不受影响。 */
+  #view-chat .setup-banner{ padding-top:4px !important; padding-bottom:4px !important; }
+
   /* 「最新 ↓」浮标（style.css:237 .back-bottom 是 bottom:100% + margin-bottom:8px）
      贴在 composer 上沿。76% 时第二条几乎不露头看不出来，88% 露出 149px 后
      正好被它盖住一行半 —— 而用户这时候恰恰在读长消息。

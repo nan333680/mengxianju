@@ -129,17 +129,18 @@ async function say(text) {
   // 点击这一刻的现场。读的是类名，不是 disabled —— #btn-send 从来没有 disabled
   // 属性（index.html:106），也没有任何代码给它赋过，读了恒为 false、等于没读。
   // 真正承载状态的是 hidden：sendHidden=true 表示按钮还锁着（点击会被吞），
-  // stopShown=true 表示已经在生成中。toast 是单例 #toast（app.js:681），
-  // 只加 hidden 类、不清文本，所以读 textContent 拿得到最后一条。
-  // toast() 只切 hidden 类、从不清文本（app.js:681），所以光读 textContent
-  // 分不出「这次吞的」和「上一条残留」。带上 toastShown，再对比前后文本：
-  // 文本变了、或从没显示变成显示中，才是这次点击弹出来的。
+  // stopShown=true 表示已经在生成中。
+  // toast 是单例 #toast（app.js:681），只切 hidden 类、从不清文本，所以光读
+  // textContent 分不出「这次吞的」和「上一条残留」。带上 toastShown，再对比
+  // 前后文本：文本变了、或从没显示变成显示中，才是这次点击弹出来的。
+  // 读不到就整体返回 null —— 别用 '?' 之类的字符串哨兵：它混在真实数据域里，
+  // 每一处使用点都得记得排除（这个函数已经因此漏过两次），加个字段还要再漏一次。
   const snap = () => page.evaluate(() => ({
     sendHidden: document.getElementById('btn-send').classList.contains('hidden'),
     stopShown: !document.getElementById('btn-stop').classList.contains('hidden'),
     toastShown: !document.getElementById('toast').classList.contains('hidden'),
     toast: ((document.getElementById('toast') || {}).textContent || '').trim(),
-  })).catch(() => ({ sendHidden: '?', stopShown: '?', toastShown: '?', toast: '?' }));
+  })).catch(() => null);
   const before = await snap();
   await page.evaluate(() => document.getElementById('btn-send').click());
   const after = await snap();
@@ -162,20 +163,20 @@ async function say(text) {
   //    ⚠️ 只在失败时调 t()，所以成功的跑法项数不变（171 项）。
   const hitsAfter = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
   if (hitsAfter === hitsBefore) {
-    // snap() 抛错时字段是 '?'，而 '?' 是 truthy —— 不排除它的话，after.toast === '?'
-    // 会被判成「这次弹的」，把结论钉在一条根本不存在的 toast 上。
-    // 这里宁可漏报也不误报：'?' 一律不算数，toastShown 也收成显式 === true。
-    // before 读失败时基线不可用，同样不下结论 —— 否则「基线是 ?、after 读到一条」
-    // 会被算成「文本变了 = 这次弹的」。
-    const toastIsNew = !!after.toast && after.toast !== '?' && before.toast !== '?' &&
-      (after.toast !== before.toast || (after.toastShown === true && before.toastShown === false));
-    const fmt = (s) => 'sendHidden=' + s.sendHidden + ' stopShown=' + s.stopShown +
+    // 两端只要有一端读不到就整体不下结论：基线不可用时「文本变了」这个判据
+    // 本身就是不成立的。宁可漏报，不把结论钉在不存在的东西上。
+    const usable = !!before && !!after;
+    // 只要 after 有文本就够 —— before.toast 是空串恰恰是 A 场景（点击前没有 toast、
+    // 点击后被吞弹出一条）。加 !!before.toast 会把这个场景整条排除掉。
+    const toastIsNew = usable && !!after.toast &&
+      (after.toast !== before.toast || (after.toastShown && !before.toastShown));
+    const fmt = (s) => !s ? '（读不到）' : 'sendHidden=' + s.sendHidden + ' stopShown=' + s.stopShown +
       ' toast=' + (s.toast ? '「' + s.toast + '」' + (s.toastShown ? '显示中' : '已隐藏') : '（空）');
     t('这次发送真的发出了请求', false,
       'chat 长度 ' + hitsBefore + '→' + hitsAfter +
       '，点击前[' + fmt(before) + ']' +
       '，点击后[' + fmt(after) + ']' +
-      (after.toast ? '，这条 toast 是这次点击弹的吗=' + (toastIsNew ? '是' : '否（多半是上一条残留，别当证据）') : '') +
+      (after && after.toast ? '，这条 toast 是这次点击弹的吗=' + (toastIsNew ? '是' : '否（多半是上一条残留，别当证据）') : '') +
       '，点击前等按钮解锁=' + busyCleared +
       '，看到过 stop=' + sawStop);
   }

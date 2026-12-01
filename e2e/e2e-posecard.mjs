@@ -185,12 +185,35 @@ const sendOne = async (txt) => {
   const n0 = await msgCount();
   await typeText(txt);
   await sleep(150);
+  // 上一轮还没结束就点，send() 会把这次点击原样吞掉（app.js:8053 弹一句
+  // 「她还在打字，等她说完再发下一条」就 return），下面的循环便空转 45 秒后
+  // 静默走完 —— 后面的断言全变成「消息数没涨」，说不清是没发出去还是没等到。
+  // #btn-send 的 hidden 类与 busy 同步（app.js:8073 上锁 / 8314 解锁），
+  // 不 hidden 就是可发。这条和 e2e-arc.mjs 的 say() 是同一个修法。
+  for (let i = 0; i < 80; i++) {
+    const hidden = await page.$eval('#btn-send', el => el.classList.contains('hidden')).catch(() => null);
+    if (hidden === false) break;
+    await sleep(100);
+  }
   await page.evaluate(() => document.getElementById('btn-send').click());
+  let landed = false, stillBusy = false;
   for (let i = 0; i < 150; i++) {
     await sleep(300);
     const n = await msgCount();
-    const busy = await page.$eval('#btn-stop', e => !e.classList.contains('hidden')).catch(() => false);
-    if (n >= n0 + 2 && !busy) break;
+    stillBusy = await page.$eval('#btn-stop', e => !e.classList.contains('hidden')).catch(() => false);
+    if (n >= n0 + 2 && !stillBusy) { landed = true; break; }
+  }
+  // 只在失败时调 t()：成功路径项数不变（和 e2e-arc.mjs 的约定一致）。
+  if (!landed) {
+    const n = await msgCount();
+    const sm = await page.evaluate(() => ({
+      sendHidden: document.getElementById('btn-send').classList.contains('hidden'),
+      toast: ((document.getElementById('toast') || {}).textContent || '').trim(),
+    })).catch(() => null);
+    t('sendOne 把这一轮真的送出去并等到了', false,
+      '消息数 ' + n0 + '→' + n + '（期望 +2），stop 还亮着=' + stillBusy +
+      '，sendHidden=' + (sm ? sm.sendHidden : '读不到') +
+      '，toast=' + (sm && sm.toast ? '「' + sm.toast + '」' : '（空）'));
   }
   await sleep(700);
 };

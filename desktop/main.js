@@ -427,6 +427,15 @@ if (!app.requestSingleInstanceLock()) {
               })
             } catch (e) {}
             await db.msgs.add({ id: 'seed-c2-m0', charId: 'seed-char-2', role: 'assistant', content: '我是另一个角色，如果你能看到这句，说明切换成功了。', ts: Date.now(), parentId: '' })
+            // 6 个汉字的名字：3 字的「沈青梧」测不出 D2 的上限，
+            // 和 C6 那次 18 字一样，测不到边界等于没测。
+            await db.chars.put({
+              id: 'seed-char-3', name: '林深时见鹿鸣', greeting: '第三个人。',
+              persona: '用来测左栏长名字的角色。',
+              desc: '', avatar: '', createdAt: Date.now() + 2
+            })
+            await db.msgs.add({ id: 'seed-c3-m0', charId: 'seed-char-3', role: 'assistant', content: '名字六个字。', ts: Date.now(), parentId: '' })
+            try { await db.kv.set('branch:seed-char-3', 'seed-c3-m0') } catch (e) {}
             // branch: 键必须钉到最后一条。
             // pickLeaf 优先用 kv 里存的 leaf（分支功能的正常语义：用户切到旧分支后
             // 后面的不该显示）。但 seed 跑第二次时上一轮的 leaf 还在，若那条 id
@@ -699,6 +708,29 @@ if (!app.requestSingleInstanceLock()) {
           })()
         `)
         log('[www] ' + info)
+
+        // 判据 C9：窄窗口回到手机布局时，右栏必须自己消失、无横向滚动
+        try {
+          const c9 = await win.webContents.executeJavaScript(`
+            (() => {
+              const rail = document.getElementById('mxj-pose')
+              const rr = rail ? rail.getBoundingClientRect() : null
+              const chat = document.getElementById('view-chat')
+              const cr = chat ? chat.getBoundingClientRect() : null
+              const doc = document.documentElement
+              return JSON.stringify({
+                win: [innerWidth, innerHeight],
+                railDisplay: rail ? getComputedStyle(rail).display : null,
+                railVisible: !!rr && rr.width > 0 && rr.height > 0,
+                railRect: rr ? { x: Math.round(rr.x), w: Math.round(rr.width) } : null,
+                chatRect: cr ? { x: Math.round(cr.x), w: Math.round(cr.width) } : null,
+                hScroll: doc.scrollWidth > innerWidth,
+                scrollW: doc.scrollWidth, innerW: innerWidth
+              })
+            })()
+          `)
+          log('[c9] ' + c9)
+        } catch (e) { log('[c9] FAIL ' + ((e && e.message) || e)) }
 
         // 左栏实测（判据 D 的依据）：240px 里到底什么在挤
         try {

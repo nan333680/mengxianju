@@ -122,6 +122,17 @@ export async function renderFor(cid) {
   return pose
 }
 
+// C9：窗口窄于 900 时 desktop.css 的 @media 失效、回到手机布局，
+// 但 #mxj-pose 是我们自己建的，不在那段 @media 里 —— 不判的话会浮在手机上。
+// 断点必须和 desktop.css 的 @media (min-width: 900px) 保持一致。
+const RAIL_MIN_W = 900
+
+function syncRailVisible() {
+  const rail = document.getElementById(RAIL_ID)
+  if (!rail) return
+  rail.style.display = window.innerWidth >= RAIL_MIN_W ? '' : 'none'
+}
+
 function mount() {
   if (document.getElementById(RAIL_ID)) return
   injectStyle()
@@ -129,6 +140,8 @@ function mount() {
   el.id = RAIL_ID
   el.innerHTML = '<div class="mxj-head">此刻</div><div class="mxj-body"></div><div class="mxj-foot"></div>'
   document.body.appendChild(el)
+  syncRailVisible()
+  window.addEventListener('resize', syncRailVisible)
   console.log(TAG + ' rail mounted')
 }
 
@@ -143,7 +156,8 @@ let _timer = 0
 async function tick() {
   // C8：页面隐藏时完全跳过 —— 不读 kv、不重绘。
   // 恢复靠下面的 visibilitychange 立刻补一次，不是干等下一个周期。
-  if (document.hidden) { schedule(); return }
+  // 隐藏 或 窗口太窄（右栏不可见）都跳过读取
+  if (document.hidden || window.innerWidth < RAIL_MIN_W) { schedule(); return }
   try {
     const cid = await kv.get('lastCharId', null)
     if (cid !== _cid) {

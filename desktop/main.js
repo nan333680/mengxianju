@@ -1012,6 +1012,8 @@ if (!app.requestSingleInstanceLock()) {
               boxW: Math.round(box.width),
               boxContentW: Math.round(box.width - parseFloat(mcs.paddingLeft) - parseFloat(mcs.paddingRight)),
               boxH: Math.round(box.height),
+              boxPad: mcs.padding,
+              boxPadB: mcs.paddingBottom,
               rawBoxH, hiddenBanners,
               topbarH, composerH,
               chromeH: (topbarH || 0) + (composerH || 0),
@@ -1160,6 +1162,35 @@ if (!app.requestSingleInstanceLock()) {
         } catch (e) {}
         win.webContents.invalidate()
         await new Promise((r2) => setTimeout(r2, 400))
+
+        // 第二张：滚到底，验证「最新 ↓」浮标落在底部留白的空白处
+        try {
+          await win.webContents.executeJavaScript(
+            "(function(){var b=document.getElementById('messages');b.scrollTop=b.scrollHeight;" +
+            "var f=document.querySelector('.back-bottom');" +
+            "var r=f?f.getBoundingClientRect():null;" +
+            "var last=document.querySelector('#messages .msg:last-of-type');" +
+            "var lr=last?last.getBoundingClientRect():null;" +
+            "return JSON.stringify({scrollTop:Math.round(b.scrollTop)," +
+            "float:f?(r.top>0):null,floatTop:r?Math.round(r.top):null,floatBottom:r?Math.round(r.bottom):null," +
+            "lastTop:lr?Math.round(lr.top):null,lastBottom:lr?Math.round(lr.bottom):null," +
+            "overlap:(r&&lr)?(Math.min(r.bottom,lr.bottom)-Math.max(r.top,lr.top)):null})})()"
+          ).then((s) => log('[float] ' + s))
+          await win.webContents.executeJavaScript(
+            "new Promise(function(res){requestAnimationFrame(function(){requestAnimationFrame(function(){res(1)})})})"
+          )
+          win.webContents.invalidate()
+          await new Promise((r2) => setTimeout(r2, 300))
+          const img2 = await win.webContents.capturePage()
+          fs.writeFileSync(path.join(__dirname, '.shot-bottom.png'), img2.toPNG())
+          log('[shot] saved .shot-bottom.png')
+          await win.webContents.executeJavaScript("document.getElementById('messages').scrollTop=0")
+          await win.webContents.executeJavaScript(
+            "new Promise(function(res){requestAnimationFrame(function(){requestAnimationFrame(function(){res(1)})})})"
+          )
+          win.webContents.invalidate()
+          await new Promise((r2) => setTimeout(r2, 200))
+        } catch (e) { log('[shot] bottom FAIL ' + ((e && e.message) || e)) }
 
         try {
           const img = await win.webContents.capturePage()

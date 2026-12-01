@@ -416,6 +416,16 @@ if (!app.requestSingleInstanceLock()) {
               persona: '用来验证控制桥的第二个角色。',
               desc: '', avatar: '', createdAt: Date.now() + 1
             })
+            // 3 槽样本（判据 C2）：刻意缺【中间】的姿势、身上两槽，不是缺末尾。
+            // 按下标对齐的实现（slots[2] 当「手里」）会让「手里」的值落到「姿势」行上，
+            // 整体错位；按 text 顺序渲染则不会。缺末尾两槽抓不到这个错误。
+            // at 设 2 小时前，顺带验 C5 的「N 小时前」档 —— 一个样本两个用途。
+            try {
+              await db.kv.set('pose:seed-char-2', {
+                text: '在哪：厨房的操作台前｜手里：一把木勺｜身边：灶上咕嘟着的汤',
+                at: Date.now() - 2 * 3600 * 1000
+              })
+            } catch (e) {}
             await db.msgs.add({ id: 'seed-c2-m0', charId: 'seed-char-2', role: 'assistant', content: '我是另一个角色，如果你能看到这句，说明切换成功了。', ts: Date.now(), parentId: '' })
             // branch: 键必须钉到最后一条。
             // pickLeaf 优先用 kv 里存的 leaf（分支功能的正常语义：用户切到旧分支后
@@ -487,6 +497,37 @@ if (!app.requestSingleInstanceLock()) {
         await new Promise((r2) => setTimeout(r2, 1800))
         log('[bridge] 切回 seed-char-1: ' + back)
       } catch (e) { log('[bridge] 切回 FAIL ' + ((e && e.message) || e)) }
+    }
+
+    // 判据 C1/C2/C4：右栏纯渲染，不依赖轮询（轮询是 C3 起的事）
+    if (!PROBE) {
+      try {
+        const pose = await win.webContents.executeJavaScript(`
+          (async () => {
+            const P = window.__mxjPose
+            if (!P) return JSON.stringify({ error: 'window.__mxjPose 不存在' })
+            const rail = document.getElementById(P.RAIL_ID)
+            const rr = rail ? rail.getBoundingClientRect() : null
+            const read = () => [...document.querySelectorAll('#' + P.RAIL_ID + ' .mxj-row')].map(function (r) {
+              return { k: r.querySelector('.mxj-k').textContent, v: r.querySelector('.mxj-v').textContent }
+            })
+            const foot = () => { const f = document.querySelector('#' + P.RAIL_ID + ' .mxj-foot'); return f ? f.textContent : null }
+            const empty = () => { const e = document.querySelector('#' + P.RAIL_ID + ' .mxj-empty'); return e ? e.textContent : null }
+            const out = { rail: rr ? { x: Math.round(rr.x), w: Math.round(rr.width), h: Math.round(rr.height) } : null }
+            await P.renderFor('seed-char-1')
+            out.c1 = { rows: read(), foot: foot(), empty: empty() }
+            await P.renderFor('seed-char-2')
+            out.c2 = { rows: read(), foot: foot(), empty: empty() }
+            await P.renderFor(null)
+            out.c4 = { rows: read(), foot: foot(), empty: empty() }
+            const r2 = document.getElementById(P.RAIL_ID)
+            out.overflow = { scrollW: r2.scrollWidth, clientW: r2.clientWidth }
+            return JSON.stringify(out)
+          })()
+        `)
+        log('[pose] ' + pose)
+      } catch (e) { log('[pose] FAIL ' + ((e && e.message) || e)) }
+      try { await win.webContents.executeJavaScript("(async()=>{const c=await (await import('/js/db.js')).kv.get('lastCharId',null);if(window.__mxjPose)await window.__mxjPose.renderFor(c)})()") } catch (e) {}
     }
 
     if (!PROBE) {

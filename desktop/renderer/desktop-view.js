@@ -29,30 +29,111 @@ export function parsePose(text) {
     .filter((p) => p[0] && p[1])
 }
 
-// ── 启动 ─────────────────────────────────────────────────
-// 现在只做「加载成功 + 数据通路可用」的自检。
-// 三件事留给下一步（右栏五槽）：
-//   1. 轮询 kv：lastCharId（app.js:2110 写）+ pose:<cid>
-//   2. 竖排 5 行「标签 + 值」，宽度吃右栏 320，不折行
-//   3. 空态「还没记下」+ 过期提示（kv 里带 at）
-console.log(TAG + ' loaded')
+// ── 右栏：姿态五槽 ───────────────────────────────────────
+// ⚠️ 渲染顺序必须跟 text 里出现的顺序走，绝不能按标签下标对齐。
+//    判据 C2 的样本刻意缺【中间】两槽：按下标对齐会把「手里」的值画到「姿势」行。
+const RAIL_ID = 'mxj-pose'
 
-async function selfcheck() {
-  try {
-    const cid = await kv.get('lastCharId', null)
-    const pose = cid ? await kv.get('pose:' + cid, null) : null
-    const slots = parsePose(pose && pose.text)
-    console.log(
-      TAG + ' selfcheck cid=' + JSON.stringify(cid) +
-      ' slots=' + slots.length +
-      ' [' + slots.map((p) => p[0] + '=' + p[1]).join(', ') + ']' +
-      (pose && pose.at ? ' at=' + new Date(pose.at).toISOString() : '')
-    )
-  } catch (e) {
-    console.log(TAG + ' selfcheck FAIL ' + ((e && e.message) || e))
-  }
+function injectStyle() {
+  if (document.getElementById(RAIL_ID + '-css')) return
+  const s = document.createElement('style')
+  s.id = RAIL_ID + '-css'
+  s.textContent = `
+    #${RAIL_ID}{
+      grid-column: 3; grid-row: 1;
+      display: flex; flex-direction: column;
+      min-height: 0; overflow: hidden;
+      border-left: 1px solid var(--line, #2a2a33);
+      font-size: 13px;
+    }
+    #${RAIL_ID} .mxj-head{
+      flex: 0 0 auto; padding: 14px 16px 10px;
+      font-size: 11px; letter-spacing: .12em;
+      color: var(--fg3, #7a7a8c);
+    }
+    #${RAIL_ID} .mxj-body{ flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px; }
+    #${RAIL_ID} .mxj-row{
+      display: flex; gap: 10px; align-items: baseline;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(255,255,255,.05);
+    }
+    #${RAIL_ID} .mxj-row:last-child{ border-bottom: 0; }
+    /* 标签两字固定宽，值再长也只在自己那一列里换行，不挤标签 */
+    #${RAIL_ID} .mxj-k{ flex: 0 0 40px; font-size: 12px; color: var(--fg3, #7a7a8c); }
+    #${RAIL_ID} .mxj-v{
+      flex: 1 1 auto; min-width: 0;
+      line-height: 1.55;
+      word-break: break-word; overflow-wrap: anywhere;
+    }
+    #${RAIL_ID} .mxj-foot{ flex: 0 0 auto; padding: 10px 16px 16px; font-size: 11px; color: var(--fg3, #7a7a8c); }
+    #${RAIL_ID} .mxj-empty{ padding: 28px 0; text-align: center; color: var(--fg3, #7a7a8c); }
+  `
+  document.head.appendChild(s)
 }
 
-// ⚠️ 这个延迟是给 seed 留的：页面加载时 seed 可能还没跑完。
-//    轮询实现之后这段自检就删掉。
-setTimeout(selfcheck, 5000)
+/** '刚刚 / N 分钟前 / N 小时前 / N 天前'（判据 C5） */
+export function fmtAgo(at) {
+  if (!at) return ''
+  const ms = Date.now() - Number(at)
+  if (!Number.isFinite(ms) || ms < 0) return '刚刚'
+  const min = Math.floor(ms / 60000)
+  if (min < 1) return '刚刚'
+  if (min < 60) return min + ' 分钟前'
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return hr + ' 小时前'
+  return Math.floor(hr / 24) + ' 天前'
+}
+
+export function render(slots, at) {
+  const rail = document.getElementById(RAIL_ID)
+  if (!rail) return
+  const body = rail.querySelector('.mxj-body')
+  const foot = rail.querySelector('.mxj-foot')
+  // 空态（判据 C4）：清干净再画，不留残影
+  body.textContent = ''
+  if (!slots || !slots.length) {
+    const e = document.createElement('div')
+    e.className = 'mxj-empty'
+    e.textContent = '还没记下'
+    body.appendChild(e)
+    foot.textContent = ''
+    return
+  }
+  for (const [k, v] of slots) {
+    const row = document.createElement('div')
+    row.className = 'mxj-row'
+    const kk = document.createElement('span')
+    kk.className = 'mxj-k'
+    kk.textContent = k
+    const vv = document.createElement('span')
+    vv.className = 'mxj-v'
+    vv.textContent = v
+    row.append(kk, vv)
+    body.appendChild(row)
+  }
+  foot.textContent = fmtAgo(at)
+}
+
+/** 读某个角色的姿态并渲染。cid 为空 = 空态。 */
+export async function renderFor(cid) {
+  let pose = null
+  try { pose = cid ? await kv.get('pose:' + cid, null) : null } catch (e) { console.log(TAG + ' read FAIL ' + ((e && e.message) || e)) }
+  render(parsePose(pose && pose.text), pose && pose.at)
+  return pose
+}
+
+function mount() {
+  if (document.getElementById(RAIL_ID)) return
+  injectStyle()
+  const el = document.createElement('aside')
+  el.id = RAIL_ID
+  el.innerHTML = '<div class="mxj-head">此刻</div><div class="mxj-body"></div><div class="mxj-foot"></div>'
+  document.body.appendChild(el)
+  console.log(TAG + ' rail mounted')
+}
+
+// 测试入口：C1/C2 先验纯渲染（不依赖轮询），C3 起才接轮询
+window.__mxjPose = { renderFor, render, parsePose, fmtAgo, mount, RAIL_ID }
+
+mount()
+console.log(TAG + ' loaded')

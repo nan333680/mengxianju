@@ -47,6 +47,11 @@
     box-shadow:none !important;
   }
 
+  /* 右栏换成五槽姿态卡（b-route 步骤 4，DOM 由 renderer/desktop-view.js 建）。
+     设置抽屉暂时收起 —— 桌面端的设置入口以后单独做，不和状态卡抢同一列。
+     两边都占 grid-column:3 会重叠，所以这里必须 !important（insertCSS 排在 style.css 之前）。 */
+  #view-drawer{ display:none !important; }
+
   /* 左栏 240px：角色卡的名字/副标题必须是单行省略，否则会被挤成竖排 */
   #view-chars .char-card{ min-width:0; }
   #view-chars .char-card .info{ min-width:0; flex:1 1 auto; }

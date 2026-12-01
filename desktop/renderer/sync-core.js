@@ -151,6 +151,21 @@ export function merge(local, remote, opts) {
   }
   for (const [cid, map] of tombstones) kvMap.set(TOMB_PREFIX + cid, map)
 
+  // ⚠️ branch:<charId> 如果指向一条【被 tombstone 删掉】的消息，要回退。
+  // 不回退的话 activePath 从一条不存在的叶子回溯 = 空路径 → 整段对话消失。
+  // 这又是「库里有、快照有、只有界面没有」那种失败，而且在删除场景里非常容易发生
+  // （用户删掉最后一条消息就是删 leaf）。
+  // 回退目标：该角色最后一条存活的消息；一条都不剩就置空（空路径 = 显示空对话）。
+  for (const [cid, map] of tombstones) {
+    const lk = 'branch:' + cid
+    const cur = kvMap.get(lk)
+    if (typeof cur !== 'string' || !cur) continue
+    if (!(cur in map)) continue
+    const list = msgMap[cid] || []
+    const back = list.length ? list[list.length - 1].id : ''
+    kvMap.set(lk, back)
+  }
+
   return {
     v: 1,
     at: Date.now(),

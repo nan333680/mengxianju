@@ -187,8 +187,12 @@ const SUM_RE = [
   /(\d+)\s*项?\s*通过\s*[\/／]\s*(\d+)\s*项?\s*失败/,
   /通过\s+(\d+)\s*项\s*[\/／]\s*失败\s+(\d+)\s*项?/,
 ];
-// ⚠️ 上面五条必须和 tools/run-regression.ps1:74 起、.github/workflows/ci.yml 的
-//    Get-SummaryFail 保持一致 —— 那是两份独立实现，改一处不改另一处就是新坑。
+// ⚠️ 上面这五条 @ 三处必须一起改（加第六种汇总格式 = 改三个地方，不是两个）：
+//    ① 这个 SUM_RE —— 扫全仓库，找「有断言计数却认不出来的汇总行」
+//    ② tools/run-regression.ps1:74 起那几行 —— 本地全量回归取项数
+//    ③ .github/workflows/ci.yml 的 Get-SummaryFail —— CI 取失败数
+//    ①② 在同一个文件里，最容易被当成「就这两处」；改完忘了 ③，CI 那边会把新格式
+//    当成「没有汇总行」，红的时候只报退出码、不说哪条断言。
 //    连「什么算失败」也要一致：「退出码非 0 或 汇总 fail>0」。
 function logExprs(src) {
   const out = []; const re = /console\.log\(/g; let m;

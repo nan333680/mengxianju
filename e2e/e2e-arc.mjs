@@ -102,15 +102,17 @@ async function pickChar(id) {
 }
 
 async function say(text) {
+  const hitsBefore = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
   await page.evaluate(t => {
     const el = document.getElementById('input');
     el.value = t; el.dispatchEvent(new Event('input', { bubbles: true }));
   }, text);
   await sleep(120);
   await page.evaluate(() => document.getElementById('btn-send').click());
+  let sawStop = false;
   for (let i = 0; i < 60; i++) {
     const b = await page.$eval('#btn-stop', el => !el.classList.contains('hidden')).catch(()=>false);
-    if (b) break;
+    if (b) { sawStop = true; break; }
     await sleep(100);
   }
   for (let i = 0; i < 200; i++) {
@@ -119,6 +121,17 @@ async function say(text) {
     await sleep(100);
   }
   await sleep(400);
+  // ⚠️ 确认「这次发送真的产生了一条请求」。
+  //    原来没有这道确认：按钮没点动（disabled / 输入没进控件 / 上一步导航没稳定）时，
+  //    第一个循环静默空转 6 秒、第二个立刻 break，然后照常返回 —— 接着 lastPrompt()
+  //    拿到空串，:284 一条红、:285-291 八条级联，2026-11-30 的 CI #142 就这么红了 24 条。
+  //    ⚠️ 只在失败时调 t()，所以成功的跑法项数不变（171 项）。
+  const hitsAfter = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
+  if (hitsAfter === hitsBefore) {
+    const dis = await page.$eval('#btn-send', el => el.disabled).catch(() => 'n/a');
+    t('这次发送真的发出了请求', false,
+      'chat 长度 ' + hitsBefore + '→' + hitsAfter + '，btn-send disabled=' + dis + '，看到过 stop=' + sawStop);
+  }
 }
 
 const kvGet = (k) => page.evaluate(async (kk) => {
@@ -281,7 +294,8 @@ console.log('— 3. 提示词里只有当前这一拍 —');
 await clearHits();
 await say('……');
 let sys = await lastPrompt();
-t('提示词里有剧情段', sys.includes('这段剧情的走向'), sys.slice(0, 120));
+const hitsN = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
+t('提示词里有剧情段', sys.includes('这段剧情的走向'), sys.slice(0, 120) || ('sys 是空串；__hits.chat 长度 ' + hitsN));
 t('带上了段名', sys.includes('「红蓝的旧物」'), '');
 t('带上了方向', sys.includes('从互相试探到摊牌'), '');
 t('演的是第 1 拍', sys.includes('试探') && sys.includes('她先开口问那件旧物'), '');

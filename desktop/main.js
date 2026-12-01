@@ -14,6 +14,15 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 
+// --bub=<百分比>：只覆盖气泡宽度，用于出「76% vs 88%」对比图。
+// 不写进 desktop.css —— 那是等用户看过图之后再定的事。
+const BUB = (() => {
+  const a = process.argv.find((x) => x.startsWith('--bub='))
+  if (!a) return null
+  const n = Number(a.slice('--bub='.length))
+  return Number.isFinite(n) && n > 0 && n <= 100 ? n : null
+})()
+
 const PROBE = process.argv.includes('--probe')
 const ONCE = process.argv.includes('--once')
 const HEADLESS = PROBE || ONCE
@@ -1129,15 +1138,18 @@ if (!app.requestSingleInstanceLock()) {
         `)
         log('[layout] ' + layout)
 
-        // 截图里带上右键提示（纯测试用：6s 自动消失，抓图时已经没了）
+        // 截图前把右键提示清掉，免得污染对比图。
+        // 需要看提示时用 --shot-hint 强制现造一个。
         try {
           const hs = await win.webContents.executeJavaScript(
-            "(function(){try{localStorage.removeItem('hint:rightclick')}catch(e){};" +
+            "(function(){var e=document.getElementById('mxj-hint');if(e)e.remove();" +
+            "if(!window.__mxjPose.__wantHint)return 'cleared';" +
+            "try{localStorage.removeItem('hint:rightclick')}catch(x){}" +
             "var P=window.__mxjPose;var r=P&&P.maybeHint?P.maybeHint():'no-maybeHint';" +
-            "var e=document.getElementById('mxj-hint');" +
-            "return JSON.stringify({ret:r,el:!!e,parent:e&&e.parentElement?e.parentElement.id:'',rect:e?Math.round(e.getBoundingClientRect().bottom):null})})()"
+            "var n=document.getElementById('mxj-hint');" +
+            "return JSON.stringify({ret:r,el:!!n})})()"
           )
-          log('[shot] hintForShot=' + hs)
+          log('[shot] hint=' + hs)
         } catch (e) { log('[shot] hint FAIL ' + ((e && e.message) || e)) }
         // capturePage 抓的是最后一次合成的帧。DOM 变了以后要逼它重合成，
         // 否则截出来还是旧图（实测：提示已在 DOM 里、rect 也可见，图却一点没变）。
@@ -1151,8 +1163,10 @@ if (!app.requestSingleInstanceLock()) {
 
         try {
           const img = await win.webContents.capturePage()
-          fs.writeFileSync(path.join(__dirname, '.shot.png'), img.toPNG())
-          log('[shot] saved .shot.png')
+          const shotName = BUB ? '.shot-bub' + BUB + '.png' : '.shot.png'
+          const buf = img.toPNG()
+          fs.writeFileSync(path.join(__dirname, shotName), buf)
+          log('[shot] saved ' + shotName + ' (' + buf.length + ' bytes)')
         } catch (e) { log('[shot] FAIL ' + e.message) }
       } catch (e) {
         log('[www] executeJavaScript FAIL ' + (e && e.message))
@@ -1177,6 +1191,11 @@ async function injectDesktopCss(win) {
   try {
     if (!fs.existsSync(CSS_PATH)) { log('[ui] experiments/desktop.css 不存在：' + CSS_PATH); return }
     await win.webContents.insertCSS(fs.readFileSync(CSS_PATH, 'utf8'))
+    // 气泡宽度实验（--bub=76|88）：style.css:145 是 76%，这里用更高特异性 + !important 压过它
+    if (BUB) {
+      await win.webContents.insertCSS('#messages .msg .bub{ max-width:' + BUB + '% !important; }')
+      log('[ui] bub override = ' + BUB + '%')
+    }
     log('[ui] desktop.css injected')
   } catch (e) { log('[ui] insertCSS FAIL ' + ((e && e.message) || e)) }
 }

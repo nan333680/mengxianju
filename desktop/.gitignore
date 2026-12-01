@@ -9,4 +9,5 @@ beta.yml
 
 # 运行产物：--once 的截图、stderr 捕获，每次跑都会变
 .shot.png
+.shot-*.png
 .err.txt

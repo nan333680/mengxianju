@@ -162,8 +162,13 @@ async function say(text) {
   //    ⚠️ 只在失败时调 t()，所以成功的跑法项数不变（171 项）。
   const hitsAfter = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
   if (hitsAfter === hitsBefore) {
-    const toastIsNew = !!after.toast &&
-      (after.toast !== before.toast || (after.toastShown && !before.toastShown));
+    // snap() 抛错时字段是 '?'，而 '?' 是 truthy —— 不排除它的话，after.toast === '?'
+    // 会被判成「这次弹的」，把结论钉在一条根本不存在的 toast 上。
+    // 这里宁可漏报也不误报：'?' 一律不算数，toastShown 也收成显式 === true。
+    // before 读失败时基线不可用，同样不下结论 —— 否则「基线是 ?、after 读到一条」
+    // 会被算成「文本变了 = 这次弹的」。
+    const toastIsNew = !!after.toast && after.toast !== '?' && before.toast !== '?' &&
+      (after.toast !== before.toast || (after.toastShown === true && before.toastShown === false));
     const fmt = (s) => 'sendHidden=' + s.sendHidden + ' stopShown=' + s.stopShown +
       ' toast=' + (s.toast ? '「' + s.toast + '」' + (s.toastShown ? '显示中' : '已隐藏') : '（空）');
     t('这次发送真的发出了请求', false,

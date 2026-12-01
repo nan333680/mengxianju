@@ -67,6 +67,15 @@ function injectStyle() {
     }
     #${RAIL_ID} .mxj-foot{ flex: 0 0 auto; padding: 10px 16px 16px; font-size: 11px; color: var(--fg3, #7a7a8c); }
     #${RAIL_ID} .mxj-empty{ padding: 28px 0; text-align: center; color: var(--fg3, #7a7a8c); }
+    /* 右键提示：只浮在左栏底部，不做全屏 toast —— 夸父式提示会被当成广告关掉 */
+    #mxj-hint{
+      position: absolute; left: 12px; bottom: 12px; z-index: 5;
+      max-width: 200px; padding: 8px 12px; border-radius: 8px;
+      background: rgba(30,32,44,.97); border: 1px solid var(--line, #2a2a33);
+      font-size: 12px; line-height: 1.5; color: var(--fg2, #b9b9c9);
+      pointer-events: none;
+      box-shadow: 0 6px 20px rgba(0,0,0,.35);
+    }
   `
   document.head.appendChild(s)
 }
@@ -211,6 +220,36 @@ document.addEventListener('contextmenu', (e) => {
   src.click()
 })
 
+// ── 发现性：右键编辑的提示 ──────────────────────────────
+// 存在 localStorage，不进 kv。
+// 理由：kv 是业务数据（lastCharId / pose: / branch:），而且任务 3 的配对同步会把它
+// 推到手机上 —— 手机没有右键，那会变成跨端垃圾数据。
+// localStorage 落在 sessionData 目录下（数据目录里的 Local Storage），
+// 跟着数据目录走：用户搬目录不会重弹。换台机器弹一次是对的（那台确实没看过）。
+const HINT_KEY = 'hint:rightclick'
+
+export function maybeHint() {
+  try {
+    if (localStorage.getItem(HINT_KEY)) return false
+    localStorage.setItem(HINT_KEY, '1')
+  } catch (e) {
+    return false            // localStorage 不可用就不提示，不是致命问题
+  }
+  const tip = document.createElement('div')
+  tip.id = 'mxj-hint'
+  tip.textContent = '右键角色卡可以编辑'
+  // 挂进左栏容器而不是 body：三栏布局下 18 个 .view 互相层叠，
+  // 挂 body 会被别的 view 盖住（截图里就看不到）。#view-chars 是 grid 第 1 列、常显。
+  const host = document.getElementById('view-chars') || document.body
+  host.appendChild(tip)
+  setTimeout(function () { if (tip.isConnected) tip.remove() }, 6000)
+  return true
+}
+
+window.__mxjPose.maybeHint = maybeHint
+
 mount()
 tick()
+// 等 app.js 把角色列表渲染完再浮提示
+setTimeout(function () { if (window.innerWidth >= RAIL_MIN_W) maybeHint() }, 2500)
 console.log(TAG + ' loaded')

@@ -732,6 +732,47 @@ if (!app.requestSingleInstanceLock()) {
           log('[c9] ' + c9)
         } catch (e) { log('[c9] FAIL ' + ((e && e.message) || e)) }
 
+        // 发现性：右键提示（localStorage 只出现一次）
+        try {
+          const hint = await win.webContents.executeJavaScript(`
+            (async () => {
+              const sleep = (ms) => new Promise(function (r) { setTimeout(r, ms) })
+              const P = window.__mxjPose
+              const out = {}
+              // 前提：app://mxj 是 standard scheme，localStorage 应该可用
+              out.localStorageOK = (function () {
+                try {
+                  localStorage.setItem('__probe__', '1')
+                  const v = localStorage.getItem('__probe__')
+                  localStorage.removeItem('__probe__')
+                  return v === '1'
+                } catch (e) { return 'ERR ' + ((e && e.message) || e) }
+              })()
+              out.keyAtLoad = localStorage.getItem('hint:rightclick')
+              out.elAtLoad = !!document.getElementById('mxj-hint')
+              // 有键 -> 不显示
+              localStorage.setItem('hint:rightclick', '1')
+              Array.prototype.forEach.call(document.querySelectorAll('#mxj-hint'), function (e) { e.remove() })
+              const shown1 = P.maybeHint()
+              await sleep(50)
+              out.withKey = { returned: shown1, el: !!document.getElementById('mxj-hint') }
+              // 没键 -> 显示，并落键
+              localStorage.removeItem('hint:rightclick')
+              const shown2 = P.maybeHint()
+              await sleep(50)
+              const el = document.getElementById('mxj-hint')
+              out.withoutKey = {
+                returned: shown2, el: !!el,
+                text: el ? el.textContent : null,
+                key: localStorage.getItem('hint:rightclick'),
+                rect: el ? { w: Math.round(el.getBoundingClientRect().width), bottom: Math.round(el.getBoundingClientRect().bottom) } : null
+              }
+              return JSON.stringify(out)
+            })()
+          `)
+          log('[hint] ' + hint)
+        } catch (e) { log('[hint] FAIL ' + ((e && e.message) || e)) }
+
         // 判据 D：左栏 240px
         try {
           const d = await win.webContents.executeJavaScript(`
@@ -1087,6 +1128,26 @@ if (!app.requestSingleInstanceLock()) {
           })()
         `)
         log('[layout] ' + layout)
+
+        // 截图里带上右键提示（纯测试用：6s 自动消失，抓图时已经没了）
+        try {
+          const hs = await win.webContents.executeJavaScript(
+            "(function(){try{localStorage.removeItem('hint:rightclick')}catch(e){};" +
+            "var P=window.__mxjPose;var r=P&&P.maybeHint?P.maybeHint():'no-maybeHint';" +
+            "var e=document.getElementById('mxj-hint');" +
+            "return JSON.stringify({ret:r,el:!!e,parent:e&&e.parentElement?e.parentElement.id:'',rect:e?Math.round(e.getBoundingClientRect().bottom):null})})()"
+          )
+          log('[shot] hintForShot=' + hs)
+        } catch (e) { log('[shot] hint FAIL ' + ((e && e.message) || e)) }
+        // capturePage 抓的是最后一次合成的帧。DOM 变了以后要逼它重合成，
+        // 否则截出来还是旧图（实测：提示已在 DOM 里、rect 也可见，图却一点没变）。
+        try {
+          await win.webContents.executeJavaScript(
+            "new Promise(function(res){requestAnimationFrame(function(){requestAnimationFrame(function(){res(1)})})})"
+          )
+        } catch (e) {}
+        win.webContents.invalidate()
+        await new Promise((r2) => setTimeout(r2, 400))
 
         try {
           const img = await win.webContents.capturePage()

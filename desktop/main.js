@@ -550,6 +550,10 @@ if (!app.requestSingleInstanceLock()) {
             const ics = inp ? getComputedStyle(inp) : null
             const ifs = ics ? parseFloat(ics.fontSize) : 15
             const ilh = ics ? (parseFloat(ics.lineHeight) || ifs * 1.5) : 22.5
+            // height 是 border-box：必须减 padding 和 border 才是文字区，
+            // 否则 42/21=2 行、85/21=4 行，两头都算错。
+            const iPadY = ics ? parseFloat(ics.paddingTop) + parseFloat(ics.paddingBottom) : 20
+            const iBdY = ics ? parseFloat(ics.borderTopWidth) + parseFloat(ics.borderBottomWidth) : 2
             const fs = parseFloat(getComputedStyle(document.body).fontSize) || 15
             // 用内容宽反推每行字数上限，和实测 perLine 对照
             const widest = rows.filter(x => x.bubW && x.textW)
@@ -572,7 +576,8 @@ if (!app.requestSingleInstanceLock()) {
               inputH: inpR ? Math.round(inpR.height) : null,
               inputFont: ifs,
               inputLineH: +ilh.toFixed(1),
-              inputLines: inpR ? +(inpR.height / ilh).toFixed(2) : null,
+              inputPadY: iPadY, inputBdY: iBdY,
+              inputLines: inpR ? +((inpR.height - iPadY - iBdY) / ilh).toFixed(2) : null,
               msgCount: mbox.querySelectorAll('.msg').length,
               firstChars: (function () { var a = mbox.querySelectorAll('.msg'); return a.length ? (a[0].textContent || '').slice(0, 10) : null })(),
               lastChars: (function () { var a = mbox.querySelectorAll('.msg'); return a.length ? (a[a.length - 1].textContent || '').slice(0, 10) : null })(),

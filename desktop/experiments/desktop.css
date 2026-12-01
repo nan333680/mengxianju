@@ -55,8 +55,20 @@
     display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
 
-  /* 输入框至少两行高（判据 1）。index.html:104 是 <textarea id="input" rows="1"> */
-  #input{ min-height:52px; }
+  /* 输入框 3 行（判据 A3）。index.html:104 是 <textarea id="input" rows="1">。
+     算式必须按 border-box 算，不能拿总高除以行高：
+       3 行 = 3 × 21（15px × line-height 1.4）
+       + padding 20（10 上下）
+       + border   2
+       = 85px
+     66 是「63 + 3」的误算，只够 2 行。
+     --input-max 默认 120 → (120−22)/21 = 4.67 行，85 放得下。 */
+  /* ⚠️ 必须 !important：insertCSS 的样式表排在 style.css 【之前】，同特异性下
+     style.css:253 的 min-height:42px 会赢。改 52px 时没发现这一点，所以从没生效过。
+     和本文件里 #view-drawer 的 width/max-width/margin 是同一个原因。
+     JS 那边 autoGrow() 设的是 inline height（min 42 / max --input-max），
+     与 min-height 不冲突：实际高度 = max(85, autoGrow 的高度)。 */
+  #input{ min-height:85px !important; }
 
   /* 宽屏限宽（判据 A2）。1280 下中栏 706 < 760，不触发；1920 下把 53 字/行压回 34。
      三项一起限，否则 topbar / composer 比消息区宽，左右边缘会错开。 */

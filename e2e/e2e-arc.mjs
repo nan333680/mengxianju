@@ -108,7 +108,11 @@ async function say(text) {
     el.value = t; el.dispatchEvent(new Event('input', { bubbles: true }));
   }, text);
   await sleep(120);
+  // 点击前后各读一次 disabled —— 结束时再读就晚了：按钮没进入发送流程时多半已经恢复，
+  // 那条 false 会把人往「按钮没问题」的方向带。点击前 true / 点击后 false 是两种故障。
+  const disBefore = await page.$eval('#btn-send', el => el.disabled).catch(() => 'n/a');
   await page.evaluate(() => document.getElementById('btn-send').click());
+  const disAfter = await page.$eval('#btn-send', el => el.disabled).catch(() => 'n/a');
   let sawStop = false;
   for (let i = 0; i < 60; i++) {
     const b = await page.$eval('#btn-stop', el => !el.classList.contains('hidden')).catch(()=>false);
@@ -128,9 +132,9 @@ async function say(text) {
   //    ⚠️ 只在失败时调 t()，所以成功的跑法项数不变（171 项）。
   const hitsAfter = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
   if (hitsAfter === hitsBefore) {
-    const dis = await page.$eval('#btn-send', el => el.disabled).catch(() => 'n/a');
     t('这次发送真的发出了请求', false,
-      'chat 长度 ' + hitsBefore + '→' + hitsAfter + '，btn-send disabled=' + dis + '，看到过 stop=' + sawStop);
+      'chat 长度 ' + hitsBefore + '→' + hitsAfter + '，点击前 disabled=' + disBefore +
+      '，点击后 disabled=' + disAfter + '，看到过 stop=' + sawStop);
   }
 }
 

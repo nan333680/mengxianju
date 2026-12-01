@@ -657,6 +657,29 @@ if (IS_TEST) {
   log('[safe] 测试模式 ' + MODE + ' → ' + sd)
 }
 
+// --fresh：启动前清空临时数据目录。
+// 为什么需要它：判据的数字对不上时，第一步都得先排除「是不是上次的残留」——
+//   F6 那次 kv 13→15 是草稿键、I7 被上一次的 finally 恢复成 20、
+//   J 段的 before:32 是历史孤立分支。这个动作每次都要做一次，纯浪费。
+//
+// ⚠️ 硬约束：只能删 os.tmpdir() 下的目录。
+// 一个能删数据目录的参数，哪天判断条件写错，就是用户聊天记录的一次性消失 ——
+// 和「测试模式必须在临时目录」是同一条理由。
+if (process.argv.includes('--fresh')) {
+  const sd = app.getPath('sessionData')
+  if (!sd.startsWith(os.tmpdir())) {
+    log('[fatal] --fresh 拒绝：落点不在临时目录 ' + sd)
+    dialog.showErrorBox('--fresh 只能用于临时目录', '落点：\n' + sd + '\n\n不在临时目录，已停止。')
+    process.exit(1)
+  }
+  try {
+    fs.rmSync(sd, { recursive: true, force: true })
+    log('[fresh] 已清空 ' + sd)
+  } catch (e) {
+    log('[fresh] 清理失败：' + e.message)
+  }
+}
+
 // 单实例锁：两个进程同时写同一个 LevelDB 会锁冲突 / 数据损坏
 const STATE_FILE = path.join(app.getPath('userData'), 'window-state.json')
 let mainWin = null

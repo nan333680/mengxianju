@@ -599,6 +599,71 @@ if (!app.requestSingleInstanceLock()) {
         `)
         log('[pose] ' + pose)
       } catch (e) { log('[pose] FAIL ' + ((e && e.message) || e)) }
+      // 判据 C8：可见性 —— 隐藏时停轮询、恢复时立刻读到最新值
+      // 用真实事件（伪装 document.hidden + dispatch visibilitychange）而不是调 tick()：
+      // tick() 只验函数体，验不出「addEventListener 绑错大小写 / 绑到 window / 读的是
+      // visibilityState 而实现读 hidden」——而这些正是 C8 最可能的失败模式。
+      try {
+        const c8 = await win.webContents.executeJavaScript(`
+          (async () => {
+            const db = await import('/js/db.js')
+            const P = window.__mxjPose
+            const rail = document.getElementById(P.RAIL_ID)
+            const rowsNow = () => [].slice.call(rail.querySelectorAll('.mxj-row')).map(function (r) {
+              return r.querySelector('.mxj-k').textContent + '=' + r.querySelector('.mxj-v').textContent
+            })
+            const setHidden = (v) => {
+              Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return v } })
+              Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return v ? 'hidden' : 'visible' } })
+              document.dispatchEvent(new Event('visibilitychange'))
+            }
+            // 计数：hook kv.get。desktop-view.js import 的是同一个 kv 对象，
+            // ESM named export 是 live binding，改方法会影响到它的调用点。
+            let n = 0
+            const origGet = db.kv.get
+            db.kv.get = function (k, d) { n++; return origGet.call(db.kv, k, d) }
+            const sleep = (ms) => new Promise(function (r) { setTimeout(r, ms) })
+
+            const out = {}
+            out.start = rowsNow()
+            await sleep(600)
+            const n0 = n
+            await sleep(1200)
+            out.pollingAlive = n > n0          // 正常时应每 500ms 读两次（cid + pose）
+
+            // ---- 隐藏 ----
+            setHidden(true)
+            await sleep(50)
+            const n1 = n
+            // 隐藏期间改库：恢复后必须读到这个【新值】，不是缓存里的旧值
+            await db.kv.set('pose:seed-char-1', { text: '在哪：书房｜姿势：站着｜手里：一本书', at: Date.now() })
+            await sleep(2000)
+            out.readsWhileHidden = n - n1      // 期望 0
+            out.rowsWhileHidden = rowsNow()
+
+            // ---- 恢复 ----
+            const t0 = performance.now()
+            setHidden(false)
+            let firstRead = null
+            for (let i = 0; i < 50; i++) {
+              await sleep(5)
+              if (n > n1) { firstRead = performance.now() - t0; break }
+            }
+            out.restoreMs = firstRead === null ? 'TIMEOUT' : Math.round(firstRead)
+            await sleep(80)
+            out.rowsAfterRestore = rowsNow()
+
+            // 复原
+            db.kv.get = origGet
+            delete document.hidden
+            delete document.visibilityState
+            await db.kv.set('pose:seed-char-1', { text: '在哪：客厅的沙发｜姿势：蜷着看手机｜手里：手机｜身上：灰色睡裙｜身边：一条毯子', at: Date.now() - 3 * 60 * 1000 })
+            return JSON.stringify(out)
+          })()
+        `)
+        log('[c8] ' + c8)
+      } catch (e) { log('[c8] FAIL ' + ((e && e.message) || e)) }
+
       try { await win.webContents.executeJavaScript("(async()=>{const c=await (await import('/js/db.js')).kv.get('lastCharId',null);if(window.__mxjPose)await window.__mxjPose.renderFor(c)})()") } catch (e) {}
     }
 
@@ -634,6 +699,47 @@ if (!app.requestSingleInstanceLock()) {
           })()
         `)
         log('[www] ' + info)
+
+        // 左栏实测（判据 D 的依据）：240px 里到底什么在挤
+        try {
+          const dims = await win.webContents.executeJavaScript(`
+            (() => {
+              const card = document.querySelector('#char-list .char-card')
+              if (!card) return JSON.stringify({ error: 'no .char-card' })
+              const cr = card.getBoundingClientRect()
+              const cs = getComputedStyle(card)
+              const list = document.getElementById('char-list')
+              const ls = list ? getComputedStyle(list) : null
+              const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+              const kids = [].slice.call(card.querySelectorAll('*')).filter(vis).map(function (el) {
+                const r = el.getBoundingClientRect()
+                const s = getComputedStyle(el)
+                return {
+                  tag: el.tagName.toLowerCase(),
+                  cls: typeof el.className === 'string' ? el.className : '',
+                  w: Math.round(r.width), h: Math.round(r.height),
+                  left: Math.round(r.left - cr.left),
+                  txt: (el.textContent || '').trim().slice(0, 12),
+                  ws: s.whiteSpace, ov: s.overflow,
+                  fs: s.fontSize, flex: s.flex
+                }
+              })
+              // 「沈青梧」在卡片字体下的自然宽度 —— 判断截断临界用
+              const probe = document.createElement('span')
+              probe.textContent = '沈青梧'
+              probe.style.cssText = 'position:absolute;left:-9999px;white-space:nowrap;font:inherit;font-size:' + cs.fontSize
+              document.body.appendChild(probe)
+              const nameW = Math.round(probe.getBoundingClientRect().width)
+              probe.remove()
+              return JSON.stringify({
+                card: { w: Math.round(cr.width), h: Math.round(cr.height), display: cs.display, gap: cs.gap, padding: cs.padding },
+                list: list ? { w: Math.round(list.getBoundingClientRect().width), padding: ls.padding } : null,
+                nameNaturalW: nameW, kids: kids
+              })
+            })()
+          `)
+          log('[chardims] ' + dims)
+        } catch (e) { log('[chardims] FAIL ' + ((e && e.message) || e)) }
 
         // 三栏布局度量（判据 1~4 的机器可测部分）
         const layout = await win.webContents.executeJavaScript(`

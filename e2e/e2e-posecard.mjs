@@ -204,14 +204,23 @@ const sendOne = async (txt) => {
     if (n >= n0 + 2 && !stillBusy) { landed = true; break; }
   }
   // 只在失败时调 t()：成功路径项数不变（和 e2e-arc.mjs 的约定一致）。
+  // ⚠️ 这里的判据是【时序性】的（n0+2 且 busy 已清），不像 say() 的 hits 计数那样
+  //    只有「记了/没记」两个值 —— landed=false 有三种完全不同的来路，必须分开报，
+  //    否则三种现场长得一模一样，会把人一股脑带到「点击被吞」这个方向去。
   if (!landed) {
     const n = await msgCount();
+    const d = n - n0;
+    const why = d === 0 ? '一条都没涨 → 真没发出去（点击多半被 busy 吞了，看 toast 有没有「她还在打字」）'
+      : d === 1 ? '只涨了 1 条 → 发出去了，但另一条没落库或没渲染，不是点击被吞'
+      : d >= 2 ? '两条都涨了 → 发出去也落库了，判据卡在 stop 状态或轮询时机上'
+      : '消息数反而少了 ' + (-d) + ' 条 → 不是发送问题，是列表被重绘/清空过';
     const sm = await page.evaluate(() => ({
       sendHidden: document.getElementById('btn-send').classList.contains('hidden'),
       toast: ((document.getElementById('toast') || {}).textContent || '').trim(),
     })).catch(() => null);
     t('sendOne 把这一轮真的送出去并等到了', false,
-      '消息数 ' + n0 + '→' + n + '（期望 +2），stop 还亮着=' + stillBusy +
+      '消息数 ' + n0 + '→' + n + '（期望 +2）：' + why +
+      '；stop 还亮着=' + stillBusy +
       '，sendHidden=' + (sm ? sm.sendHidden : '读不到') +
       '，toast=' + (sm && sm.toast ? '「' + sm.toast + '」' : '（空）'));
   }

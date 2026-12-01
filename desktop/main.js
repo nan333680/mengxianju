@@ -430,7 +430,7 @@ if (!app.requestSingleInstanceLock()) {
             // 6 个汉字的名字：3 字的「沈青梧」测不出 D2 的上限，
             // 和 C6 那次 18 字一样，测不到边界等于没测。
             await db.chars.put({
-              id: 'seed-char-3', name: '林深时见鹿鸣', greeting: '第三个人。',
+              id: 'seed-char-3', name: '林深时见鹿鸣声', greeting: '第三个人。',
               persona: '用来测左栏长名字的角色。',
               desc: '', avatar: '', createdAt: Date.now() + 2
             })
@@ -731,6 +731,87 @@ if (!app.requestSingleInstanceLock()) {
           `)
           log('[c9] ' + c9)
         } catch (e) { log('[c9] FAIL ' + ((e && e.message) || e)) }
+
+        // 判据 D：左栏 240px
+        try {
+          const d = await win.webContents.executeJavaScript(`
+            (async () => {
+              const sleep = (ms) => new Promise(function (r) { setTimeout(r, ms) })
+              const out = {}
+              const cards = [].slice.call(document.querySelectorAll('#char-list .char-card'))
+              const cardOf = (id) => document.querySelector('#char-list .char-card[data-id="' + id + '"]')
+              const trunc = (el) => el.scrollWidth > el.clientWidth + 1
+              const c1 = cardOf('seed-char-1')
+              const c3 = cardOf('seed-char-3')
+              const b1 = c1.querySelector('.info b'), s1 = c1.querySelector('.info small')
+              const b3 = c3 ? c3.querySelector('.info b') : null
+
+              // D4：两个控件不可见且不占位
+              const badge = c1.querySelector('.badge'), btn = c1.querySelector('.icon-btn')
+              out.d4 = {
+                badgeDisplay: getComputedStyle(badge).display,
+                btnDisplay: getComputedStyle(btn).display,
+                badgeW: Math.round(badge.getBoundingClientRect().width),
+                btnW: Math.round(btn.getBoundingClientRect().width),
+                infoW: Math.round(c1.querySelector('.info').getBoundingClientRect().width)
+              }
+              // D1：3 字名
+              out.d1 = { name: b1.textContent, trunc: trunc(b1), w: Math.round(b1.getBoundingClientRect().width) }
+              // D2：7 字名
+              out.d2 = b3 ? {
+                name: b3.textContent, chars: b3.textContent.length,
+                trunc: trunc(b3), w: Math.round(b3.getBoundingClientRect().width),
+                h: Math.round(b3.getBoundingClientRect().height),
+                lines: Math.round(b3.getBoundingClientRect().height / parseFloat(getComputedStyle(b3).lineHeight))
+              } : { error: '没有 seed-char-3 卡片' }
+              // D3：副标题
+              out.d3 = { trunc: trunc(s1), to: getComputedStyle(s1).textOverflow, ws: getComputedStyle(s1).whiteSpace }
+              // D7：卡片高
+              out.d7 = { h: Math.round(c1.getBoundingClientRect().height) }
+              // D8：选中态
+              const on = document.querySelector('#char-list .char-card.on')
+              const other = cards.find(function (c) { return c !== on })
+              // ⚠️ 选中态是 border-color:var(--pri)（style.css:449），不是背景色 ——
+              // 只比 backgroundColor 会误判成「没有可见差异」。
+              const pick = (el) => {
+                if (!el) return null
+                const s = getComputedStyle(el)
+                return { bg: s.backgroundColor, border: s.borderTopColor, bw: s.borderTopWidth, shadow: s.boxShadow }
+              }
+              const a = pick(on), b = pick(other)
+              out.d8 = {
+                onId: on ? on.dataset.id : null,
+                on: a, other: b,
+                diff: a && b ? Object.keys(a).filter(function (k) { return a[k] !== b[k] }) : [],
+                differs: !!(a && b && Object.keys(a).some(function (k) { return a[k] !== b[k] }))
+              }
+              // 地基：display:none 的 .click() 到底派不派发（整个方案靠这个）
+              let hit = false
+              const spy = function (e) { if (e.target === btn) hit = true }
+              document.addEventListener('click', spy, true)
+              btn.click()
+              document.removeEventListener('click', spy, true)
+              out.groundwork = { dispatched: hit }
+
+              // D5：右键【非当前选中】的卡片，编辑的必须是那张
+              const target = cards.find(function (c) { return !c.classList.contains('on') })
+              if (target) {
+                out.d5 = { targetId: target.dataset.id }
+                target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+                await sleep(400)
+                out.d5.title = (document.getElementById('edit-title') || {}).textContent || null
+                out.d5.nameInField = (document.getElementById('e-name') || {}).value || null
+                out.d5.editViewActive = document.getElementById('view-edit').classList.contains('active')
+                const back = document.getElementById('btn-edit-back')
+                if (back) back.click()
+                await sleep(400)
+                out.d5.closed = !document.getElementById('view-edit').classList.contains('active')
+              } else out.d5 = { error: '没有非选中卡片' }
+              return JSON.stringify(out)
+            })()
+          `)
+          log('[d] ' + d)
+        } catch (e) { log('[d] FAIL ' + ((e && e.message) || e)) }
 
         // 左栏实测（判据 D 的依据）：240px 里到底什么在挤
         try {

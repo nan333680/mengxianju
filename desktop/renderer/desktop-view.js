@@ -195,6 +195,22 @@ document.addEventListener('visibilitychange', () => {
 // 直接喂 at 测出来的结论才算数。
 window.__mxjPose = { renderFor, render, parsePose, fmtAgo, mount, RAIL_ID, tick }
 
+// ── 左栏：右键编辑（判据 D5）──────────────────────────────
+// 卡片里的「编辑」徽章和 ✎ 都被 CSS 收掉了，编辑入口搬到右键。
+// ⚠️ 只有 ✎ 带 data-edit；.badge 不带，它点下去走的是 selectChar（切角色）。
+// 这里靠两个事实：el.onclick 绑在【卡片】上（不是父容器），所以子元素的事件照样冒泡；
+// HTMLElement.click() 是合成事件、不做命中测试，所以 display:none 的 ✎ 也能派发。
+// 每次右键都【现场查】[data-edit]，不在记忆里存节点引用 ——
+// 卡片列表是 innerHTML 重建的，存引用第二天就指向已废弃的节点了。
+document.addEventListener('contextmenu', (e) => {
+  const card = e.target && e.target.closest ? e.target.closest('#char-list .char-card') : null
+  if (!card) return
+  const src = card.querySelector('[data-edit]')
+  if (!src) return
+  e.preventDefault()
+  src.click()
+})
+
 mount()
 tick()
 console.log(TAG + ' loaded')

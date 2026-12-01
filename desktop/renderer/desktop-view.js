@@ -10,6 +10,7 @@
 
 import { kv, msgs } from '/js/db.js'
 import { activePath } from '/js/branch.js'
+import { snapshot, merge, applyDelta, findCycles } from './sync-core.js'
 
 const TAG = '[desktop-view]'
 
@@ -587,6 +588,10 @@ window.mxj = {
   help: help, state: state, chars: chars, messages: messages, pose: pose, on: on,
   setChar: setChar, setView: setView, send: send
 }
+// 同步核心暴露给测试/调试用。⚠️ 现在【不进 mxj】——
+// 同步还没接传输层，先单机验 merge/applyDelta 的语义。
+window.__mxjSync = { snapshot, merge, applyDelta, findCycles }
+
 console.log(TAG + ' mxj ready (readonly v' + META.version + ')')
 
 // ── 发现性：右键编辑的提示 ──────────────────────────────

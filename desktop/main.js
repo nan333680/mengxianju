@@ -290,6 +290,8 @@ function headlessSize() {
 const VIEW_DIR = path.join(__dirname, 'renderer')
 const VIEW_FILE = 'desktop-view.js'
 const VIEW_URL = '/js/' + VIEW_FILE
+// renderer/ 下可以被页面 import 的模块白名单。只认这几个文件名，不做目录遍历。
+const VIEW_FILES = ['desktop-view.js', 'sync-core.js']
 
 /** 在 index.html 的 </body> 前插一个模块脚本。幂等：已经有了就不重复插。 */
 function injectViewScript(html) {
@@ -499,9 +501,10 @@ if (!app.requestSingleInstanceLock()) {
 
       // ① 桌面自己的模块：只认这一个固定文件名，不做目录遍历。
       //    拼 ROOT 之前就要拦下来，否则会被下面的前缀校验当越界挡掉。
-      if (!PROBE && rel === VIEW_URL) {
+      const viewName = rel.startsWith('/js/') ? rel.slice(4) : null
+      if (!PROBE && viewName && VIEW_FILES.indexOf(viewName) >= 0) {
         try {
-          const code = fs.readFileSync(path.join(VIEW_DIR, VIEW_FILE))
+          const code = fs.readFileSync(path.join(VIEW_DIR, viewName))
           return new Response(code, {
             status: 200,
             headers: {
@@ -510,9 +513,9 @@ if (!app.requestSingleInstanceLock()) {
             }
           })
         } catch (e) {
-          log('[view] 读不到 ' + path.join(VIEW_DIR, VIEW_FILE) + '：' + e.message)
-          // 回 404 而不是 500：页面照常跑，只是右栏不出现
-          return new Response('// ' + VIEW_FILE + ' missing', {
+          log('[view] 读不到 ' + path.join(VIEW_DIR, viewName) + '：' + e.message)
+          // 回 404 而不是 500：页面照常跑，只是那一块不出现
+          return new Response('// ' + viewName + ' missing', {
             status: 404,
             headers: { 'Content-Type': 'application/javascript; charset=utf-8' }
           })

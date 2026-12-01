@@ -15,6 +15,10 @@ const os = require('node:os')
 const http = require('node:http')
 const crypto = require('node:crypto')
 const dgram = require('node:dgram')
+// 二维码引库不手写：编码器要处理纠错级别、掩码模式、版本选择、RS 纠错码，
+// 几百行里错一处就扫不出来，而测试手段只有「拿手机试」。这个包几十 KB。
+let QRCode = null
+try { QRCode = require('qrcode') } catch (e) { log('[sync] qrcode 未安装（配对链接仍可用，只是没有二维码）') }
 const { pathToFileURL } = require('node:url')
 
 // --bub=<百分比>：只覆盖气泡宽度，用于出「76% vs 88%」对比图。
@@ -179,6 +183,28 @@ function readBody(req, limit) {
   })
 }
 
+// 同步的设备级配置（prefer 等）。和 http.json 同目录、同样不进 kv ——
+// prefer 进 kv 会被同步走，两端都记住「上次选的是谁」，下次合并时可能相反。
+const SYNC_CONF = IS_TEST
+  ? path.join(os.tmpdir(), 'mengxianju-desktop-probe-sync.json')
+  : path.join(app.getPath('userData'), 'sync.json')
+
+function readSyncConf() {
+  try {
+    const j = JSON.parse(fs.readFileSync(SYNC_CONF, 'utf8'))
+    if (j && typeof j === 'object') return j
+  } catch (e) {}
+  return {}
+}
+
+function writeSyncConf(patch) {
+  try {
+    const cur = readSyncConf()
+    fs.mkdirSync(path.dirname(SYNC_CONF), { recursive: true })
+    fs.writeFileSync(SYNC_CONF, JSON.stringify(Object.assign({}, cur, patch, { updatedAt: Date.now() }), null, 2))
+  } catch (e) { log('[sync] 写配置失败：' + e.message) }
+}
+
 // ── 同步配对：一次性 token ────────────────────────────────
 // ⚠️ 二维码里【绝不能】放 httpKey —— 那是长期凭证，被拍照/截屏就等于永久接口权限。
 // 放一次性 token：5 分钟过期、用一次就作废、只存在内存里。
@@ -251,7 +277,7 @@ async function callSync(remoteSnap) {
     'const S=window.__mxjSync;if(!S)return JSON.stringify({ok:false,error:"no-sync-core"});' +
     'const local=await S.snapshot();' +
     'const remote=JSON.parse(' + JSON.stringify(json) + ');' +
-    'const merged=S.merge(local,remote);' +
+    'const merged=S.merge(local,remote,{prefer:' + JSON.stringify(readSyncConf().prefer || null) + '});' +
     'const stats=await S.applyDelta(local,merged);' +
     'return JSON.stringify({ok:true,merged,stats})' +
     '})()'
@@ -375,6 +401,14 @@ function initHttp() {
   })
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), dataDir: DATA_DIR, platform: process.platform, mode: MODE }))
 
+  ipcMain.handle('sync:prefer', (_e, v) => {
+    if (v === undefined) return { prefer: readSyncConf().prefer || null, path: SYNC_CONF }
+    if (v !== null && v !== 'local' && v !== 'remote') return { ok: false, error: 'bad-arg', want: "null | 'local' | 'remote'" }
+    writeSyncConf({ prefer: v })
+    log('[sync] prefer = ' + v)
+    return { ok: true, prefer: v }
+  })
+
   ipcMain.handle('sync:pair', async () => {
     if (!httpServer || !httpInfo) {
       return { ok: false, error: 'http-not-running', hint: '先在上面的「启用」里打开本地接口' }
@@ -387,7 +421,7 @@ function initHttp() {
       url: 'http://' + c.address + ':' + port + '/mxj/sync?t=' + t
     }))
     // 首选顺序：默认路由的出口 IP > 非虚拟网卡 > 第一个候选
-    const routeIp = await defaultRouteIp()
+    const routeIp = await defaultRouteIp()  // eslint-disable-line no-unused-vars
     const best = cands.find((c) => c.address === routeIp) ||
                  cands.find((c) => !c.virt) ||
                  cands[0] || null
@@ -397,9 +431,15 @@ function initHttp() {
     log('[sync] 首选：' + (primary || '没有局域网地址'))
     log('[sync] 全部候选：' + (all.map((u) => u.ip + ' (' + u.name + (u.virt ? ' 虚拟' : '') + ')').join(' | ') || '无'))
     log('[sync] ⚠️ 手机连不上时先查 Windows 防火墙：是否放行了 Node/Electron。本地 curl 通不代表手机通。')
+    // 二维码：50 多个字符含 IP/端口/16 位 hex，还要 5 分钟内完成 —— 手输不现实
+    let qr = null
+    if (QRCode && primary) {
+      try { qr = await QRCode.toDataURL(primary, { margin: 1, width: 240, errorCorrectionLevel: 'M' }) }
+      catch (e) { log('[sync] 生成二维码失败：' + e.message) }
+    }
     return {
       ok: true, token: t, port, ttlSec: Math.round(PAIR_TTL / 1000),
-      primary, all,
+      primary, all, qr,
       firewallHint: '手机连不上时，先检查 Windows 防火墙是否放行了 Node/Electron（本地 curl 能通不代表手机能通）'
     }
   })
@@ -1551,7 +1591,11 @@ if (!app.requestSingleInstanceLock()) {
               "(async()=>{const s=ms=>new Promise(r=>setTimeout(r,ms));" +
               "document.getElementById('btn-settings').click();await s(600);" +
               "var items=document.querySelectorAll('#view-drawer .drawer-item');" +
-              "if(items[2])items[2].click();await s(1700);return 1})()"
+              "if(items[2])items[2].click();await s(2200);" +
+              // 顺手把配对二维码点出来（截图要看的就是它）
+              "var pb=document.getElementById('mxj-sync-pair');" +
+              "if(pb){pb.click();await s(1500)}" +
+              "return 1})()"
             )
             log('[shot] 已切到设置页')
           }

@@ -23,7 +23,9 @@ contextBridge.exposeInMainWorld('mxjBridge', {
   },
   sync: {
     /** 生成一次性配对链接：{ok, primary, all:[{ip,name,virt,url}], token, port, ttlSec, firewallHint} */
-    pair: () => ipcRenderer.invoke('sync:pair')
+    pair: () => ipcRenderer.invoke('sync:pair'),
+    /** 读/写「首次同步以哪边为主」。设备级，不进 kv。v 省略 = 读 */
+    prefer: (v) => ipcRenderer.invoke('sync:prefer', v)
   },
   app: {
     /** { version, dataDir, platform } —— agent 和设置页都要 */

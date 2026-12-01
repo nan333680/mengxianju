@@ -79,7 +79,8 @@ export function findCycles(list) {
  * 反过来的话，A 删了 msg1、B 新增了 msg2(parentId=msg1)，
  * 先并 msg2 再删 msg1 → msg2 变孤儿被 branch.js 接到链尾，对话结构直接变形。
  */
-export function merge(local, remote) {
+export function merge(local, remote, opts) {
+  const o = opts || {}
   const L = local || { chars: [], msgs: {}, kv: [] }
   const R = remote || { chars: [], msgs: {}, kv: [] }
   const tombstones = tombMap(L)
@@ -93,7 +94,10 @@ export function merge(local, remote) {
   // ⚠️ characters 表没有 updatedAt（db.js:189 的 put 不带时间戳）。
   // 老数据读出来当 0 —— 两端都是老数据时这一条没有判断力，见 opts.prefer：
   // 首次同步必须让用户选一边为主，之后才走增量。
-  const prefer = L.prefer || R.prefer || null
+  // prefer 只在【首次同步】有意义：两端都是老数据（updatedAt 全 0）时，
+  // 按时间戳比较没有判断力。它必须是【设备级】的（存配置文件），不能进 kv ——
+  // kv 会被同步走，两端都记住「上次选的是谁」，下次合并时 prefer 可能相反。
+  const prefer = o.prefer || L.prefer || R.prefer || null
   const charById = new Map()
   for (const c of L.chars || []) if (c && c.id) charById.set(c.id, c)
   for (const c of R.chars || []) {

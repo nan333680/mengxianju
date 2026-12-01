@@ -88,6 +88,10 @@ function injectStyle() {
     }
     #mxj-http-panel .mxj-hp-btn:active{ opacity: .7; }
     #mxj-http-panel .mxj-hp-hint{ margin-top: 8px; font-size: 11.5px; color: var(--fg3, #7a7a8c); }
+    /* 二维码是黑白的，深色背景下要给它一块白底，否则扫码器读不出对比度 */
+    #mxj-http-panel #mxj-sync-qr{
+      width: 160px; height: 160px; padding: 8px; border-radius: 8px; background: #fff;
+    }
     /* 右键提示：只浮在左栏底部，不做全屏 toast —— 夸父式提示会被当成广告关掉 */
     #mxj-hint{
       position: absolute; left: 12px; bottom: 12px; z-index: 5;
@@ -435,9 +439,10 @@ function renderHttpPanel(st) {
       } else {
         const others = (r.all || []).filter((u) => u.url !== r.primary)
         out.innerHTML =
-          '<div class="mxj-hp-row" style="margin-top:8px">手机上打开（' + Math.round(r.ttlSec / 60) + ' 分钟内有效，用一次作废）：</div>' +
+          '<div class="mxj-hp-row" style="margin-top:10px">手机扫码（' + Math.round(r.ttlSec / 60) + ' 分钟内有效，用一次作废）：</div>' +
+          (r.qr ? '<div class="mxj-hp-row"><img id="mxj-sync-qr" alt="配对二维码" src="' + r.qr + '"></div>' : '') +
           '<div class="mxj-hp-row"><code id="mxj-sync-url">' + (r.primary || '(没有局域网地址)') + '</code>' +
-          '<button class="mxj-hp-btn" id="mxj-sync-copy">复制</button></div>' +
+          '<button class="mxj-hp-btn" id="mxj-sync-copy">复制链接</button></div>' +
           (others.length ? '<div class="mxj-hp-hint">其他网卡（首选地址连不上时换这个）：' +
             others.map((u) => u.ip + (u.virt ? '(虚拟)' : '')).join('、') + '</div>' : '') +
           '<div class="mxj-hp-hint">⚠️ ' + r.firewallHint + '</div>'

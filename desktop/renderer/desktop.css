@@ -1,6 +1,14 @@
-/* desktop.css —— 桌面端三栏布局，只加不改 www/
+/* desktop.css —— 桌面端三栏布局【定稿】，只加不改 www/
+ *
+ * 位置约定：
+ *   renderer/desktop.css   = 定稿。这里的每条规则都过了判据，可以依赖。
+ *   experiments/           = 还没被任何判据锁定的实验参数，随时会改或删。
+ * 2026-12 从 experiments/desktop.css 迁到这里，内容一字未改（只换位置 + 这个头）。
+ * 当初那句「a-route 已否决，此文件为参数验证用，b-route 建表后需迁移」到此结清。
  *
  * 注入方式：main.js 用 webContents.insertCSS()，不碰 www/ 一个字节。
+ * ⚠️ 注入的样式表排在 style.css 【之前】—— 同特异性下 style.css 会赢，
+ *    所以凡是和 style.css 抢同名属性的规则都必须 !important（见 #input 那段）。
  *
  * 背景：18 个 .view 都是 body 的直接子元素，靠 position:fixed + transform 滑入滑出
  * （_renderView 在 app.js:1514 只切 active/behind/stay 三个 class）。

@@ -1479,10 +1479,12 @@ if (!app.requestSingleInstanceLock()) {
 
 // --- 桌面样式 -------------------------------------------------------------
 // 不改 www/，运行时注入。reload 之后注入会丢，所以每次加载完都要重来一遍。
-const CSS_PATH = path.join(__dirname, 'experiments', 'desktop.css')
+// ⚠️ 路径一改必须重跑完整回归：注入时序（排在 style.css 之前）可能变，
+// 那个 !important 的必要性也要重验。改错了不会报错，只会「样式没生效」。
+const CSS_PATH = path.join(__dirname, 'renderer', 'desktop.css')
 async function injectDesktopCss(win) {
   try {
-    if (!fs.existsSync(CSS_PATH)) { log('[ui] experiments/desktop.css 不存在：' + CSS_PATH); return }
+    if (!fs.existsSync(CSS_PATH)) { log('[ui] renderer/desktop.css 不存在：' + CSS_PATH); return }
     await win.webContents.insertCSS(fs.readFileSync(CSS_PATH, 'utf8'))
     // 气泡宽度实验（--bub=76|88）：style.css:145 是 76%，这里用更高特异性 + !important 压过它
     if (BUB) {

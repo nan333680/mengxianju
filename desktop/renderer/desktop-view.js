@@ -88,6 +88,11 @@ function injectStyle() {
     }
     #mxj-http-panel .mxj-hp-btn:active{ opacity: .7; }
     #mxj-http-panel .mxj-hp-hint{ margin-top: 8px; font-size: 11.5px; color: var(--fg3, #7a7a8c); }
+    #mxj-http-panel .mxj-num{
+      width: 64px; padding: 3px 6px; border-radius: 6px; text-align: center;
+      border: 1px solid var(--line, #2a2a33); background: var(--bg3, #23232c);
+      color: var(--fg, #e6e6ee); font: inherit; font-size: 12.5px;
+    }
     /* 二维码是黑白的，深色背景下要给它一块白底，否则扫码器读不出对比度 */
     #mxj-http-panel #mxj-sync-qr{
       width: 160px; height: 160px; padding: 8px; border-radius: 8px; background: #fff;
@@ -421,6 +426,7 @@ function renderHttpPanel(st) {
     '</div>' +
     '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>' +
     '<div class="mxj-hp-row" id="mxj-gen-usage">今天已用 — 次</div>' +
+    '<div class="mxj-hp-row" id="mxj-gen-limit">每小时 <input class="mxj-num" id="mxj-limit-hour" type="number" min="1" max="999"> 次 · 每天 <input class="mxj-num" id="mxj-limit-day" type="number" min="1" max="9999"> 次</div>' +
     (on ? '<div class="mxj-hp-row" style="margin-top:12px"><button class="mxj-hp-btn" id="mxj-sync-pair">生成同步配对链接</button></div>' : '') +
     (on ? '<div id="mxj-sync-out"></div>' : '')
 
@@ -431,6 +437,28 @@ function renderHttpPanel(st) {
   }
   const rg = document.getElementById('mxj-hp-regen')
   if (rg) rg.onclick = async () => { rg.disabled = true; try { renderHttpPanel(await window.mxjBridge.http.regen()) } catch (e) { rg.disabled = false } }
+  // 限额输入框：不做 UI 的话这个设置项等于不存在 ——
+  // 用户改不了，只有 agent 能写 kv，而用户不知道上限是多少、有没有被触发。
+  const hInp = document.getElementById('mxj-limit-hour')
+  const dInp = document.getElementById('mxj-limit-day')
+  const bindLimit = (el, field) => {
+    if (!el) return
+    el.onchange = async () => {
+      const v = Math.max(1, Math.floor(Number(el.value) || 0))
+      el.value = v
+      try {
+        const s = (await kv.get('settings', null)) || {}
+        const cur = s.genLimit || {}
+        const next = Object.assign({ perHour: 20, perDay: 100 }, cur)
+        next[field] = v
+        await kv.set('settings', Object.assign({}, s, { genLimit: next }))
+      } catch (e) {}
+      renderHttpPanel(await window.mxjBridge.http.status())   // 重画用量行
+    }
+  }
+  bindLimit(hInp, 'perHour')
+  bindLimit(dInp, 'perDay')
+
   // 用量：这一行比限额本身更重要 —— 用户不需要精确控制，
   // 只需要看见一次调用实际花了多少。
   const ue = document.getElementById('mxj-gen-usage')
@@ -438,6 +466,10 @@ function renderHttpPanel(st) {
     (async () => {
       try {
         const u = await genUsage()
+        const hi = document.getElementById('mxj-limit-hour')
+        const di = document.getElementById('mxj-limit-day')
+        if (hi && document.activeElement !== hi) hi.value = u.limitHour
+        if (di && document.activeElement !== di) di.value = u.limitDay
         ue.textContent = '今天已用 ' + u.used + ' 次' +
           (u.tokensKnown ? ' · 约 ' + u.tokens.toLocaleString() + ' tokens' : ' · token 数需成功回复后才有') +
           '（上限 ' + u.limitDay + '/天、' + u.limitHour + '/小时）'

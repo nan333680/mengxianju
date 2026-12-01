@@ -1,0 +1,74 @@
+/* desktop.css —— 桌面端三栏布局，只加不改 www/
+ *
+ * 注入方式：main.js 用 webContents.insertCSS()，不碰 www/ 一个字节。
+ *
+ * 背景：18 个 .view 都是 body 的直接子元素，靠 position:fixed + transform 滑入滑出
+ * （_renderView 在 app.js:1514 只切 active/behind/stay 三个 class）。
+ * 所以三栏常显可以用 CSS 覆盖，不需要改 JS。
+ *
+ * ⚠️ 两个坑，都不是"看起来那样"：
+ *   1) 不能用 position:static —— #chat-bg（style.css:2434）的参照是 .view，
+ *      改成 static 后它改成参照 viewport，inset:0 会铺满整窗、z-index:-2 压到最底。
+ *   2) 高度来自 .view 的 inset:0。改成 relative 后高度变 auto，
+ *      .messages{flex:1} 失去确定高度 → 消息区不再内部滚动，而 html,body{overflow:hidden} 会裁掉。
+ *      所以 body 必须给 grid-template-rows:100%，grid item 必须给 min-height:0。
+ */
+
+@media (min-width: 900px) {
+  body{
+    display:grid;
+    grid-template-columns: 240px minmax(0,1fr) 320px;
+    grid-template-rows: 100%;
+    height:100%;
+    overflow:hidden;
+  }
+
+  #view-chat, #view-chars, #view-drawer{
+    position: relative !important;
+    inset: auto !important;
+    transform: none !important;
+    pointer-events: auto !important;
+    height: 100% !important;
+    /* grid item 默认 min-height:auto，会顶住不收缩 —— 少了这行 .messages 照样不滚动 */
+    min-height: 0;
+    z-index: auto !important;
+  }
+
+  /* DOM 顺序是 chat < chars < drawer，但视觉上 chars 在左、chat 在中 */
+  #view-chars  { grid-column: 1; grid-row: 1; }
+  #view-chat   { grid-column: 2; grid-row: 1; }
+  #view-drawer { grid-column: 3; grid-row: 1; }
+
+  /* style.css:1238 把 drawer 画成抽屉（宽度/阴影/外边距） */
+  #view-drawer{
+    width:100% !important;
+    max-width:none !important;
+    margin:0 !important;
+    box-shadow:none !important;
+  }
+
+  /* 左栏 240px：角色卡的名字/副标题必须是单行省略，否则会被挤成竖排 */
+  #view-chars .char-card{ min-width:0; }
+  #view-chars .char-card .info{ min-width:0; flex:1 1 auto; }
+  #view-chars .char-card .info b,
+  #view-chars .char-card .info small{
+    display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+
+  /* 输入框至少两行高（判据 1）。index.html:104 是 <textarea id="input" rows="1"> */
+  #input{ min-height:52px; }
+
+  /* 宽屏限宽（判据 A2）。1280 下中栏 706 < 760，不触发；1920 下把 53 字/行压回 34。
+     三项一起限，否则 topbar / composer 比消息区宽，左右边缘会错开。 */
+  #view-chat .topbar,
+  #view-chat #messages,
+  #view-chat .composer{ max-width:760px; margin-inline:auto; }
+
+  /* 三栏都常显时，只有一栏有左缘阴影会显脏 */
+  .view.active::after{ display:none !important; }
+
+  /* 侧栏常驻后，手机上的返回按钮在这里没有意义 */
+  #view-chat .topbar .icon-btn[data-i18n-en-title="Character"]{
+    /* 保留：点它仍然能滚到角色列表（见 README「CSS 解决不了的两件事」） */
+  }
+}

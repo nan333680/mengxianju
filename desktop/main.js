@@ -62,6 +62,18 @@ protocol.registerSchemesAsPrivileged([
   }
 ])
 
+function headlessSize() {
+  const arg = process.argv.find((a) => a.startsWith('--size='))
+  if (arg) {
+    const m = /^(\d+)x(\d+)$/.exec(arg.slice('--size='.length))
+    if (m) return { width: Number(m[1]), height: Number(m[2]) }
+  }
+  return { width: 1280, height: 800 }
+}
+
+// 判据 A 的长篇样本（L1 300字 / L2 500字 / L3 500字 / L4 800字 / L5 120字）
+const SEED_MSGS = JSON.parse(fs.readFileSync(path.join(__dirname, 'experiments', 'seed-data.json'), 'utf8'))
+
 // 数据落点（D7 已定）：文档\梦弦居\数据
 //
 // ⚠️ 关键：**第一次选完就记住，之后不再重新探测**。
@@ -262,7 +274,7 @@ if (!app.requestSingleInstanceLock()) {
       show: false,
       width: 1000,
       height: 700,
-      ...restoreBounds(),
+      ...(HEADLESS ? headlessSize() : restoreBounds()),
       webPreferences: { contextIsolation: true }
     })
     mainWin = win
@@ -308,7 +320,110 @@ if (!app.requestSingleInstanceLock()) {
       log('[probe] loadURL FAIL ' + (e && e.message))
     }
 
-    if (!HEADLESS) return   // 正式模式：交给窗口，用户关窗才退
+    await injectDesktopCss(win)
+
+  if (!HEADLESS) return   // 正式模式：交给窗口，用户关窗才退
+
+    if (process.argv.includes('--seed')) {
+      try {
+        const ret = await win.webContents.executeJavaScript(`
+          (async () => {
+            const db = await import('/js/db.js')
+            const id = 'seed-char-1'
+            await db.chars.put({
+              id, name: '沈青梧', greeting: '第一句话。',
+              persona: '一个用来量布局的测试角色，设定随便写。',
+              desc: '', avatar: '', createdAt: Date.now()
+            })
+            const SEEDS = ${JSON.stringify(SEED_MSGS)}
+            let prev = ''
+            for (let i = 0; i < SEEDS.length; i++) {
+              const mid = 'seed-m' + i
+              await db.msgs.add({
+                id: mid, charId: id,
+                role: SEEDS[i].role,
+                content: SEEDS[i].text,
+                ts: Date.now() + i, parentId: prev
+              })
+              prev = mid
+            }
+            await db.chars.put({
+              id: 'seed-char-2', name: '另一个角色', greeting: '第二个人。',
+              persona: '用来验证控制桥的第二个角色。',
+              desc: '', avatar: '', createdAt: Date.now() + 1
+            })
+            await db.msgs.add({ id: 'seed-c2-m0', charId: 'seed-char-2', role: 'assistant', content: '我是另一个角色，如果你能看到这句，说明切换成功了。', ts: Date.now(), parentId: '' })
+            // branch: 键必须钉到最后一条。
+            // pickLeaf 优先用 kv 里存的 leaf（分支功能的正常语义：用户切到旧分支后
+            // 后面的不该显示）。但 seed 跑第二次时上一轮的 leaf 还在，若那条 id
+            // 这轮仍然存在，activePath 就从它回溯 —— 库里 10 条、屏幕 8 条。
+            try { await db.kv.set('branch:' + id, 'seed-m' + (SEEDS.length - 1)) } catch (e) {}
+            try { await db.kv.set('branch:seed-char-2', 'seed-c2-m0') } catch (e) {}
+            return 'seeded'
+          })()
+        `)
+        log('[seed] ' + ret)
+        await win.webContents.reload()
+        await new Promise((r2) => setTimeout(r2, 1500))
+        await injectDesktopCss(win)   // reload 会把注入的样式清掉
+        await new Promise((r2) => setTimeout(r2, 1200))
+        const clk = await win.webContents.executeJavaScript(`
+          (() => {
+            const cards = document.querySelectorAll('#char-list .char-card')
+            if (cards[0]) cards[0].click()
+            return 'cards=' + cards.length
+          })()
+        `)
+        log('[seed] ' + clk)
+        await new Promise((r2) => setTimeout(r2, 2500))
+      } catch (e) { log('[seed] FAIL ' + ((e && e.message) || e)) }
+
+      // 诊断：seed 写 10 条，DOM 只渲染 8 条。分清是「库里就少」还是「渲染侧过滤」
+      try {
+        const diag = await win.webContents.executeJavaScript(`
+          (async () => {
+            const db = await import('/js/db.js')
+            const br = await import('/js/branch.js')
+            const all = await db.msgs.list('seed-char-1', 0, true)
+            let leaf = '(skip)'
+            try { leaf = await db.kv.get('branch:seed-char-1', '(none)') } catch (e) { leaf = 'ERR ' + e.message }
+            let pathIds = []
+            try { pathIds = (await br.activePath('seed-char-1', all)).map(function (m) { return m.id }) } catch (e) { pathIds = ['ERR ' + e.message] }
+            return JSON.stringify({
+              dbCount: all.length,
+              domCount: document.querySelectorAll('#messages .msg').length,
+              leaf, pathIds,
+              domKids: Array.from(document.querySelectorAll('#messages > *')).map(function (c) {
+                return c.tagName + '.' + (typeof c.className === 'string' ? c.className : '?') + ':' + (c.textContent || '').length
+              }),
+              rows: all.map(function (m) {
+                return [m.id, m.role, (m.content || '').length, m.ts, !!m.archived, String(m.parentId || '')]
+              })
+            })
+          })()
+        `)
+        log('[diag] ' + diag)
+      } catch (e) { log('[diag] FAIL ' + ((e && e.message) || e)) }
+
+      // 判据 B：控制桥 —— 点隐藏的 #view-chars 里的角色卡，中栏会不会跟着切
+      try {
+        const q = `(function(){var e=document.getElementById('chat-title');return e?e.textContent.trim().replace(/\s+/g,' '):'(none)'})()`
+        const before = await win.webContents.executeJavaScript(q)
+        const clk = await win.webContents.executeJavaScript(`(function(){var c=document.querySelector("[data-id='seed-char-2']");if(!c)return 'no-card';c.click();return 'clicked'})()`)
+        await new Promise((r2) => setTimeout(r2, 1800))
+        const after = await win.webContents.executeJavaScript(q)
+        log('[bridge] before=' + before + ' | ' + clk + ' | after=' + after)
+        log('[bridge] ' + (before !== after ? 'PASS 切换生效' : 'FAIL 没有切换'))
+      } catch (e) { log('[bridge] FAIL ' + ((e && e.message) || e)) }
+
+      // bridge 把视图切到了 seed-char-2（只有 1 条短消息），量布局前必须切回长消息角色，
+      // 否则量到的是那条短消息。上一轮「只有 1 条 msg」就是这么来的。
+      try {
+        const back = await win.webContents.executeJavaScript(`(function(){var c=document.querySelector("[data-id='seed-char-1']");if(!c)return 'no-card';c.click();return 'clicked'})()`)
+        await new Promise((r2) => setTimeout(r2, 1800))
+        log('[bridge] 切回 seed-char-1: ' + back)
+      } catch (e) { log('[bridge] 切回 FAIL ' + ((e && e.message) || e)) }
+    }
 
     if (!PROBE) {
       log('[stage] waiting 2500ms')
@@ -342,6 +457,207 @@ if (!app.requestSingleInstanceLock()) {
           })()
         `)
         log('[www] ' + info)
+
+        // 三栏布局度量（判据 1~4 的机器可测部分）
+        const layout = await win.webContents.executeJavaScript(`
+          (() => {
+            const g = (id) => {
+              const e = document.getElementById(id)
+              if (!e) return null
+              const r = e.getBoundingClientRect()
+              return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }
+            }
+            const mbox = document.getElementById('messages')
+            // 判据 A 是「打开对话能不能连续读到 2 条」，所以必须从顶部算。
+            // 不清零的话 app.js 渲染完会停在底部，量到的是最后几条。
+            mbox.scrollTop = 0
+            void mbox.offsetHeight
+            const rawBoxH = Math.round(mbox.getBoundingClientRect().height)
+
+            // A1 的前提是「两条 banner 均消失」（未配 API Key / 未备份）。
+            // 直接 hide 掉，让 flex:1 的 #messages 实际长高，比算术 +92 可靠 ——
+            // 两者差 16px，正是 #view-chat 自己的 padding/gap，算术推不出来。
+            const hiddenBanners = []
+            Array.from(document.getElementById('view-chat').children).forEach(function (c) {
+              const name = ((c.id || '') + ' ' + (typeof c.className === 'string' ? c.className : '')).trim()
+              if (/banner/i.test(name) && c.getBoundingClientRect().height > 0) {
+                c.style.display = 'none'
+                hiddenBanners.push(name)
+              }
+            })
+            void mbox.offsetHeight
+            const box = mbox.getBoundingClientRect()
+            const mcs = getComputedStyle(mbox)
+
+            // 每行字符数：逐字符取 top，数到第一行换行为止。
+            // 不能用 box.width / fontSize —— 那是整栏宽度，气泡只有 76%。
+            function charsOnFirstLine(el) {
+              const nodes = []
+              const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+              while (tw.nextNode()) if (tw.currentNode.length) nodes.push(tw.currentNode)
+              if (!nodes.length) return null
+              let baseTop = null, cnt = 0
+              for (const n of nodes) {
+                for (let i = 0; i < n.length; i++) {
+                  const rr = document.createRange()
+                  rr.setStart(n, i); rr.setEnd(n, i + 1)
+                  const rc = rr.getBoundingClientRect()
+                  if (!rc.width && !rc.height) continue
+                  const top = Math.round(rc.top)
+                  if (baseTop === null) { baseTop = top; cnt = 1 }
+                  else if (top === baseTop) cnt++
+                  else return cnt
+                }
+              }
+              return cnt
+            }
+
+            const rows = [...mbox.querySelectorAll('.msg')].map((m) => {
+              const r = m.getBoundingClientRect()
+              const h = Math.round(r.height)
+              const b = m.querySelector('.bub')
+              const bcs = b ? getComputedStyle(b) : null
+              const bubW = b ? Math.round(b.getBoundingClientRect().width) : null
+              const padX = bcs ? Math.round(parseFloat(bcs.paddingLeft) + parseFloat(bcs.paddingRight)) : null
+              return {
+                h, full: r.top >= box.top - 1 && r.bottom <= box.bottom + 1,
+                chars: (m.textContent || '').length,
+                msgW: Math.round(r.width),
+                bubW, bubMaxW: bcs ? bcs.maxWidth : null, padX,
+                textW: bubW !== null && padX !== null ? bubW - padX : null,
+                perLine: b ? charsOnFirstLine(b) : null
+              }
+            })
+            // 中栏被谁吃掉了：顶栏 + composer 是否还有 banner 之外的东西在占高
+            const hOf = (sel) => { const e = document.querySelector(sel); return e ? Math.round(e.getBoundingClientRect().height) : null }
+            const topbarH = hOf('#view-chat .topbar')
+            const composerH = hOf('#view-chat .composer')
+            const chatCS = getComputedStyle(document.getElementById('view-chat'))
+            const chatPad = { pt: chatCS.paddingTop, pb: chatCS.paddingBottom, gap: chatCS.rowGap, display: chatCS.display }
+            const hOfAll = [...document.getElementById('view-chat').children].map(function (c) {
+              return Math.round(c.getBoundingClientRect().height)
+            })
+            const sumKids = hOfAll.reduce(function (a, b) { return a + b }, 0)
+            const chatH = Math.round(document.getElementById('view-chat').getBoundingClientRect().height)
+            const bubLH = (function () {
+              var b = document.querySelector('#messages .msg .bub')
+              if (!b) return null
+              var s = getComputedStyle(b)
+              return { lh: s.lineHeight, fs: s.fontSize, lhNum: Math.round(b.getBoundingClientRect().height) }
+            })()
+            const inp = document.getElementById('input')
+            const inpR = inp ? inp.getBoundingClientRect() : null
+            const ics = inp ? getComputedStyle(inp) : null
+            const ifs = ics ? parseFloat(ics.fontSize) : 15
+            const ilh = ics ? (parseFloat(ics.lineHeight) || ifs * 1.5) : 22.5
+            const fs = parseFloat(getComputedStyle(document.body).fontSize) || 15
+            // 用内容宽反推每行字数上限，和实测 perLine 对照
+            const widest = rows.filter(x => x.bubW && x.textW)
+            const tW = widest.length ? Math.max.apply(null, widest.map(x => x.textW)) : 0
+            return JSON.stringify({
+              win: [innerWidth, innerHeight],
+              chars: g('view-chars'),
+              chat: g('view-chat'),
+              drawer: g('view-drawer'),
+              boxW: Math.round(box.width),
+              boxContentW: Math.round(box.width - parseFloat(mcs.paddingLeft) - parseFloat(mcs.paddingRight)),
+              boxH: Math.round(box.height),
+              rawBoxH, hiddenBanners,
+              topbarH, composerH,
+              chromeH: (topbarH || 0) + (composerH || 0),
+              chatH, sumKids, chatPad, bubLH,
+              fontSize: fs,
+              textW: tW,
+              calcPerLine: tW ? Math.round(tW / fs) : null,
+              inputH: inpR ? Math.round(inpR.height) : null,
+              inputFont: ifs,
+              inputLineH: +ilh.toFixed(1),
+              inputLines: inpR ? +(inpR.height / ilh).toFixed(2) : null,
+              msgCount: mbox.querySelectorAll('.msg').length,
+              firstChars: (function () { var a = mbox.querySelectorAll('.msg'); return a.length ? (a[0].textContent || '').slice(0, 10) : null })(),
+              lastChars: (function () { var a = mbox.querySelectorAll('.msg'); return a.length ? (a[a.length - 1].textContent || '').slice(0, 10) : null })(),
+              fullCount: rows.filter(x => x.full).length,
+              // A1 要的是「长消息」完整可见，短消息（11 字）凑数不算
+              longFullCount: rows.filter(x => x.full && x.chars >= 400).length,
+              // A1 样本：最后一条是精确 500 字 8 段。滚到顶，看整条能否放进可视区。
+              a1: (function () {
+                const all = mbox.querySelectorAll('.msg')
+                // 按开头文字定位 A1 样本（精确 500 字 8 段），别靠「最后一条」——
+                // 实测 10 条 seed 只渲染 8 条，最后一条会被吞。
+                const lm = Array.prototype.find.call(all, function (m) {
+                  // textContent 开头有头像 emoji，不能用 === 0
+                  return (m.textContent || '').indexOf('她推开门，外面的雪已经积到脚踝') >= 0
+                }) || all[all.length - 1]
+                if (!lm) return null
+                const prev = mbox.scrollTop
+                lm.scrollIntoView({ block: 'start' })
+                void lm.offsetHeight
+                const r = lm.getBoundingClientRect()
+                const out = {
+                  chars: (lm.textContent || '').length,
+                  h: Math.round(r.height),
+                  boxH: Math.round(box.height),
+                  fits: r.top >= box.top - 1 && r.bottom <= box.bottom + 1,
+                  spare: Math.round(box.bottom - r.bottom)
+                }
+                const b = lm.querySelector('.bub')
+                if (b) {
+                  const bs = getComputedStyle(b)
+                  const inner = b.querySelector('.t') || b
+                  const is = getComputedStyle(inner)
+                  // 逐字符取顶边，顶边变化即换行 —— 这样数出来的才是真行数，
+                  // 不受 padding / border / 行高估算的影响
+                  const nodelist = []
+                  const tw2 = document.createTreeWalker(b, NodeFilter.SHOW_TEXT)
+                  while (tw2.nextNode()) if (tw2.currentNode.length) nodelist.push(tw2.currentNode)
+                  const tops = []
+                  for (const n of nodelist) {
+                    for (let i = 0; i < n.length; i++) {
+                      const rr = document.createRange()
+                      rr.setStart(n, i); rr.setEnd(n, i + 1)
+                      const rc = rr.getBoundingClientRect()
+                      if (!rc.width && !rc.height) continue
+                      const tp = Math.round(rc.top * 10) / 10
+                      if (!tops.length || Math.abs(tops[tops.length - 1] - tp) > 2) tops.push(tp)
+                    }
+                  }
+                  const padT = parseFloat(bs.paddingTop), padB = parseFloat(bs.paddingBottom)
+                  const bd = parseFloat(bs.borderTopWidth) + parseFloat(bs.borderBottomWidth)
+                  out.bub = {
+                    offsetH: b.offsetHeight, clientH: b.clientHeight, scrollH: b.scrollHeight,
+                    rectH: +b.getBoundingClientRect().height.toFixed(1),
+                    padT, padB, border: bd,
+                    contentH: +(b.clientHeight - padT - padB).toFixed(1),
+                    lineH: parseFloat(bs.lineHeight),
+                    innerPad: is.padding, innerMargin: is.margin, innerTag: inner.className || inner.tagName,
+                    lines: tops.length,
+                    span: tops.length > 1 ? +(tops[tops.length - 1] - tops[0]).toFixed(1) : 0
+                  }
+                }
+                mbox.scrollTop = prev
+                return out
+              })(),
+              chatKids: (function () {
+                var v = document.getElementById('view-chat')
+                if (!v) return null
+                return [...v.children].map(function (c) {
+                  var r = c.getBoundingClientRect()
+                  return [c.id || (typeof c.className === 'string' ? c.className : c.tagName), Math.round(r.height)]
+                })
+              })(),
+              scrolls: mbox.scrollHeight > mbox.clientHeight,
+              scrollH: mbox.scrollHeight,
+              msgs: rows
+            })
+          })()
+        `)
+        log('[layout] ' + layout)
+
+        try {
+          const img = await win.webContents.capturePage()
+          fs.writeFileSync(path.join(__dirname, '.shot.png'), img.toPNG())
+          log('[shot] saved .shot.png')
+        } catch (e) { log('[shot] FAIL ' + e.message) }
       } catch (e) {
         log('[www] executeJavaScript FAIL ' + (e && e.message))
       }
@@ -356,6 +672,17 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     app.quit()
   })
+}
+
+// --- 桌面样式 -------------------------------------------------------------
+// 不改 www/，运行时注入。reload 之后注入会丢，所以每次加载完都要重来一遍。
+const CSS_PATH = path.join(__dirname, 'experiments', 'desktop.css')
+async function injectDesktopCss(win) {
+  try {
+    if (!fs.existsSync(CSS_PATH)) { log('[ui] experiments/desktop.css 不存在：' + CSS_PATH); return }
+    await win.webContents.insertCSS(fs.readFileSync(CSS_PATH, 'utf8'))
+    log('[ui] desktop.css injected')
+  } catch (e) { log('[ui] insertCSS FAIL ' + ((e && e.message) || e)) }
 }
 
 // --- 窗口状态持久化 -------------------------------------------------------

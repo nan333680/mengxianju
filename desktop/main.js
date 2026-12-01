@@ -156,26 +156,54 @@ const HTTP_ROUTES = {
   setview: (q) => callMxj('setView', [q.get('view')])
 }
 
-function httpHandler(req, res) {
+function readBody(req) {
+  return new Promise((res) => {
+    let b = ''
+    req.on('data', (c) => { b += c; if (b.length > 200000) { try { req.destroy() } catch (e) {} } })
+    req.on('end', () => { try { res(JSON.parse(b || '{}')) } catch (e) { res({}) } })
+    req.on('error', () => res({}))
+  })
+}
+
+async function httpHandler(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1')
   const cors = {
     'access-control-allow-origin': '*',
     'access-control-allow-headers': 'x-mxj-key, content-type',
-    'access-control-allow-methods': 'GET, OPTIONS'
+    'access-control-allow-methods': 'GET, POST, OPTIONS'
   }
   const send = (code, obj) => {
     res.writeHead(code, Object.assign({ 'content-type': 'application/json; charset=utf-8' }, cors))
     res.end(JSON.stringify(obj))
   }
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end() }
-  if (req.method !== 'GET') return send(405, { ok: false, error: 'method-not-allowed' })
+  if (req.method !== 'GET' && req.method !== 'POST') return send(405, { ok: false, error: 'method-not-allowed' })
 
   // 认证：这就是工业软件里那个「key」。CDP 给不了这个 —— 连上就能执行任意 JS。
   const key = req.headers['x-mxj-key'] || url.searchParams.get('key')
   if (!key || !httpInfo || key !== httpInfo.key) return send(401, { ok: false, error: 'bad-key' })
 
   const name = url.pathname.replace(/^\/mxj\/?/, '').replace(/\/$/, '').toLowerCase()
-  if (!name) return send(200, { ok: true, data: { routes: Object.keys(HTTP_ROUTES), hint: 'GET /mxj/<route>?key=<key>' } })
+  if (!name) {
+    return send(200, {
+      ok: true,
+      data: {
+        routes: Object.keys(HTTP_ROUTES),
+        post: ['send'],
+        hint: 'GET /mxj/<route>?key=<key>；POST /mxj/send {text, force?}'
+      }
+    })
+  }
+
+  // 写消息走 POST：文本放 URL 有长度上限，而且这是唯一会花用户 token 的路由
+  if (req.method === 'POST') {
+    if (name !== 'send') return send(404, { ok: false, error: 'post-not-supported', post: ['send'] })
+    const body = await readBody(req)
+    if (!body || typeof body.text !== 'string') return send(400, { ok: false, error: 'bad-body', want: '{text, force?}' })
+    const r = await callMxj('send', [body.text, { force: !!body.force }])
+    return send(r.ok ? 200 : 502, r)
+  }
+
   const fn = HTTP_ROUTES[name]
   if (!fn) return send(404, { ok: false, error: 'unknown-route', routes: Object.keys(HTTP_ROUTES) })
   Promise.resolve(fn(url.searchParams)).then((r) => send(r.ok ? 200 : 502, r), (e) => send(500, { ok: false, error: String((e && e.message) || e) }))

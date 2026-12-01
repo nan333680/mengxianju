@@ -379,7 +379,19 @@ function help() {
       { name: 'pose', args: ['charId?'], returns: 'Promise<object>', desc: '姿态 {slots:[[k,v]],text,age,at,charId}', http: '/mxj/pose?charId=' },
       { name: 'on', args: ['evt','cb'], returns: 'function(unsubscribe)', desc: '订阅 char-changed/message-added/pose-changed（只在页面内，外部 agent 请轮询 state/messages）', http: null },
       { name: 'setChar', args: ['id'], returns: 'Promise<{ok,reason?,charId}>', desc: '切角色。幂等；输入框有未发送内容时返回 input-dirty 且不切', http: '/mxj/setchar?id=' },
-      { name: 'setView', args: ["'chat'|'chars'"], returns: 'Promise<{ok,view?,reason?}>', desc: '切视图，走 app.js 自己的入口，不直接改 class', http: '/mxj/setview?view=' }
+      { name: 'setView', args: ["'chat'|'chars'"], returns: 'Promise<{ok,view?,reason?}>', desc: '切视图，走 app.js 自己的入口，不直接改 class', http: '/mxj/setview?view=' },
+      {
+        name: 'send',
+        args: ['text', '{force?}'],
+        returns: 'Promise<{ok,submitted?,reason?,replaced?}>',
+        desc: '发一条消息。⚠️ 会触发一次真实的模型调用，消耗用户的 token。' +
+              '拒绝：no-api-key / busy / pending-images / input-dirty（force:true 可覆盖，原文在 replaced 里）。' +
+              '⚠️ 只保证【你的消息已提交】，不保证 AI 回复成功。实测：提交后你的消息会留在库里' +
+              '（app.js:9725 把它设为活动叶子），失败时被删的是 AI 那条（:9702 的 added 不含 um）。' +
+              '所以判断方法：messages() 里能看到你发的那条 = 提交成功；之后 40 秒没有新的 assistant 消息 = 这一轮失败。' +
+              '注意提交到 messages() 可见之间有几百毫秒延迟（活动路径要等一次重绘）。',
+        http: 'POST /mxj/send {"text":"...","force":false}'
+      }
     ]
   }
 }
@@ -500,10 +512,80 @@ async function setView(name) {
   return { ok: false, reason: 'timeout', asked: name, actual: viewName() }
 }
 
+// ── 写入段 L2：发消息 ──────────────────────────────────
+// 入口只有一个：填 #input.value → 派发 input → 点 #btn-send。
+// send()（app.js:8056）直接读 DOM 的 input.value，所以这是唯一路径。
+//
+// ⚠️ 但 .click() 会【穿过 UI 的守卫】：那些守卫是靠隐藏按钮实现的
+//（busy 时 btn-send 加 hidden），而 hidden 不影响 .click() 派发。
+// 所以必须自己在前面补四项检查 —— 把这当成「调用一个没有参数校验的私有函数」，
+// 而不是「模拟用户点击」。
+async function send(text, opts) {
+  const o = opts || {}
+  if (typeof text !== 'string' || !text.trim()) {
+    return { ok: false, reason: 'bad-arg', hint: 'text 不能为空' }
+  }
+  const inp = document.getElementById('input')
+  if (!inp) return { ok: false, reason: 'no-input' }
+
+  // ── 四个前置检查：全部在动输入框【之前】────────────────
+  // 理由：send() 只在进入 try 之后才 input.value=''（app.js:8170）；
+  // 如果它在 8060 就 return，我们写进去的文字会【留在输入框里】，
+  // 用户回来会看到一句不是他打的话。
+
+  // 1) API Key。没有 key 时 send() 弹个 toast 就 return，按钮照样响应点击 ——
+  //    agent 侧看起来「成功」，实际什么都没发生，这是最安静的一个坑。
+  let hasKey = false
+  try {
+    const s = await kv.get('settings', null)
+    hasKey = !!(s && String(s.apiKey || '').trim())
+  } catch (e) {}
+  if (!hasKey) return { ok: false, reason: 'no-api-key', hint: '用户还没配 API Key' }
+
+  // 2) busy。send() 里没有 busy 守卫，busy 只体现在 #btn-stop 去掉了 hidden。
+  const stopBtn = document.getElementById('btn-stop')
+  if (stopBtn && !stopBtn.classList.contains('hidden')) {
+    return { ok: false, reason: 'busy', hint: '这一轮还在生成，等它结束' }
+  }
+
+  // 3) 待发图片。send() 会把 pendingImages 一起发出去（app.js:8067）。
+  const thumbs = document.querySelectorAll('#attach-preview .thumb').length
+  if (thumbs > 0) {
+    return { ok: false, reason: 'pending-images', count: thumbs, hint: '用户挂了图，发出去会连图一起发' }
+  }
+
+  // 4) 输入框已有内容。这里和 setChar 的方向相反：setChar 怕【打断】用户，
+  //    send 怕【覆盖】。所以给 force 显式覆盖，并把原文原样还回去。
+  const cur = String(inp.value || '').trim()
+  if (cur && !o.force) {
+    return { ok: false, reason: 'input-dirty', currentText: cur, hint: '输入框里有未发送内容；force:true 覆盖，原文会在返回值里' }
+  }
+
+  // ── 检查全过，才动输入框 ──────────────────────────────
+  inp.value = text
+  // 派发 input：syncInput 更新按钮/字数，autoGrow 让框高跟上。
+  // 代价是会触发草稿的 350ms 防抖写一个 draft: 键 —— 但 send() 里 clearDraft 会清掉，
+  // 前提是这一路能走到那一步（所以检查必须在前面）。
+  inp.dispatchEvent(new Event('input', { bubbles: true }))
+
+  const btn = document.getElementById('btn-send')
+  if (!btn) return { ok: false, reason: 'no-send-button' }
+  if (btn.classList.contains('hidden')) {
+    return { ok: false, reason: 'button-hidden', hint: '发送按钮是隐藏的（应该已被 busy 拦下）' }
+  }
+  btn.click()
+  return {
+    ok: true,
+    submitted: true,
+    replaced: cur || null,
+    note: '只保证消息已提交，不保证 AI 回复成功。用 messages() 轮询：40 秒内没有新的 assistant 消息，视为这一轮失败'
+  }
+}
+
 window.mxj = {
   get version() { return META.version },
   help: help, state: state, chars: chars, messages: messages, pose: pose, on: on,
-  setChar: setChar, setView: setView
+  setChar: setChar, setView: setView, send: send
 }
 console.log(TAG + ' mxj ready (readonly v' + META.version + ')')
 

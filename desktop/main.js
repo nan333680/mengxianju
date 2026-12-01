@@ -41,10 +41,14 @@ const PROBE = process.argv.includes('--probe')
 const ONCE = process.argv.includes('--once')
 // --hidden：长期运行但不弹窗口。测 CDP 时用 —— --once 跑完就退出，没法连着调几次。
 const HIDDEN = process.argv.includes('--hidden')
-// --hidden 也算 HEADLESS：必须用临时数据目录 + headlessSize。
-// 否则它会拿正式库（文档梦弦居数据）跑 seed，把测试角色写进用户数据 ——
-// 而且还会被 restoreBounds() 塞成上次的小窗口。
-const HEADLESS = PROBE || ONCE || HIDDEN
+// ⚠️ 默认安全，不是默认危险。
+// 以前是白名单（HEADLESS = PROBE || ONCE || HIDDEN），每加一个模式都得记得补进来。
+// --hidden 就是这么漏的：它拿正式库跑 seed，Electron 往用户的「文档」数据目录里
+// 写了 Preferences / Local State / DIPS-wal（IndexedDB 没写是运气）。
+// 现在反过来：只有【完全不带模式参数】的启动才算正式，新增任何模式自动进临时目录。
+const MODE = PROBE ? 'probe' : ONCE ? 'once' : HIDDEN ? 'hidden' : 'default'
+const IS_TEST = MODE !== 'default'
+const HEADLESS = IS_TEST
 
 const ROOT = PROBE ? path.join(__dirname, 'probe') : path.join(__dirname, '..', 'www')
 
@@ -178,8 +182,8 @@ function checkSavedDir(dir) {
 }
 
 function pickDataDir() {
-  // 探针 / 自动化：临时目录，且**不写 pref**，免得污染正式选择
-  if (HEADLESS) {
+  // 任何测试模式（含以后新增的）：临时目录，且**不写 pref**，免得污染正式选择
+  if (IS_TEST) {
     const dir = path.join(os.tmpdir(), 'mengxianju-desktop-probe')
     try { fs.mkdirSync(dir, { recursive: true }) } catch {}
     return { dir, fallback: null, source: 'headless' }
@@ -258,6 +262,21 @@ if (!HEADLESS && !picked.unusable && app.getPath('sessionData') === app.getPath(
   log('[fatal] sessionData 没生效，仍是 userData')
   dialog.showErrorBox('数据落点异常', '数据目录设置没有生效，为避免写进错误的位置，应用已停止。\n\n请看 main.log。')
   app.exit(1)
+}
+
+// 哨兵二：测试模式的落点必须在临时目录里。
+// 上面那条只防「掉回默认」（sessionData === userData），防不住「掉进正式目录」——
+// 两种都危险，各防一条。--hidden 那次掉进了正式数据目录，就是这套断言漏掉的。
+// 而且 pickDataDir 还能往 %APPDATA% 的 data-dir.json 写「记住的选择」：
+// 测试模式有能力改正式配置，这本身不该被允许。
+if (IS_TEST) {
+  const sd = app.getPath('sessionData')
+  if (!sd.startsWith(os.tmpdir())) {
+    log('[fatal] 测试模式（' + MODE + '）的 sessionData 不在临时目录：' + sd)
+    dialog.showErrorBox('测试模式必须在临时目录', MODE + ' 模式的落点：\n' + sd + '\n\n不是临时目录，已停止，避免污染正式数据。')
+    app.exit(1)
+  }
+  log('[safe] 测试模式 ' + MODE + ' → ' + sd)
 }
 
 // 单实例锁：两个进程同时写同一个 LevelDB 会锁冲突 / 数据损坏

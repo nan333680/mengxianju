@@ -345,14 +345,72 @@ function help() {
       { name: 'chars', args: [], returns: 'Promise<array>', desc: '全部角色 [{id,name,sub,isCurrent}]，顺序同左栏' },
       { name: 'messages', args: ['{limit?,before?,charId?}'], returns: 'Promise<array>', desc: '活动分支消息 [{id,role,text,ts}]，不是全表' },
       { name: 'pose', args: ['charId?'], returns: 'Promise<object>', desc: '姿态 {slots:[[k,v]],text,age,at,charId}' },
-      { name: 'on', args: ['evt','cb'], returns: 'function(unsubscribe)', desc: '订阅 char-changed/message-added/pose-changed（页面内）' }
+      { name: 'on', args: ['evt','cb'], returns: 'function(unsubscribe)', desc: '订阅 char-changed/message-added/pose-changed（页面内）' },
+      { name: 'setChar', args: ['id'], returns: 'Promise<{ok,reason?,charId}>', desc: '切角色。幂等；输入框有未发送内容时返回 input-dirty 且不切' },
+      { name: 'setView', args: ["'chat'|'chars'"], returns: 'Promise<{ok,view?,reason?}>', desc: '切视图，走 app.js 自己的入口，不直接改 class' }
     ]
   }
 }
 
+// ── 写入段 L1：切角色 / 切视图 ─────────────────────────
+// 只做 L1（幂等、用户随手就做的操作）。理由不是「简单」，是边界：
+// 切角色没有超出用户预期；发消息要触发真实 API 调用、花用户的 token，那需要知情。
+//
+// 三个原则：
+//   1. 暴露意图不模拟点击。setChar(id) 是「切到这个角色」，
+//      内部用 card.click() 只是因为 selectChar 是 app.js 私有的 ——
+//      合成事件直接调 handler，不做命中测试，所以「动画期间无效 / 滚动影响命中」都不存在。
+//   2. 显式失败，不静默覆盖。用户正在打字时拒绝，而不是打断他。
+//   3. 幂等。连续两次同 id 等于一次，事件只触发一次。
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const viewName = () => { const a = document.querySelector('.view.active'); return a ? a.id : null }
+
+async function setChar(id) {
+  if (typeof id !== 'string' || !id) return { ok: false, reason: 'bad-arg', charId: id }
+  const card = Array.prototype.find.call(
+    document.querySelectorAll('#char-list .char-card'),
+    (c) => c.dataset.id === id
+  )
+  if (!card) return { ok: false, reason: 'not-found', charId: id }
+  // 幂等：已经是这个角色 → 什么都不做，也就不该再发 char-changed
+  if ((await currentCid()) === id) return { ok: true, charId: id, noop: true }
+  // 显式失败，不静默覆盖：用户正在打字就先不动。
+  // app.js 有草稿机制（draft:<charId>）不会真丢字，但打断同样是丢体验。
+  const inp = document.getElementById('input')
+  if (inp && String(inp.value || '').trim()) {
+    return { ok: false, reason: 'input-dirty', charId: id, hint: '输入框里有未发送的内容，先让用户处理' }
+  }
+  card.click()
+  for (let i = 0; i < 40; i++) {
+    await sleep(100)
+    if ((await currentCid()) === id) {
+      return { ok: true, charId: id, charName: ((document.getElementById('chat-name') || {}).textContent || '').trim(), view: viewName() }
+    }
+  }
+  return { ok: false, reason: 'timeout', charId: id }
+}
+
+async function setView(name) {
+  const target = name === 'chars' ? 'view-chars' : name === 'chat' ? 'view-chat' : null
+  if (!target) return { ok: false, reason: 'unsupported-view', asked: name, supported: ['chat', 'chars'] }
+  if (viewName() === target) return { ok: true, view: target, noop: true }
+  // 用 app.js 自己的入口（#btn-chars → showView('chars')；#btn-chars-back → goBack()），
+  // 不直接改 class —— 改了会和 app.js 的内部状态不同步。
+  const btn = document.getElementById(target === 'view-chars' ? 'btn-chars' : 'btn-chars-back')
+  if (!btn) return { ok: false, reason: 'no-entry', asked: name }
+  btn.click()
+  for (let i = 0; i < 30; i++) {
+    await sleep(100)
+    if (viewName() === target) return { ok: true, view: target }
+  }
+  return { ok: false, reason: 'timeout', asked: name, actual: viewName() }
+}
+
 window.mxj = {
   get version() { return META.version },
-  help: help, state: state, chars: chars, messages: messages, pose: pose, on: on
+  help: help, state: state, chars: chars, messages: messages, pose: pose, on: on,
+  setChar: setChar, setView: setView
 }
 console.log(TAG + ' mxj ready (readonly v' + META.version + ')')
 

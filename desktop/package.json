@@ -24,6 +24,8 @@
     },
     "files": [
       "main.js",
+      "preload.js",
+      "renderer/**",
       "package.json"
     ],
     "extraResources": [

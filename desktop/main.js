@@ -499,7 +499,21 @@ function injectViewScript(html) {
 }
 
 // 判据 A 的长篇样本（L1 300字 / L2 500字 / L3 500字 / L4 800字 / L5 120字）
-const SEED_MSGS = JSON.parse(fs.readFileSync(path.join(__dirname, 'experiments', 'seed-data.json'), 'utf8'))
+//
+// ⚠️ 懒加载：experiments/ 不进打包产物（那是测试数据）。
+// 原来在顶层 readFileSync —— 开发环境文件一直在所以没暴露，打包后第一行就抛异常，
+// 应用直接起不来。--seed 是开发参数，打包版读到不文件就报清楚然后跳过。
+let _seedMsgs = null
+function loadSeedMsgs() {
+  if (_seedMsgs) return _seedMsgs
+  try {
+    _seedMsgs = JSON.parse(fs.readFileSync(path.join(__dirname, 'experiments', 'seed-data.json'), 'utf8'))
+  } catch (e) {
+    log('[seed] 读不到 experiments/seed-data.json（打包版没有这个文件）：' + e.message)
+    _seedMsgs = []
+  }
+  return _seedMsgs
+}
 
 // 数据落点（D7 已定）：文档\梦弦居\数据
 //
@@ -874,7 +888,7 @@ if (!app.requestSingleInstanceLock()) {
                 at: Date.now() - 3 * 60 * 1000
               })
             } catch (e) {}
-            const SEEDS = ${JSON.stringify(SEED_MSGS)}
+            const SEEDS = ${JSON.stringify(loadSeedMsgs())}
             let prev = ''
             for (let i = 0; i < SEEDS.length; i++) {
               const mid = 'seed-m' + i

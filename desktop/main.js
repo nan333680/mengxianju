@@ -603,7 +603,8 @@ if (!app.requestSingleInstanceLock()) {
                   h: Math.round(r.height),
                   boxH: Math.round(box.height),
                   fits: r.top >= box.top - 1 && r.bottom <= box.bottom + 1,
-                  spare: Math.round(box.bottom - r.bottom)
+                  // 余量用两个【取整后】的整数相减，别用未取整的坐标差 —— 会多出 1px
+                  spare: Math.round(box.height) - Math.round(r.height)
                 }
                 const b = lm.querySelector('.bub')
                 if (b) {
@@ -640,6 +641,39 @@ if (!app.requestSingleInstanceLock()) {
                   }
                 }
                 mbox.scrollTop = prev
+                return out
+              })(),
+              // A4：中栏内部滚动隔离。原判据「三栏滚动独立」随 a-route 作废，
+              // 改成测「#messages 滚到底时 topbar / composer / 消息区框本身都不动」。
+              // 这是结构性质，b-route 重写中栏后要再测一遍，现在先立基线。
+              a4: (function () {
+                const tb = document.querySelector('#view-chat .topbar')
+                const cp = document.querySelector('#view-chat .composer')
+                const r0 = mbox.getBoundingClientRect()
+                const t0 = tb.getBoundingClientRect()
+                const c0 = cp.getBoundingClientRect()
+                mbox.scrollTop = mbox.scrollHeight
+                void mbox.offsetHeight
+                const r1 = mbox.getBoundingClientRect()
+                const t1 = tb.getBoundingClientRect()
+                const c1 = cp.getBoundingClientRect()
+                const atBottom = Math.abs(mbox.scrollTop + mbox.clientHeight - mbox.scrollHeight) < 2
+                const out = {
+                  scrollTop: Math.round(mbox.scrollTop),
+                  atBottom,
+                  topbar: [Math.round(t0.top), Math.round(t1.top)],
+                  composer: [Math.round(c0.top), Math.round(c1.top)],
+                  boxTop: [Math.round(r0.top), Math.round(r1.top)],
+                  boxH: [Math.round(r0.height), Math.round(r1.height)],
+                  scrollH: mbox.scrollHeight,
+                  clientH: mbox.clientHeight
+                }
+                out.pass = out.scrollTop > 0 && atBottom &&
+                  out.topbar[0] === out.topbar[1] &&
+                  out.composer[0] === out.composer[1] &&
+                  out.boxTop[0] === out.boxTop[1] &&
+                  out.boxH[0] === out.boxH[1]
+                mbox.scrollTop = 0
                 return out
               })(),
               chatKids: (function () {

@@ -138,7 +138,9 @@ function writeHttpConf(o) {
 /** 调 window.mxj 的某个方法。能力层在页面里，HTTP 只是转发 —— 入口无关。 */
 async function callMxj(method, args) {
   if (!mainWin) return { ok: false, error: 'no-window' }
-  const a = (args || []).map((x) => JSON.stringify(x)).join(',')
+  // ⚠️ undefined 会被 JSON.stringify 变成 undefined（不是字符串），join 后就是 f(a,) ——
+  //    语法错误。统一转成 null，能力层那边用 falsy 判断。
+  const a = (args || []).map((x) => JSON.stringify(x === undefined ? null : x)).join(',')
   const expr = '(async()=>{try{return JSON.stringify({ok:true,data:await window.mxj.' + method + '(' + a + ')})}catch(e){return JSON.stringify({ok:false,error:String((e&&e.message)||e)})}})()'
   try {
     return JSON.parse(await mainWin.webContents.executeJavaScript(expr))
@@ -330,18 +332,30 @@ async function httpHandler(req, res) {
       ok: true,
       data: {
         routes: Object.keys(HTTP_ROUTES),
-        post: ['send'],
+        post: ['send', 'say', 'sayas', 'sys', 'gen'],
         hint: 'GET /mxj/<route>?key=<key>；POST /mxj/send {text, force?}'
       }
     })
   }
 
-  // 写消息走 POST：文本放 URL 有长度上限，而且这是唯一会花用户 token 的路由
+  // 写消息走 POST：文本放 URL 有长度上限，而且这些是唯一会改库/花 token 的路由
   if (req.method === 'POST') {
-    if (name !== 'send') return send(404, { ok: false, error: 'post-not-supported', post: ['send'] })
+    const POST_ROUTES = {
+      // send = say + gen（兼容旧调用方）
+      send: (b) => callMxj('send', [b.text, { force: !!b.force }]),
+      // 纯写库，不花 token，不做前置检查
+      say: (b) => callMxj('say', [b.text]),
+      sayas: (b) => callMxj('sayas', [b.text, b.charId]),
+      sys: (b) => callMxj('sys', [b.text, b.charId]),
+      // 唯一花用户 token 的
+      gen: (b) => callMxj('gen', [{ force: !!b.force }])
+    }
+    const fn = POST_ROUTES[name]
+    if (!fn) return send(404, { ok: false, error: 'post-not-supported', post: Object.keys(POST_ROUTES) })
     const body = await readBody(req)
-    if (!body || typeof body.text !== 'string') return send(400, { ok: false, error: 'bad-body', want: '{text, force?}' })
-    const r = await callMxj('send', [body.text, { force: !!body.force }])
+    if (body && body.__tooLarge) return send(413, { ok: false, error: 'payload-too-large' })
+    if (body && body.__badJson) return send(400, { ok: false, error: 'bad-json' })
+    const r = await fn(body || {})
     return send(r.ok ? 200 : 502, r)
   }
 

@@ -8,7 +8,7 @@
 // 这里随页面加载，reload 后依然是活的；而且是个真 ESM 模块，能和 www
 // 共享同一份 IndexedDB（同一个 origin app://mxj，同一套 db.js）。
 
-import { kv, msgs } from '/js/db.js'
+import { kv, msgs, uid } from '/js/db.js'
 import { activePath } from '/js/branch.js'
 import { snapshot, merge, applyDelta, findCycles } from './sync-core.js'
 
@@ -385,16 +385,18 @@ function help() {
       { name: 'on', args: ['evt','cb'], returns: 'function(unsubscribe)', desc: '订阅 char-changed/message-added/pose-changed（只在页面内，外部 agent 请轮询 state/messages）', http: null },
       { name: 'setChar', args: ['id'], returns: 'Promise<{ok,reason?,charId}>', desc: '切角色。幂等；输入框有未发送内容时返回 input-dirty 且不切', http: '/mxj/setchar?id=' },
       { name: 'setView', args: ["'chat'|'chars'"], returns: 'Promise<{ok,view?,reason?}>', desc: '切视图，走 app.js 自己的入口，不直接改 class', http: '/mxj/setview?view=' },
+      { name: 'say', args: ['text'], returns: 'Promise<{ok,id}>', desc: '以【用户】的身份往记录里写一句。不触发生成、不花 token、不做前置检查', http: 'POST /mxj/say {"text":"..."}' },
+      { name: 'sayas', args: ['text', 'charId?'], returns: 'Promise<{ok,id}>', desc: '以【角色】的身份写一句。不触发生成', http: 'POST /mxj/sayas {"text":"...","charId":"?"}' },
+      { name: 'sys', args: ['text', 'charId?'], returns: 'Promise<{ok,id}>', desc: '系统旁白（narration:true）。不触发生成', http: 'POST /mxj/sys {"text":"..."}' },
+      { name: 'gen', args: ['{force?}'], returns: 'Promise<{ok,submitted?,reason?}>', desc: '让她现在回一句 —— 【唯一会花用户 token 的】。走 #btn-continue（send({cont:true})），不加用户消息、不读输入框。前置：no-api-key / busy / pending-images / input-dirty / rate-limited', http: 'POST /mxj/gen {"force":false}' },
+      { name: 'genUsage', args: [], returns: 'Promise<{used,limitDay,limitHour,tokens}>', desc: '今日已用次数与 token 估算，设置页用', http: null },
       {
         name: 'send',
         args: ['text', '{force?}'],
         returns: 'Promise<{ok,submitted?,reason?,replaced?}>',
-        desc: '发一条消息。⚠️ 会触发一次真实的模型调用，消耗用户的 token。' +
-              '拒绝：no-api-key / busy / pending-images / input-dirty（force:true 可覆盖，原文在 replaced 里）。' +
-              '⚠️ 只保证【你的消息已提交】，不保证 AI 回复成功。实测：提交后你的消息会留在库里' +
-              '（app.js:9725 把它设为活动叶子），失败时被删的是 AI 那条（:9702 的 added 不含 um）。' +
-              '所以判断方法：messages() 里能看到你发的那条 = 提交成功；之后 40 秒没有新的 assistant 消息 = 这一轮失败。' +
-              '注意提交到 messages() 可见之间有几百毫秒延迟（活动路径要等一次重绘）。',
+        desc: '= say(text) + gen()。兼容旧调用方。' +
+              '⚠️ 会触发一次真实的模型调用，消耗用户的 token。' +
+              '更好的用法是分开调：say 只写库不花钱，gen 才花钱，中间可以先看效果。',
         http: 'POST /mxj/send {"text":"...","force":false}'
       }
     ]
@@ -418,6 +420,7 @@ function renderHttpPanel(st) {
     (on ? '<button class="mxj-hp-btn" id="mxj-hp-regen">重新生成 Key</button><button class="mxj-hp-btn" id="mxj-hp-copy">复制 Key</button>' : '') +
     '</div>' +
     '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>' +
+    '<div class="mxj-hp-row" id="mxj-gen-usage">今天已用 — 次</div>' +
     (on ? '<div class="mxj-hp-row" style="margin-top:12px"><button class="mxj-hp-btn" id="mxj-sync-pair">生成同步配对链接</button></div>' : '') +
     (on ? '<div id="mxj-sync-out"></div>' : '')
 
@@ -428,6 +431,20 @@ function renderHttpPanel(st) {
   }
   const rg = document.getElementById('mxj-hp-regen')
   if (rg) rg.onclick = async () => { rg.disabled = true; try { renderHttpPanel(await window.mxjBridge.http.regen()) } catch (e) { rg.disabled = false } }
+  // 用量：这一行比限额本身更重要 —— 用户不需要精确控制，
+  // 只需要看见一次调用实际花了多少。
+  const ue = document.getElementById('mxj-gen-usage')
+  if (ue) {
+    (async () => {
+      try {
+        const u = await genUsage()
+        ue.textContent = '今天已用 ' + u.used + ' 次' +
+          (u.tokensKnown ? ' · 约 ' + u.tokens.toLocaleString() + ' tokens' : ' · token 数需成功回复后才有') +
+          '（上限 ' + u.limitDay + '/天、' + u.limitHour + '/小时）'
+      } catch (e) { ue.textContent = '用量读取失败' }
+    })()
+  }
+
   const sp = document.getElementById('mxj-sync-pair')
   if (sp) sp.onclick = async () => {
     sp.disabled = true
@@ -553,6 +570,164 @@ async function setView(name) {
   return { ok: false, reason: 'timeout', asked: name, actual: viewName() }
 }
 
+// ── 写入段 L3：say / sayas / sys（纯写库，不花 token）────────
+// 这三个是 /mxj/send 拆出来的。原来的 send 把「往记录里塞一句话」和
+// 「让她真的回一句」焊在一起，外部 AI 想只改记录不花钱就做不到。
+// SillyTavern 也是拆开的：/send 和 /sendas 都不触发生成，生成是 /gen。
+//
+// ⚠️ 三个函数都【不重渲界面】。renderMessages() 开头是无条件 box.innerHTML=''，
+// 整块重建 → 滚动位置必然重置 → 用户读到一半会被弹走。
+// 写库 + 推 leaf 就结束，用户下次切回聊天时自然会看到。
+
+/** 当前角色的活动叶子（parentId 就从这来）。绝不能用空串 —— 那会变成孤儿。 */
+async function leafOf(cid) {
+  try { return (await kv.get('branch:' + cid, '')) || '' } catch (e) { return '' }
+}
+
+async function appendMsg(cid, role, text, extra) {
+  const parentId = await leafOf(cid)
+  const id = uid()
+  const rec = Object.assign({
+    id: id, charId: cid, role: role, content: text,
+    ts: Date.now(), parentId: parentId
+  }, extra || {})
+  await msgs.add(rec)
+  // 推 leaf：不推的话这条会挂在一条回溯不到的链上 ——
+  // 库里有、snapshot() 也有，只有界面看不见（同步那次 parentId:'' 就是这个失败）
+  await kv.set('branch:' + cid, id)
+  return id
+}
+
+/** 以【用户】的身份说一句。不做任何前置检查 —— 不花钱，最坏是多一句话，用户能删。 */
+async function say(text) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'bad-arg', want: 'text' }
+  const cid = await currentCid()
+  if (!cid) return { ok: false, reason: 'no-char' }
+  const id = await appendMsg(cid, 'user', text, null)
+  return { ok: true, id: id, charId: cid }
+}
+
+/** 以【角色】的身份说一句。narration:false —— 和 app.js:8297 那条同结构。 */
+async function sayas(text, charId) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'bad-arg', want: 'text' }
+  const cid = charId || (await currentCid())
+  if (!cid) return { ok: false, reason: 'no-char' }
+  const id = await appendMsg(cid, 'assistant', text, { narration: false })
+  return { ok: true, id: id, charId: cid }
+}
+
+/** 系统旁白。narration:true。
+ *  ⚠️ 旁白样式（🎬）的显示条件是 isGroup(curChar)（app.js:2708/2714），
+ *  单人聊天里它可能和普通回复长得一样。第一版只保证写进去。 */
+async function sysLine(text, charId) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'bad-arg', want: 'text' }
+  const cid = charId || (await currentCid())
+  if (!cid) return { ok: false, reason: 'no-char' }
+  const id = await appendMsg(cid, 'assistant', text, { narration: true })
+  return { ok: true, id: id, charId: cid }
+}
+
+// ── 写入段 L2：gen（唯一花 token 的那个）────────────────
+// 入口是 #btn-continue（app.js:22275）：onclick = () => send({cont: true})。
+// 注释写得很清楚：「必须传 {cont:true}，不能直接 send —— 不带参数的 send 会去读输入框」。
+// 这正好是「让她现在回一句」的语义：不加用户消息、不读输入框、直接生成。
+const LIMIT_DEF = { perHour: 20, perDay: 100 }
+const todayKey = () => new Date().toISOString().slice(0, 10)
+
+async function readLimit() {
+  try {
+    const s = await kv.get('settings', null)
+    const l = (s && s.genLimit) || {}
+    return {
+      perHour: Number(l.perHour) > 0 ? Math.floor(Number(l.perHour)) : LIMIT_DEF.perHour,
+      perDay: Number(l.perDay) > 0 ? Math.floor(Number(l.perDay)) : LIMIT_DEF.perDay
+    }
+  } catch (e) { return { perHour: LIMIT_DEF.perHour, perDay: LIMIT_DEF.perDay } }
+}
+
+async function gen(opts) {
+  const o = opts || {}
+
+  // ── 四个前置检查（从旧 send 搬过来的）──
+  let hasKey = false
+  try {
+    const s = await kv.get('settings', null)
+    hasKey = !!(s && String(s.apiKey || '').trim())
+  } catch (e) {}
+  if (!hasKey) return { ok: false, reason: 'no-api-key', hint: '用户还没配 API Key' }
+
+  const stopBtn = document.getElementById('btn-stop')
+  if (stopBtn && !stopBtn.classList.contains('hidden')) {
+    return { ok: false, reason: 'busy', hint: '这一轮还在生成' }
+  }
+
+  const thumbs = document.querySelectorAll('#attach-preview .thumb').length
+  if (thumbs > 0) return { ok: false, reason: 'pending-images', count: thumbs, hint: '用户挂了图，会连图一起发' }
+
+  // gen 走 cont 路径，自身不读输入框；但 send() 结束时会 input.value=''（app.js:8170），
+  // 所以用户打的字照样会被清掉 —— 这个检查不能省。
+  const inp = document.getElementById('input')
+  const cur = String((inp && inp.value) || '').trim()
+  if (cur && !o.force) {
+    return { ok: false, reason: 'input-dirty', currentText: cur, hint: '输入框里有未发送内容；force:true 覆盖' }
+  }
+
+  // ── 限额 ──
+  const lim = await readLimit()
+  const key = 'genLog:' + todayKey()
+  let log = []
+  try { log = await kv.get(key, []) } catch (e) { log = [] }
+  if (!Array.isArray(log)) log = []
+  const now = Date.now()
+  const hourUsed = log.filter((x) => now - (Number(x && x.ts) || 0) < 3600e3).length
+  if (hourUsed >= lim.perHour || log.length >= lim.perDay) {
+    return {
+      ok: false, reason: 'rate-limited',
+      usedHour: hourUsed, limitHour: lim.perHour,
+      usedDay: log.length, limitDay: lim.perDay,
+      hint: '每小时/每天的次数上限，在设置里改'
+    }
+  }
+
+  const btn = document.getElementById('btn-continue')
+  if (!btn) return { ok: false, reason: 'no-continue-button' }
+  btn.click()
+
+  // 记账：只记次数，usage 由 app.js:9537 写在 assistant 消息上，读消息求和即可
+  log.push({ ts: now, usage: 0 })
+  log = log.filter((x) => now - (Number(x && x.ts) || 0) < 2 * 86400e3)   // 留 2 天
+  try { await kv.set(key, log) } catch (e) {}
+  return {
+    ok: true, submitted: true,
+    usedHour: hourUsed + 1, limitHour: lim.perHour,
+    usedDay: log.length, limitDay: lim.perDay,
+    note: '只保证已提交，不保证回复成功'
+  }
+}
+
+/** 今日用量（设置页显示用）。tokens 从最近 assistant 消息的 usage 求和。 */
+async function genUsage() {
+  const key = 'genLog:' + todayKey()
+  let log = []
+  try { log = await kv.get(key, []) } catch (e) {}
+  if (!Array.isArray(log)) log = []
+  const lim = await readLimit()
+  let tokens = 0
+  try {
+    const cid = await currentCid()
+    if (cid) {
+      const all = await msgs.list(cid, 0, true)
+      const start = new Date(); start.setHours(0, 0, 0, 0)
+      for (const m of all) {
+        if (m && m.usage && (Number(m.ts) || 0) >= start.getTime()) {
+          tokens += Number(m.usage.total_tokens || (Number(m.usage.prompt_tokens) || 0) + (Number(m.usage.completion_tokens) || 0)) || 0
+        }
+      }
+    }
+  } catch (e) {}
+  return { used: log.length, limitDay: lim.perDay, limitHour: lim.perHour, tokens: tokens, tokensKnown: tokens > 0 }
+}
+
 // ── 写入段 L2：发消息 ──────────────────────────────────
 // 入口只有一个：填 #input.value → 派发 input → 点 #btn-send。
 // send()（app.js:8056）直接读 DOM 的 input.value，所以这是唯一路径。
@@ -602,31 +777,29 @@ async function send(text, opts) {
     return { ok: false, reason: 'input-dirty', currentText: cur, hint: '输入框里有未发送内容；force:true 覆盖，原文会在返回值里' }
   }
 
-  // ── 检查全过，才动输入框 ──────────────────────────────
-  inp.value = text
-  // 派发 input：syncInput 更新按钮/字数，autoGrow 让框高跟上。
-  // 代价是会触发草稿的 350ms 防抖写一个 draft: 键 —— 但 send() 里 clearDraft 会清掉，
-  // 前提是这一路能走到那一步（所以检查必须在前面）。
-  inp.dispatchEvent(new Event('input', { bubbles: true }))
-
-  const btn = document.getElementById('btn-send')
-  if (!btn) return { ok: false, reason: 'no-send-button' }
-  if (btn.classList.contains('hidden')) {
-    return { ok: false, reason: 'button-hidden', hint: '发送按钮是隐藏的（应该已被 busy 拦下）' }
-  }
-  btn.click()
-  return {
-    ok: true,
-    submitted: true,
+  // ── 检查全过：写库 + 触发生成 ────────────────────────────
+  // 拆开之后 send 就是 say + gen（兼容旧调用方）。
+  // 两步分开的好处是失败语义清楚：say 成功、gen 失败时，消息在库里但没有回复 ——
+  // 那是真实存在的中间状态，调用方看 saidId 就知道写进去了。
+  const s = await say(text)
+  if (!s.ok) return s
+  const g = await gen({ force: true })   // input-dirty 上面已经查过
+  const out = {
+    ok: g.ok,
+    submitted: g.ok,
+    saidId: s.id,
     replaced: cur || null,
-    note: '只保证消息已提交，不保证 AI 回复成功。用 messages() 轮询：40 秒内没有新的 assistant 消息，视为这一轮失败'
+    note: '消息已写入（saidId），生成是否成功看 messages()：40 秒内没有新的 assistant 消息即为失败'
   }
+  if (!g.ok) { out.reason = g.reason; out.hint = g.hint; out.saidButGenFailed = true }
+  return out
 }
 
 window.mxj = {
   get version() { return META.version },
   help: help, state: state, chars: chars, messages: messages, pose: pose, on: on,
-  setChar: setChar, setView: setView, send: send
+  setChar: setChar, setView: setView, send: send,
+  say: say, sayas: sayas, sys: sysLine, gen: gen, genUsage: genUsage
 }
 // 同步核心暴露给测试/调试用。⚠️ 现在【不进 mxj】——
 // 同步还没接传输层，先单机验 merge/applyDelta 的语义。

@@ -164,23 +164,48 @@ export function merge(local, remote) {
 export async function applyDelta(local, merged) {
   const stats = { charsWritten: 0, msgsAdded: 0, msgsDeleted: 0, kvWritten: 0 }
 
-  // 先删：本地有、merged 里没有的
+  const localIds = new Set()
   for (const cid of Object.keys((local && local.msgs) || {})) {
-    const keep = new Set((((merged.msgs || {})[cid]) || []).map((m) => m.id))
-    for (const m of local.msgs[cid] || []) {
-      if (!m || !m.id || keep.has(m.id)) continue
-      try { await msgs.del(m.id); stats.msgsDeleted++ } catch (e) {}
+    for (const m of local.msgs[cid] || []) if (m && m.id) localIds.add(m.id)
+  }
+
+  // ① 删：只删【tombstone 点名的】，一条都不多删。
+  //    ⚠️ 绝不能因为「merged 里没有」就删。merged 是某一时刻算出来的：
+  //       t1 A 快照 A1   t2 B 快照 B1   t3 merge = M
+  //       t4 A 的用户发了 m_new（A2 = A1 + m_new）
+  //       t5 applyDelta(A2, M)
+  //       用「差集删除」的话 m_new 会被删掉 —— 用户刚发的消息凭空消失，
+  //       而且库里没有任何痕迹能看出是谁干的。
+  //    这条也直接推出「合并结果过时不要紧」：删除不依赖 merged 的内容，
+  //    写入一份过时的 merged 不会破坏任何东西，下次再合一次就收敛 —— 最终一致，不需要锁。
+  const tombs = tombMap(merged)
+  for (const map of tombs.values()) {
+    for (const id of Object.keys(map)) {
+      if (!localIds.has(id)) continue
+      try { await msgs.del(id); stats.msgsDeleted++ } catch (e) {}
     }
   }
 
-  // 再加：merged 有、本地没有的
+  // ② 加：merged 有、本地没有的。用 addMany —— 一个事务，要么全进要么全不进。
+  //    逐条 add 的话中途失败会留下「合了一半」的库，那比不合更糟。
+  const toAdd = []
   for (const cid of Object.keys((merged && merged.msgs) || {})) {
-    const have = new Set((((local.msgs || {})[cid]) || []).map((m) => m.id))
     for (const m of merged.msgs[cid] || []) {
-      if (!m || !m.id || have.has(m.id)) continue
+      if (!m || !m.id || localIds.has(m.id)) continue
       const rec = Object.assign({}, m)
+      // 这两个标记只在 merge 产物里有意义，写进 messages 表就是脏数据
       delete rec._cycleBroken
-      try { await msgs.add(rec); stats.msgsAdded++ } catch (e) {}
+      delete rec._parentDangling
+      toAdd.push(rec)
+    }
+  }
+  if (toAdd.length) {
+    try {
+      await msgs.addMany(toAdd)
+      stats.msgsAdded = toAdd.length
+    } catch (e) {
+      // 事务失败 = 一条都没写进去，不会留下半份
+      stats.msgsAddFailed = String((e && e.message) || e)
     }
   }
 

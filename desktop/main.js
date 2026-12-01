@@ -23,9 +23,28 @@ const BUB = (() => {
   return Number.isFinite(n) && n > 0 && n <= 100 ? n : null
 })()
 
+// --debug-port=<n>：开 CDP（Chrome DevTools Protocol），给 agent 的入口。
+// ⚠️ 开着端口 = 把整个应用交出去：Runtime.evaluate 能执行任意 JS，
+//    包括读全部聊天记录、发消息、删角色。所以：
+//    - 只在显式传参时开，默认没有
+//    - 只绑 127.0.0.1
+//    - 启动日志明确打印，不让它悄悄存在
+//    - 不是常驻能力：关掉应用就没了
+const DEBUG_PORT = (() => {
+  const a = process.argv.find((x) => x.startsWith('--debug-port='))
+  if (!a) return null
+  const n = Number(a.slice('--debug-port='.length))
+  return Number.isInteger(n) && n > 0 && n < 65536 ? n : null
+})()
+
 const PROBE = process.argv.includes('--probe')
 const ONCE = process.argv.includes('--once')
-const HEADLESS = PROBE || ONCE
+// --hidden：长期运行但不弹窗口。测 CDP 时用 —— --once 跑完就退出，没法连着调几次。
+const HIDDEN = process.argv.includes('--hidden')
+// --hidden 也算 HEADLESS：必须用临时数据目录 + headlessSize。
+// 否则它会拿正式库（文档梦弦居数据）跑 seed，把测试角色写进用户数据 ——
+// 而且还会被 restoreBounds() 塞成上次的小窗口。
+const HEADLESS = PROBE || ONCE || HIDDEN
 
 const ROOT = PROBE ? path.join(__dirname, 'probe') : path.join(__dirname, '..', 'www')
 
@@ -70,6 +89,9 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
   }
 ])
+
+// 必须在 ready 之前
+if (DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', String(DEBUG_PORT))
 
 function headlessSize() {
   const arg = process.argv.find((a) => a.startsWith('--size='))
@@ -331,6 +353,10 @@ if (!app.requestSingleInstanceLock()) {
     log('[probe] userData    =', app.getPath('userData'))
     log('[probe] sessionData =', app.getPath('sessionData'))
     log('[probe] root        =', ROOT)
+    if (DEBUG_PORT) {
+      log('[debug] ⚠️ CDP 已开：127.0.0.1:' + DEBUG_PORT + ' —— agent 入口，可执行任意 JS')
+      log('[debug] http://127.0.0.1:' + DEBUG_PORT + '/json')
+    }
 
     const win = new BrowserWindow({
       show: false,
@@ -355,7 +381,7 @@ if (!app.requestSingleInstanceLock()) {
     })
 
     // 正式模式才显示窗口
-    if (!HEADLESS) {
+    if (!HEADLESS && !HIDDEN) {
       win.once('ready-to-show', () => {
         if (restoreState() && restoreState().maximized) win.maximize()
         win.show()
@@ -1204,10 +1230,15 @@ if (!app.requestSingleInstanceLock()) {
       }
     }
 
-    setTimeout(() => {
-      log('[probe] done, quitting')
-      app.quit()
-    }, PROBE ? 3000 : 500)
+    // --hidden 是长期运行模式（给 CDP 探针连着调），不能自己退
+    if (!HIDDEN) {
+      setTimeout(() => {
+        log('[probe] done, quitting')
+        app.quit()
+      }, PROBE ? 3000 : 500)
+    } else {
+      log('[hidden] 保持运行，CDP 端口 ' + (DEBUG_PORT || '未开'))
+    }
   })
 
   app.on('window-all-closed', () => {

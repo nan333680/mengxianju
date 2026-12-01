@@ -8,7 +8,8 @@
 // 这里随页面加载，reload 后依然是活的；而且是个真 ESM 模块，能和 www
 // 共享同一份 IndexedDB（同一个 origin app://mxj，同一套 db.js）。
 
-import { kv } from '/js/db.js'
+import { kv, msgs } from '/js/db.js'
+import { activePath } from '/js/branch.js'
 
 const TAG = '[desktop-view]'
 
@@ -162,26 +163,38 @@ let _cid = null      // 上一次看到的角色
 let _text = null     // 上一次画过的 pose.text（null = 强制重画一次）
 let _timer = 0
 
+let _msgCount = -1
+
 async function tick() {
   // C8：页面隐藏时完全跳过 —— 不读 kv、不重绘。
   // 恢复靠下面的 visibilitychange 立刻补一次，不是干等下一个周期。
-  // 隐藏 或 窗口太窄（右栏不可见）都跳过读取
-  if (document.hidden || window.innerWidth < RAIL_MIN_W) { schedule(); return }
+  if (document.hidden) { schedule(); return }
   try {
     const cid = await kv.get('lastCharId', null)
+    const wide = window.innerWidth >= RAIL_MIN_W
     if (cid !== _cid) {
       _cid = cid
       _text = null
       // 先清空再读：不加这句，切到「没有姿态的角色」时会留着上一角色的五槽（C4 残影）
-      render([], null)
+      if (wide) render([], null)
+      // ⚠️ 事件不受窗口宽度影响 —— 窄窗口下右栏不画，但 agent 仍该收到 char-changed
+      emit('char-changed', { charId: cid })
     }
-    if (cid) {
+    if (cid && wide) {
       const pose = await kv.get('pose:' + cid, null)
       const t = String((pose && pose.text) || '')
       if (t !== _text) {
         _text = t
         render(parsePose(t), pose && pose.at)
+        emit('pose-changed', { charId: cid, text: t })
       }
+    }
+    // message-added：数 DOM 里的 .msg。比 MutationObserver 简单，
+    // 也避开「全量重绘时每个节点各触发一次」的问题（数量不变就不算新增）。
+    const n = document.querySelectorAll('#messages .msg').length
+    if (n !== _msgCount) {
+      if (_msgCount >= 0) emit('message-added', { count: n })
+      _msgCount = n
     }
   } catch (e) {
     console.log(TAG + ' poll FAIL ' + ((e && e.message) || e))
@@ -219,6 +232,129 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault()
   src.click()
 })
+
+// ── 控制桥 window.mxj（判据 E）──────────────────────────
+// 给 agent 的 API 面。三条硬约束：
+//   1. 入口无关：只依赖 db/kv/branch 和 DOM，不依赖「调用从哪来」。
+//      将来接 HTTP 时每个路由三行，能力层一行不改。
+//   2. 始终可用：窄窗口隐藏的是【右栏 DOM】，不是 mxj ——
+//      agent 在小窗口下更应该能调。
+//   3. 第一版只读。写入要处理失败、并发、以及「agent 正在操作时用户也在操作」
+//      的冲突，是另一个量级。E7 的护栏：mxj.* 一个字节都不写库。
+const META = { version: '0.1', readonly: true }
+const _listeners = new Map()
+
+function emit(evt, payload) {
+  const arr = _listeners.get(evt)
+  if (!arr || !arr.length) return
+  for (const cb of arr) { try { cb(payload) } catch (e) { console.log(TAG + ' listener FAIL ' + ((e && e.message) || e)) } }
+}
+
+async function currentCid() {
+  try { return await kv.get('lastCharId', null) } catch (e) { return null }
+}
+
+/** 活动分支的消息。⚠️ 必须走 activePath —— 直接扫 msgs 全表会和界面不一致
+ *  （就是「库里 10 条、屏幕 8 条」那个坑，E2/E4 会直接挂）。 */
+async function messages(opts) {
+  const o = opts || {}
+  const cid = o.charId || (await currentCid())
+  if (!cid) return []
+  let all = []
+  try { all = await msgs.list(cid, 0, true) } catch (e) { return [] }
+  let path = []
+  try { path = await activePath(cid, all.filter((m) => !m.archived)) } catch (e) { path = [] }
+  let out = path.map((m) => ({ id: m.id, role: m.role, text: m.content || '', ts: m.ts }))
+  if (o.before) {
+    const i = out.findIndex((m) => m.id === o.before)
+    if (i > 0) out = out.slice(0, i)
+  }
+  if (o.limit > 0) out = out.slice(-o.limit)
+  return out
+}
+
+async function state() {
+  const cid = await currentCid()
+  // view 不新造状态：_renderView（app.js:1514）只切 active/stay/behind 三个 class
+  const active = document.querySelector('.view.active')
+  const rail = document.getElementById(RAIL_ID)
+  const cols = ['view-chars', 'view-chat', 'view-drawer'].map((id) => {
+    const el = document.getElementById(id)
+    return el ? Math.round(el.getBoundingClientRect().width) : 0
+  })
+  const bub = document.querySelector('#messages .msg .bub')
+  return {
+    charId: cid,
+    charName: ((document.getElementById('chat-name') || {}).textContent || '').trim(),
+    view: active ? active.id : null,
+    msgCount: (await messages()).length,
+    apiConfigured: !document.querySelector('.setup-banner'),
+    layout: {
+      window: [innerWidth, innerHeight],
+      cols: cols,
+      railVisible: rail ? getComputedStyle(rail).display !== 'none' : false,
+      bubblePct: bub ? getComputedStyle(bub).maxWidth : null
+    },
+    readonly: META.readonly,
+    version: META.version
+  }
+}
+
+async function chars() {
+  const cid = await currentCid()
+  return Array.from(document.querySelectorAll('#char-list .char-card')).map((c) => ({
+    id: c.dataset.id,
+    name: ((c.querySelector('.info b') || {}).textContent || '').trim(),
+    sub: ((c.querySelector('.info small') || {}).textContent || '').trim(),
+    isCurrent: c.classList.contains('on') || c.dataset.id === cid
+  }))
+}
+
+async function pose(charId) {
+  const cid = charId || (await currentCid())
+  if (!cid) return { charId: null, slots: [], text: '', at: null }
+  let p = null
+  try { p = await kv.get('pose:' + cid, null) } catch (e) {}
+  const text = String((p && p.text) || '')
+  return { charId: cid, slots: parsePose(text), text: text, age: fmtAgo(p && p.at), at: (p && p.at) || null }
+}
+
+/** 订阅。返回退订函数。cb 只在【页面内】执行 ——
+ *  外部 agent 收不到回调，那侧走轮询（reload/崩溃后回调会丢，轮询不会）。 */
+function on(evt, cb) {
+  if (typeof cb !== 'function') return function () {}
+  if (!_listeners.has(evt)) _listeners.set(evt, [])
+  _listeners.get(evt).push(cb)
+  return function () {
+    const arr = _listeners.get(evt) || []
+    const i = arr.indexOf(cb)
+    if (i >= 0) arr.splice(i, 1)
+  }
+}
+
+/** 自描述。加方法时只改这里和下面的对象，agent 自己就能发现 —— 这才是「工业软件」。 */
+function help() {
+  return {
+    version: META.version,
+    readonly: META.readonly,
+    desc: '梦弦居桌面端控制桥',
+    note: '除 help/on 外全部返回 Promise。能力层与入口无关，将来 HTTP 路由调用的是同一个对象。',
+    methods: [
+      { name: 'help', args: [], returns: 'object', desc: '列出全部方法签名' },
+      { name: 'state', args: [], returns: 'Promise<object>', desc: 'charId/charName/view/msgCount/apiConfigured/layout' },
+      { name: 'chars', args: [], returns: 'Promise<array>', desc: '全部角色 [{id,name,sub,isCurrent}]，顺序同左栏' },
+      { name: 'messages', args: ['{limit?,before?,charId?}'], returns: 'Promise<array>', desc: '活动分支消息 [{id,role,text,ts}]，不是全表' },
+      { name: 'pose', args: ['charId?'], returns: 'Promise<object>', desc: '姿态 {slots:[[k,v]],text,age,at,charId}' },
+      { name: 'on', args: ['evt','cb'], returns: 'function(unsubscribe)', desc: '订阅 char-changed/message-added/pose-changed（页面内）' }
+    ]
+  }
+}
+
+window.mxj = {
+  get version() { return META.version },
+  help: help, state: state, chars: chars, messages: messages, pose: pose, on: on
+}
+console.log(TAG + ' mxj ready (readonly v' + META.version + ')')
 
 // ── 发现性：右键编辑的提示 ──────────────────────────────
 // 存在 localStorage，不进 kv。

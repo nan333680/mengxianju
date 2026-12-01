@@ -102,17 +102,41 @@ async function pickChar(id) {
 }
 
 async function say(text) {
+  // ⚠️ 先等上一条真的结束。send() 在 busy 时会把这次点击原样吞掉
+  //    （app.js:8053 弹一条「她还在打字，等她说完再发下一条」就 return），
+  //    下面等 #btn-stop 的两个循环便全程空转 —— 点了等于没点。
+  //    CI #142 就是这个机制，不是「按钮没点动」：第一次 say 时请求慢于等待上限，
+  //    等 stop 出现的循环空转完，「等 stop 消失」的循环又因为 stop 还没出现而立刻
+  //    break，say() 提前返回时生成仍在进行，第二次 say 一点就被吞。
+  //    #btn-send 的 hidden 类与 busy 同步（app.js:8073 上锁，8314/9098/9796 解锁），
+  //    所以「不 hidden」就是「可发」。最多等 8 秒，超时照常点下去，
+  //    让断言带着现场信息红，而不是在这里静默返回。
+  let busyCleared = false;
+  for (let i = 0; i < 80; i++) {
+    const hidden = await page.$eval('#btn-send', el => el.classList.contains('hidden')).catch(() => false);
+    if (!hidden) { busyCleared = true; break; }
+    await sleep(100);
+  }
+
   const hitsBefore = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
   await page.evaluate(t => {
     const el = document.getElementById('input');
     el.value = t; el.dispatchEvent(new Event('input', { bubbles: true }));
   }, text);
   await sleep(120);
-  // 点击前后各读一次 disabled —— 结束时再读就晚了：按钮没进入发送流程时多半已经恢复，
-  // 那条 false 会把人往「按钮没问题」的方向带。点击前 true / 点击后 false 是两种故障。
-  const disBefore = await page.$eval('#btn-send', el => el.disabled).catch(() => 'n/a');
+  // 点击这一刻的现场。读的是类名，不是 disabled —— #btn-send 从来没有 disabled
+  // 属性（index.html:106），也没有任何代码给它赋过，读了恒为 false、等于没读。
+  // 真正承载状态的是 hidden：sendHidden=true 表示按钮还锁着（点击会被吞），
+  // stopShown=true 表示已经在生成中。toast 是单例 #toast（app.js:681），
+  // 只加 hidden 类、不清文本，所以读 textContent 拿得到最后一条。
+  const snap = () => page.evaluate(() => ({
+    sendHidden: document.getElementById('btn-send').classList.contains('hidden'),
+    stopShown: !document.getElementById('btn-stop').classList.contains('hidden'),
+    toast: ((document.getElementById('toast') || {}).textContent || '').trim(),
+  })).catch(() => ({ sendHidden: '?', stopShown: '?', toast: '?' }));
+  const before = await snap();
   await page.evaluate(() => document.getElementById('btn-send').click());
-  const disAfter = await page.$eval('#btn-send', el => el.disabled).catch(() => 'n/a');
+  const after = await snap();
   let sawStop = false;
   for (let i = 0; i < 60; i++) {
     const b = await page.$eval('#btn-stop', el => !el.classList.contains('hidden')).catch(()=>false);
@@ -126,15 +150,19 @@ async function say(text) {
   }
   await sleep(400);
   // ⚠️ 确认「这次发送真的产生了一条请求」。
-  //    原来没有这道确认：按钮没点动（disabled / 输入没进控件 / 上一步导航没稳定）时，
+  //    原来没有这道确认：点击被吞时（busy 没清 / 输入没进控件 / 上一步导航没稳定），
   //    第一个循环静默空转 6 秒、第二个立刻 break，然后照常返回 —— 接着 lastPrompt()
   //    拿到空串，:284 一条红、:285-291 八条级联，2026-11-30 的 CI #142 就这么红了 24 条。
   //    ⚠️ 只在失败时调 t()，所以成功的跑法项数不变（171 项）。
   const hitsAfter = await page.evaluate(() => (window.__hits && window.__hits.chat ? window.__hits.chat.length : 0));
   if (hitsAfter === hitsBefore) {
+    const fmt = (s) => 'sendHidden=' + s.sendHidden + ' stopShown=' + s.stopShown + ' toast=' + (s.toast || '（空）');
     t('这次发送真的发出了请求', false,
-      'chat 长度 ' + hitsBefore + '→' + hitsAfter + '，点击前 disabled=' + disBefore +
-      '，点击后 disabled=' + disAfter + '，看到过 stop=' + sawStop);
+      'chat 长度 ' + hitsBefore + '→' + hitsAfter +
+      '，点击前[' + fmt(before) + ']' +
+      '，点击后[' + fmt(after) + ']' +
+      '，点击前等按钮解锁=' + busyCleared +
+      '，看到过 stop=' + sawStop);
   }
 }
 

@@ -406,9 +406,12 @@ function mountResizers() {
   console.log(TAG + ' resizers mounted ' + JSON.stringify(_colw))
   // 窗口太窄的时候三栏会显得挤 —— 这是窗口问题不是排版问题，所以只提示不干预。
   // 绝不自动改用户窗口大小：那是替他做决定，而且他可能是有意的。
+  // ⚠️ 这里不报中栏宽度：本函数跑在 insertCSS【之前】，那时三栏还没生效，
+  //    量出来的"中栏"其实是整个窗口宽（实测窗口 932 时它报 932，真实中栏 372）。
+  //    宁可不报，也不要在日志里留一个会误导下一个读日志的人的数字。
   if (window.innerWidth < 1100) {
     console.log(TAG + ' 提示：当前 ' + window.innerWidth + 'px，行式排版建议把窗口拉到 1280 以上' +
-      '（现在中栏 ' + Math.round(document.getElementById('view-chat').getBoundingClientRect().width) + 'px）')
+      '（三栏布局下中栏 = 窗口宽 − 左栏 − 右栏）')
   }
 }
 

@@ -522,7 +522,7 @@ function applyNameRule(name) {
   const esc = String(name || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, ' ')
   el.textContent = esc
     ? '#view-chat #messages:not(.reading) .msg.ai:not(.narr):not(:has(.who)) .bub::before{' +
-      'content:"' + esc + '";position:absolute;top:-18px;left:0;' +
+      'content:"' + esc + '";position:absolute;top:0;left:40px;' +
       'font-size:11px;line-height:18px;color:var(--fg3,#7a7a8c);pointer-events:none}'
     : ''
 }

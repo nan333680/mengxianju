@@ -168,19 +168,25 @@
        .bub 的 top 相对 .msg = 0 → 18  ← 正文整体下移 18px
      之所以头像贴顶：去气泡那轮已经把 .msg 改成 align-items:flex-start。
      于是名字行正好落在头像顶部那条水平带上，不需要额外对齐。 */
-  #view-chat #messages:not(.reading) .msg:not(.narr) .bub{
-    position:relative;
-    margin-top:18px;
-  }
-  /* 群聊名字：从气泡里搬到气泡正上方左侧（app.js:2726 才有 .who） */
+  /* ⚠️ 定位基准是【.msg】不是 .bub —— 这是实测逼出来的。
+     最初写成 .bub{position:relative} + 名字 top:-18px，短消息上翻了：
+     一条「嗯。」的 .bub 只有 30px 宽，而名字「沈青梧」有 33px，
+     绝对定位不受 .bub 宽度约束 → 名字右缘 496 已经越过 .bub 右缘 493，
+     时间在同一行 right:0 就撞上了。气窄了名字不会缩，它只会溢出去。
+     改成相对 .msg 定位后，那一行的宽度是整条消息（708px），短消息也不会挤。 */
+  #view-chat #messages:not(.reading) .msg{ position:relative; }
+  #view-chat #messages:not(.reading) .msg:not(.narr) .bub{ margin-top:18px; }
+
+  /* 名字和时间共用 .msg 顶部那 18px 带。left:40 = 头像 32 + gap 8，
+     不压头像；right:0 贴消息右缘。 */
   #view-chat #messages:not(.reading) .msg .bub .who{
-    position:absolute; top:-18px; left:0; margin:0;
+    position:absolute; top:0; left:40px; margin:0;
     font-size:11px; line-height:18px; color:var(--fg3, #7a7a8c);
   }
   /* 剧情时间：从气泡右下角搬到正上方右侧。它一直在 .t 里（story-time），
      只是位置不对 —— 这一步是搬运，不是新增。 */
   #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{
-    position:absolute; top:-18px; right:0; margin:0;
+    position:absolute; top:0; right:0; margin:0;
     font-size:11px; line-height:18px;
   }
 

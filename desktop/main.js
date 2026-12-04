@@ -119,8 +119,17 @@ const HTTP_CONF = IS_TEST
   ? path.join(os.tmpdir(), 'mengxianju-desktop-probe-http.json')
   : path.join(app.getPath('userData'), 'http.json')
 const HTTP_DEFAULT_PORT = 9223
+// 两个独立的监听（判据：门1 = B 方案，两个 server 物理隔离）
+//   主服务  127.0.0.1:P1  跑全部 /mxj/*，X-MXJ-Key 保护 —— agent 控制面，能触发模型调用花钱
+//   同步服务 0.0.0.0:P2   只放行 /mxj/sync，配对 token 保护 —— 手机必须从局域网连得进来
+//
+// 为什么不是「一个端口绑 0.0.0.0 + handler 里判断来源」：
+// 那种写法每加一个路由都要记得补判断，而这个库已经实证会忘 ——
+// 上面 httpHandler 里就写着「只绑 127.0.0.1：外部网络连不上」，
+// 配对链接却照样给局域网 IP。物理隔离不会忘。
 let httpServer = null
-let httpInfo = null   // { enabled, port, key }
+let syncServer = null
+let httpInfo = null   // { enabled, port, syncPort, key, running }
 
 function genKey() { return crypto.randomBytes(16).toString('hex') }
 
@@ -179,7 +188,11 @@ function readBody(req, limit) {
     req.on('data', (c) => {
       if (over) return
       b += c
-      if (b.length > cap) { over = true; b = ''; try { req.destroy() } catch (e) {} res({ __tooLarge: true, cap }) }
+      // ⚠️ 这里【不能】req.destroy()：socket 一断，413 就发不出去，
+      // 客户端看到的是网络错误（curl 报 HTTP 000），用户永远读不到「减量重传」那句提示。
+      // 不 destroy 的代价是把剩下的字节收完（over 之后不再累积），
+      // 换来的是 413 能送到 —— 同步是用户主动触发的，多收几 MB 可以接受。
+      if (b.length > cap) { over = true; b = ''; res({ __tooLarge: true, cap }) }
     })
     req.on('end', () => {
       if (over) return
@@ -223,6 +236,15 @@ function makePairToken() {
   const t = crypto.randomBytes(16).toString('hex')
   pairTokens.set(t, { expires: now + PAIR_TTL, at: now })
   return t
+}
+
+/** 只读校验，不作废（门3：先验一次，等 body 处理完再作废）。 */
+function peekPairToken(t) {
+  if (!t || typeof t !== 'string') return null
+  const v = pairTokens.get(t)
+  if (!v) return null
+  if (v.expires < Date.now()) { pairTokens.delete(t); return null }
+  return v
 }
 
 /** 验证即作废。第二次访问同一条链接直接 401。 */
@@ -315,13 +337,19 @@ async function httpHandler(req, res) {
   const route0 = url.pathname.replace(/^\/mxj\/?/, '').replace(/\/$/, '').toLowerCase()
   if (route0 === 'sync') {
     if (req.method !== 'POST') return send(405, { ok: false, error: 'use-post' })
-    if (!takePairToken(url.searchParams.get('t'))) {
+    // ⚠️ 顺序是这个路由的全部重点（门3）：
+    //    peek（只读校验）→ readBody → 413 判断 → take（作废）
+    // 原来的写法是 take 在最前面，于是「超限 413 → 用户按提示减量重试 → token 已经烧掉了 → 401」，
+    // 提示和实际行为互相矛盾。readBody 自己有 MAX_BODY 上限，所以把作废挪后不会变成 DoS 面。
+    const t = url.searchParams.get('t')
+    if (!peekPairToken(t)) {
       return send(401, { ok: false, error: 'bad-or-used-token', hint: '配对链接一次性、5 分钟过期，重新生成一个' })
     }
     const body = await readBody(req)
-    if (body && body.__tooLarge) return send(413, { ok: false, error: 'payload-too-large', capMB: Math.round(MAX_BODY / 1048576), hint: '用 snapshot({limit}) 减量' })
+    if (body && body.__tooLarge) return send(413, { ok: false, error: 'payload-too-large', capMB: Math.round(MAX_BODY / 1048576), hint: '用 snapshot({limit}) 减量（这个 token 还能用，换个小的直接重发）' })
     if (body && body.__badJson) return send(400, { ok: false, error: 'bad-json' })
     if (!body || !body.snapshot) return send(400, { ok: false, error: 'missing-snapshot', want: '{snapshot:{...}}' })
+    if (!takePairToken(t)) return send(401, { ok: false, error: 'bad-or-used-token' })
     const r = await callSync(body.snapshot)
     return send(r.ok ? 200 : 500, r)
   }
@@ -369,29 +397,94 @@ async function httpHandler(req, res) {
 }
 
 async function stopHttp() {
-  if (!httpServer) return
-  const s = httpServer
-  httpServer = null
-  await new Promise((r) => s.close(() => r()))
+  const closes = []
+  if (httpServer) { const s = httpServer; httpServer = null; closes.push(new Promise((r) => s.close(() => r()))) }
+  if (syncServer) { const s = syncServer; syncServer = null; closes.push(new Promise((r) => s.close(() => r()))) }
+  if (!closes.length) return
+  await Promise.all(closes)
   if (httpInfo) writeHttpConf(Object.assign({}, httpInfo, { running: false }))
   log('[http] 已停止')
+}
+
+// 同步端口的入口：只放行 /mxj/sync，其余一律 403。
+// 刻意【不复用】httpHandler 的路由表 —— 复用的话哪天有人加路由，这个端口就跟着暴露了。
+function syncOnlyHandler(req, res) {
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'x-mxj-key, content-type',
+    'access-control-allow-methods': 'GET, POST, OPTIONS'
+  }
+  const url = new URL(req.url, 'http://127.0.0.1')
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end() }
+  const route0 = url.pathname.replace(/^\/mxj\/?/, '').replace(/\/$/, '').toLowerCase()
+  if (route0 !== 'sync') {
+    res.writeHead(403, Object.assign({ 'content-type': 'application/json; charset=utf-8' }, cors))
+    return res.end(JSON.stringify({
+      ok: false, error: 'sync-only',
+      hint: '这个端口只接配对同步；agent 接口在 127.0.0.1 那个端口上，不对外'
+    }))
+  }
+  return httpHandler(req, res)
 }
 
 async function startHttp(port) {
   await stopHttp()
   const prev = httpInfo || readHttpConf() || {}
   const p = Number.isInteger(port) && port > 0 && port < 65536 ? port : (prev.port || HTTP_DEFAULT_PORT)
+  // 老配置没有 syncPort —— 读的时候回落 port+1，不写迁移脚本。
+  // 已经配好接口的人升级后直接能用，下次保存时这个键自动补上。
+  const wantPort = (Number.isInteger(prev.syncPort) && prev.syncPort > 0 && prev.syncPort < 65536)
+    ? prev.syncPort
+    : (p + 1)
   const key = prev.key || genKey()
-  const srv = http.createServer(httpHandler)
+
+  // ① agent 控制面：只绑本机。这把 key 能调 /mxj/send 触发真实模型调用、花用户的钱。
+  const mainSrv = http.createServer(httpHandler)
   await new Promise((res, rej) => {
-    srv.once('error', rej)
-    // 只绑 127.0.0.1：外部网络连不上
-    srv.listen(p, '127.0.0.1', res)
+    mainSrv.once('error', rej)
+    mainSrv.listen(p, '127.0.0.1', res)
   })
-  httpServer = srv
-  httpInfo = { enabled: true, port: p, key: key, running: true }
+
+  // ② 配对同步：绑所有网卡（手机要从局域网连进来），但只放行 /mxj/sync。
+  //    端口被占就往后再试（最多 10 个）。全部被占不是致命错误 ——
+  //    降级成「没有同步端口，/mxj/* 照常」，设置页会显示不可用。
+  //    ⚠️ 只有【非端口占用】的绑定失败才回滚主服务（判据 D8）：
+  //       那种情况再试也没用，留着 P1 只会让用户看到「接口已启用」却永远同步失败。
+  let sySrv = null
+  let sp = null
+  let lastErr = null
+  for (let i = 0; i < 10; i++) {
+    const cand = wantPort + i
+    if (!(cand > 0 && cand < 65536) || cand === p) continue
+    const s = http.createServer(syncOnlyHandler)
+    try {
+      await new Promise((res, rej) => {
+        s.once('error', rej)
+        s.listen(cand, '0.0.0.0', res)
+      })
+      sySrv = s
+      sp = cand
+      break
+    } catch (e) {
+      lastErr = e
+      try { s.close(() => {}) } catch (e2) {}
+      if (e && e.code !== 'EADDRINUSE') {
+        await new Promise((r) => mainSrv.close(() => r()))
+        throw new Error('同步端口绑不上（不是被占）：' + ((e && e.message) || e))
+      }
+    }
+  }
+
+  httpServer = mainSrv
+  syncServer = sySrv
+  httpInfo = { enabled: true, port: p, syncPort: sp, key: key, running: true }
   writeHttpConf(httpInfo)
-  log('[http] ⚠️ 已启动 http://127.0.0.1:' + p + '/mxj/  key=' + key + '（配置见 http.json）')
+  log('[http] 主服务   http://127.0.0.1:' + p + '/mxj/   key=' + key)
+  if (sp) {
+    log('[http] 同步服务 http://0.0.0.0:' + sp + '/mxj/sync   （局域网可达，凭证是一次性配对 token）')
+  } else {
+    log('[http] ⚠️ 同步端口不可用：' + wantPort + ' 往后 10 个都被占（' + ((lastErr && lastErr.code) || '?') + '）。/mxj/* 照常')
+  }
   return httpInfo
 }
 
@@ -399,8 +492,10 @@ function httpStatus() {
   return {
     enabled: !!(httpInfo && httpInfo.enabled),
     port: httpInfo ? httpInfo.port : null,
+    syncPort: httpInfo ? httpInfo.syncPort : null,
     key: httpInfo ? httpInfo.key : null,
     running: !!httpServer,
+    syncRunning: !!syncServer,
     routes: Object.keys(HTTP_ROUTES),
     confPath: HTTP_CONF
   }
@@ -431,9 +526,17 @@ function initHttp() {
     if (!httpServer || !httpInfo) {
       return { ok: false, error: 'http-not-running', hint: '先在上面的「启用」里打开本地接口' }
     }
+    // ⚠️ 配对链接必须走【同步端口 P2】。主端口 P1 只绑 127.0.0.1、只服务 /mxj/*，
+    // 手机从局域网连过去是「积极拒绝」—— 门1 修之前这里给的就是 P1，实测连不上。
+    const port = httpInfo.syncPort
+    if (!port) {
+      return {
+        ok: false, error: 'sync-port-unavailable',
+        hint: '同步端口没起来（' + httpInfo.port + ' 往后 10 个端口都被占用）。改 http.json 的 syncPort 换一个再启用'
+      }
+    }
     const t = makePairToken()
     const cands = lanCandidates()
-    const port = httpInfo.port
     const all = cands.map((c) => ({
       ip: c.address, name: c.name, virt: c.virt,
       url: 'http://' + c.address + ':' + port + '/mxj/sync?t=' + t
@@ -448,7 +551,7 @@ function initHttp() {
     log('[sync] 配对链接已生成（' + Math.round(PAIR_TTL / 60000) + ' 分钟有效，用一次作废）')
     log('[sync] 首选：' + (primary || '没有局域网地址'))
     log('[sync] 全部候选：' + (all.map((u) => u.ip + ' (' + u.name + (u.virt ? ' 虚拟' : '') + ')').join(' | ') || '无'))
-    log('[sync] ⚠️ 手机连不上时先查 Windows 防火墙：是否放行了 Node/Electron。本地 curl 通不代表手机通。')
+    log('[sync] ⚠️ 第一次开这个功能 Windows 会弹「允许访问网络」，必须选允许；拦过的话去「Windows 安全中心 → 防火墙 → 允许应用通过防火墙」里勾上。本地 curl 通不代表手机通。')
     // 二维码：50 多个字符含 IP/端口/16 位 hex，还要 5 分钟内完成 —— 手输不现实
     let qr = null
     if (QRCode && primary) {
@@ -458,7 +561,9 @@ function initHttp() {
     return {
       ok: true, token: t, port, ttlSec: Math.round(PAIR_TTL / 1000),
       primary, all, qr,
-      firewallHint: '手机连不上时，先检查 Windows 防火墙是否放行了 Node/Electron（本地 curl 能通不代表手机能通）'
+      // 第一次绑 0.0.0.0 会触发 Windows 防火墙弹窗（以前只绑 127.0.0.1，防火墙从来不介入）。
+      // 这一步不写清楚，用户会以为是软件坏了 —— 本地 curl 通、手机死活连不上。
+      firewallHint: '第一次开这个功能时 Windows 会弹「允许访问网络」，必须选【允许】，否则手机连得上地址也进不来。以前被拦过的话：Windows 安全中心 → 防火墙 → 允许应用通过防火墙 → 勾上 Node.js / 梦弦居。注意「本地 curl 能通」不代表「手机能通」。'
     }
   })
 

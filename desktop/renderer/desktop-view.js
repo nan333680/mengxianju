@@ -218,13 +218,37 @@ function colwEff(side) {
     : (_colw.rightCollapsed ? 0 : _colw.right)
 }
 
+// 设置抽屉打开时右栏的临时下限（判据 P1/P2）。
+// 右栏本身【不设下限】（用户说过"后果自负"），但设置是系统界面：
+// 那时候他不是在看自己的布局，是在操作软件本身。40px 宽的抽屉里
+// 每一项菜单都被挤成竖排单字，他连"这能滚"都看不出来。
+const MID_DRAWER = 320
+
+// 只影响 --mxj-right 的计算结果，【不写 _colw、不写 localStorage】——
+// 这是一次临时的显示修正，不是对用户布局设置的修改。
+let _drawerForceWide = false
+
 function colwApply() {
   const de = document.documentElement.style
   de.setProperty('--mxj-left', colwEff('left') + 'px')
-  de.setProperty('--mxj-right', colwEff('right') + 'px')
+  const base = colwEff('right')
+  de.setProperty('--mxj-right', (_drawerForceWide ? Math.max(base, MID_DRAWER) : base) + 'px')
   // 收起状态的 class 给 CSS 用：手柄要藏、折叠按钮要换位置和图标方向
   document.body.classList.toggle('mxj-l-collapsed', !!_colw.leftCollapsed)
   document.body.classList.toggle('mxj-r-collapsed', !!_colw.rightCollapsed)
+}
+
+// 抽屉打开 → 右栏至少 320；关闭 → 回到用户自己的值（重算一遍就是原值）
+function ensureDrawerWidth() {
+  if (colwEff('right') >= MID_DRAWER) { _drawerForceWide = false; return }
+  _drawerForceWide = true
+  colwApply()
+}
+
+function restoreAfterDrawer() {
+  if (!_drawerForceWide) return
+  _drawerForceWide = false
+  colwApply()
 }
 
 // 返回 true = 值被改动了（调用方据此决定要不要重画）
@@ -290,6 +314,9 @@ function onResizerDown(e, side, el) {
   // 拖一个 0 宽的栏没有意义，反而会把 left 从 0 起步算错
   if (side === 'left' ? _colw.leftCollapsed : _colw.rightCollapsed) return
   e.preventDefault()
+  // 用户亲手拖了栏宽 = 他要自己定宽度，抽屉那个临时下限让位给他。
+  // 不让的话，拖完松手会被 colwApply 重新顶回 320，看起来像"拖不动"。
+  _drawerForceWide = false
   const tip = document.getElementById('mxj-colw-tip')
   el.classList.add('dragging')
   document.body.style.cursor = 'col-resize'
@@ -400,6 +427,21 @@ function mountResizers() {
     e.preventDefault()
     colwToggleBoth()
   })
+
+  // ── 设置抽屉：打开时保证右栏可用（判据 P1 / P2）──────────────
+  // 用 MutationObserver 盯 #view-drawer 的 class，而不是只挂在 ⚙ 按钮上：
+  // 抽屉还有别的打开路径，关闭路径也不止一个（✕ / 返回 / showView 别处）。
+  // 挂按钮只能覆盖其中一条，漏掉的路径就表现为"有时能滚有时不能"，最难查。
+  const _dw = document.getElementById('view-drawer')
+  if (_dw) {
+    let _wasActive = _dw.classList.contains('active')
+    new MutationObserver(() => {
+      const on = _dw.classList.contains('active')
+      if (on === _wasActive) return
+      _wasActive = on
+      if (on) ensureDrawerWidth(); else restoreAfterDrawer()
+    }).observe(_dw, { attributes: true, attributeFilter: ['class'] })
+  }
   // 关窗前补写一次。Chromium 的 localStorage 提交有延迟（实测拖完 7 秒后强杀仍然会丢），
   // 而用户拖完栏宽经常是【立刻】关窗口 —— 那条路径必须是安全的。
   window.addEventListener('pagehide', colwSave)

@@ -187,12 +187,11 @@
   #mxj-colw-tip.sm{ background:#7e2b2b; border-color:rgba(255,120,120,.35); }
 
   /* ── 折叠按钮（判据 L6-L8）──────────────────────────────────
-     栏里排满了，按钮只能放底部空白区。挂 body 而不是栏内：
-     栏收起时 width 变 0，栏内的按钮会被 overflow:hidden 裁掉，就再也点不回来了。
-     bottom:56 让开 #view-chars 的「右键角色卡可以编辑」浮标和右栏的「N 分钟前」。 */
+     挂 body 而不是栏内：栏收起时 width 变 0，栏内的按钮会被 overflow:hidden 裁掉，
+     就再也点不回来了。具体位置由下面的 #mxj-tg-right 给（右栏顶部）。 */
   .mxj-tg{
     display:none; position:fixed; z-index:72;
-    width:26px; height:26px; padding:0; bottom:56px;
+    width:26px; height:26px; padding:0;
     align-items:center; justify-content:center;
     border-radius:8px; cursor:pointer;
     border:1px solid var(--line, #2a2a33);
@@ -207,9 +206,11 @@
   }
   .mxj-tg svg{ width:16px; height:16px; }
   /* 只剩右栏这一个（左栏的入口搬到了顶栏 ☰，见 desktop-view.js 的捕获拦截）。
-     贴着右栏左缘；收起后贴屏幕右边，否则按钮跟着 0 宽的栏跑到画布外。 */
-  #mxj-tg-right{ left: calc(100% - var(--mxj-right, 320px) + 8px); }
-  body.mxj-r-collapsed #mxj-tg-right{ left: calc(100% - 34px); }
+     位置：右栏顶部、跨在分界线上。原来贴窗口右下角（bottom:56），和左箭头同一个毛病 ——
+     右上角才是「控制右边」的直觉位置。「−13」是按钮宽 26 的一半，让它正好骑在线上；
+     不往右栏里挪，是因为右栏顶部有「此刻」标题，塞进去会打架。
+     收起时 --mxj-right 变 0，left 自然变成 100%−13，正好贴窗口右缘。 */
+  #mxj-tg-right{ left: calc(100% - var(--mxj-right, 320px) - 13px); top:8px; bottom:auto; }
   /* 图标方向：默认指右（= 往右收），收起后翻成指左（= 往左展开）。
      用 scaleX 翻转同一个 path —— 两套 path 迟早会画歪一个。 */
   #mxj-tg-right svg{ transform: scaleX(-1); }
@@ -308,14 +309,29 @@
 ::-webkit-scrollbar-track{ background:transparent; }
 ::-webkit-scrollbar-thumb{
   background:rgba(255,255,255,.18);
-  border-radius:6px;
+  border-radius:4px;
   /* ⚠️ 这里是 3px，但 150% 缩放下 getComputedStyle 读出来是 2.6667px。
      Chromium 会按 devicePixelRatio 对伪元素的 border 取整（3×1.5=4.5 → 4 物理像素
      → 回算 2.6667 CSS px）。所以【视觉宽 = 12 − 2×2.6667 = 6.67px】，不是 6px。
      想精确 6 只能让物理 border 是 4.5px —— 做不到，物理像素是整数。
      3.5px 反而更窄（取整到 5 物理 = 3.33 CSS → 视觉 5.33），这正是上一版视觉只有
      3.33 的原因。这一版宁可偏宽也不要偏窄。 */
+  /* ⚠️ 伪元素没有「水平位置」可调 —— ::-webkit-scrollbar 贴容器右侧是浏览器定的。
+     能改的只有「视觉条在 12px 轨道里的偏移」，靠不对称的透明 border 实现。
+     左右都是 3px 那版视觉 6.67px、但距右边缘只有 3px，用户觉得贴边。
+     现在左边 2px、右边 5px：视觉条距右 5px、宽度 12−2−5 = 5px。
+     这是拿 1.67px 的宽度换 2px 的呼吸 —— 两个方向互相挤，只能选一个。
+     ⚠️ 150% 缩放下 border 会被取整（3 → 2.67），所以下面括号里的值要实测。 */
   border:3px solid transparent;
+  /* 这两个数是【实测定出来的】，不是推导的。150% 缩放下 Chromium 把
+     CSS border 乘 1.5 再取整成物理像素：
+       1px   → 1.5 → 2 物理 → 1.33 CSS
+       5.5px → 8.25→ 8 物理 → 5.33 CSS
+     视觉宽 = 12 − 1.33 − 5.33 = 5.33，距右边缘 5.33。
+     目标区间是「距右 ≥5 且视觉 5–7」——左边 2px / 右边 5px 那版算出来是
+     2 / 4.67（距右差 0.33），所以把左边压到 1px、右边抬到 5.5px 才同时落进去。 */
+  border-left-width:1px;
+  border-right-width:5.5px;
   background-clip:padding-box;
 }
 ::-webkit-scrollbar-thumb:hover{

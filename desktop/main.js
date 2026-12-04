@@ -8,7 +8,7 @@
 // 顺序不能错：registerSchemesAsPrivileged 与 setPath 必须在 ready 之前，
 // protocol.handle 必须在 ready 之后。
 
-const { app, protocol, net, BrowserWindow, screen, dialog, session, ipcMain } = require('electron')
+const { app, protocol, net, BrowserWindow, screen, dialog, session, ipcMain, Menu } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -48,6 +48,10 @@ const PROBE = process.argv.includes('--probe')
 const ONCE = process.argv.includes('--once')
 // --hidden：长期运行但不弹窗口。测 CDP 时用 —— --once 跑完就退出，没法连着调几次。
 const HIDDEN = process.argv.includes('--hidden')
+// --show：测试模式也把窗口显示出来。
+// 目的只有一个 —— CDP 的 Page.captureScreenshot 对隐藏窗口拿不到新帧（抓的是旧画面或黑屏），
+// 而要看界面就必须截图。它只影响「显不显示」，不影响 --hidden 的「不自动退出」。
+const SHOW = process.argv.includes('--show')
 // ⚠️ 默认安全，不是默认危险。
 // 以前是白名单（HEADLESS = PROBE || ONCE || HIDDEN），每加一个模式都得记得补进来。
 // --hidden 就是这么漏的：它拿正式库跑 seed，Electron 往用户的「文档」数据目录里
@@ -695,7 +699,13 @@ if (process.argv.includes('--fresh')) {
 }
 
 // 单实例锁：两个进程同时写同一个 LevelDB 会锁冲突 / 数据损坏
-const STATE_FILE = path.join(app.getPath('userData'), 'window-state.json')
+// ⚠️ 测试模式的窗口状态必须落到临时目录。
+// 原来固定用 userData，于是每次测试都会读走并写回【正式版】的窗口尺寸和最大化标记：
+// --size=1280x900 被上次的 maximized:true 覆盖，量出来的窗口是全屏宽，
+// 而正式版下次启动又继承了测试时随手拖出来的尺寸。两头都不是用户干的。
+const STATE_FILE = IS_TEST
+  ? path.join(os.tmpdir(), 'mengxianju-desktop-window-state.json')
+  : path.join(app.getPath('userData'), 'window-state.json')
 let mainWin = null
 
 if (!app.requestSingleInstanceLock()) {
@@ -744,7 +754,11 @@ if (!app.requestSingleInstanceLock()) {
             status: 200,
             headers: {
               'Content-Type': 'application/javascript; charset=utf-8',
-              'Content-Security-Policy': CSP
+              'Content-Security-Policy': CSP,
+              // 这两个响应本来就是每次现读磁盘的（下面 index.html 还要现改写），
+              // 缓存它们没有任何意义，只会让「改完代码 reload 没反应」——
+              // 症状是改了 renderer 却看到旧行为，很容易怀疑到自己写的逻辑上。
+              'Cache-Control': 'no-store'
             }
           })
         } catch (e) {
@@ -772,7 +786,8 @@ if (!app.requestSingleInstanceLock()) {
             status: 200,
             headers: {
               'Content-Type': 'text/html; charset=utf-8',
-              'Content-Security-Policy': CSP
+              'Content-Security-Policy': CSP,
+              'Cache-Control': 'no-store'
             }
           })
         } catch (e) { log('[view] 改写 index.html 失败：' + e.message) }
@@ -783,6 +798,11 @@ if (!app.requestSingleInstanceLock()) {
       headers.set('Content-Security-Policy', CSP)
       return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
     })
+
+    // 去掉 Electron 默认菜单栏（File / Edit / View / Window）。
+    // 那行东西是「这是个网页套壳」最明显的标志 —— 它跟梦弦居的功能一点关系都没有，
+    // 只是 Chromium 自带的。桌面端该有自己的菜单（如果将来需要），不该是这个。
+    Menu.setApplicationMenu(null)
 
     log('[probe] mode        =', MODE)
     log('[probe] userData    =', app.getPath('userData'))
@@ -834,10 +854,12 @@ if (!app.requestSingleInstanceLock()) {
       log('[fail] ' + code + ' ' + desc + ' ' + url)
     })
 
-    // 正式模式才显示窗口
-    if (!HEADLESS && !HIDDEN) {
+    // 正式模式才显示窗口（--show 是测试期的例外）
+    if (!HEADLESS || SHOW) {
       win.once('ready-to-show', () => {
-        if (restoreState() && restoreState().maximized) win.maximize()
+        // 测试模式用 headlessSize() 定尺寸，不能再被「上次最大化了」覆盖 ——
+        // 否则 --size=1280x900 静默失效，量出来的是全屏宽度，判据全按错的窗口算。
+        if (!HEADLESS && restoreState() && restoreState().maximized) win.maximize()
         win.show()
         log('[win] shown at ' + JSON.stringify(win.getBounds()))
         if (picked.fallback) {

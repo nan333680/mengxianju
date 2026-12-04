@@ -14,7 +14,13 @@
 // 前提：应用以 --debug-port=9222 启动。
 
 const port = Number(process.argv[2] || 9222)
-const expr = process.argv[3] || 'JSON.stringify(window.mxj.help())'
+// 表达式支持 @文件：写进文件的表达式不用过 shell 的引号/重定向解析。
+// 复杂测法（含 > < | $ # 或双层引号）用命令行传必被 PowerShell 吃掉 ——
+// 症状是页面里抛 "SyntaxError: Invalid or unexpected token"，很难看出是 shell 干的。
+const rawExpr = process.argv[3] || 'JSON.stringify(window.mxj.help())'
+const expr = rawExpr.startsWith('@')
+  ? (await import('node:fs')).readFileSync(rawExpr.slice(1), 'utf8')
+  : rawExpr
 // 第四个参数：截图存到哪（可选）。走 Page.captureScreenshot，不依赖 --once 的 capturePage。
 const shotPath = process.argv[4] || null
 

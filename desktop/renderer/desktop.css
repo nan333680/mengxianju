@@ -23,9 +23,12 @@
  */
 
 @media (min-width: 900px) {
+  /* 三栏宽度走 CSS 变量（K5/K6）。默认值和改造前完全一致，所以不拖拽时
+     渲染结果和上一版逐像素相同 —— 变量只提供【覆盖入口】，不改变基线。
+     拖拽逻辑在 renderer/desktop-view.js 的 mountResizers()，值存 localStorage。 */
   body{
     display:grid;
-    grid-template-columns: 240px minmax(0,1fr) 320px;
+    grid-template-columns: var(--mxj-left, 240px) minmax(0,1fr) var(--mxj-right, 320px);
     grid-template-rows: 100%;
     height:100%;
     overflow:hidden;
@@ -46,6 +49,11 @@
   #view-chars  { grid-column: 1; grid-row: 1; }
   #view-chat   { grid-column: 2; grid-row: 1; }
   #view-drawer { grid-column: 3; grid-row: 1; }
+
+  /* 侧栏拖窄时，里面的卡片/设置项不能顶破列宽把中栏挤走。
+     加了 min-width:0 + overflow:hidden，拖到 0 也只是「看不见」，
+     而不是「布局坏了」—— 这样左右栏就不需要设下限（K7 只守中栏）。 */
+  #view-chars, #view-drawer{ min-width:0; overflow:hidden; }
 
   /* style.css:1238 把 drawer 画成抽屉（宽度/阴影/外边距） */
   #view-drawer{
@@ -100,22 +108,84 @@
      与 min-height 不冲突：实际高度 = max(85, autoGrow 的高度)。 */
   #input{ min-height:85px !important; }
 
-  /* 气泡宽度 76% -> 88%（2026-12 定）。
-     手机上 76% 是为了给头像让位、避免气泡贴屏幕边；桌面上这两个约束都不存在，
-     24% 的留白只是浪费（截图里右侧 173px 空着）。
-     88% 下每行 37 字（≤45，A2 仍过），8 段全部落在「2 行/段」，
-     A1 高度 512 -> 395，余量 32 -> 149。
-     ⚠️ 不是「行宽更好看」——31 字/行其实更舒适。理由是桌面端空间利用率。 */
-  #messages .msg .bub{ max-width:88% !important; }
+  /* ── 去气泡：改成行式排版（判据 K1 / K3）────────────────────
+     梦弦居的消息结构本来就是「头像 + 正文」（app.js:2696 msgHtml：
+     .msg > .av + .bub），和酒馆一样 —— 只是外面套了层气泡皮。
+     桌面端把皮剥掉：头像留着，正文直接排进列里。
+     手机端一个字不动，这一整层只在 @media (min-width:900px) 内。
 
-  /* ── 视觉收尾（桌面端不需要手机的触控余量）──────────────
-     手机上 16px 圆角 + 9/13 内边距是为了手指点按不误触；桌面上鼠标精确得多，
-     同样的圆角会显得"软"。消息间距同理：手机上一屏就几条，桌面上一屏半条长文，
-     12px 挤在一起读不出段落的边界。 */
-  #messages .msg .bub{ border-radius:12px; padding:10px 14px; }
-  #messages .msg.ai .bub{ border-bottom-left-radius:4px; }
-  #messages .msg.me .bub{ border-bottom-right-radius:4px; }
-  #messages{ gap:14px; }
+     ⚠️ K3「正文铺满」= max-width 100%。原来是 88%，那是给气泡留白的；
+        气泡没了以后 88% 只会在右边凭空缺一块，比原来更难看。 */
+
+  /* 行式靠名字和时间区分谁在说话，不靠左右对齐 —— 所以 me 也要靠左。
+     style.css:137 是 flex-direction:row-reverse（把气泡推到右边）。 */
+  #view-chat #messages .msg{ align-items:flex-start; }
+  #view-chat #messages .msg.me{ flex-direction:row; }
+
+  #view-chat #messages .bub{
+    max-width:100% !important;
+    background:none !important;
+    border:0 !important;
+    border-radius:0 !important;
+    padding:0 !important;
+  }
+
+  /* me 的配色原本是照着「亮紫气泡底」调的（style.css:190/194/195/898/911/914/933-935）：
+     白字、半透明白边、半透明白分割线。气泡一没，这些在深色主题下糊成一团、
+     在浅色主题下直接隐形 —— 逐条还原成 ai 那一套。
+     ⚠️ 必须逐条写，不能用 .msg.me .bub{ color:inherit } 一把抹平：
+        .t .tk / .tag-chip / .ww 都自己写了 color，继承管不到它们。 */
+  #view-chat #messages .msg.me .bub{ color:var(--fg) !important; }
+  #view-chat #messages .msg.me .bub .t{ color:var(--fg3) !important; }
+  #view-chat #messages .msg.me .bub .t .tk{ color:var(--fg3) !important; opacity:.72 !important; }
+  #view-chat #messages .msg.me .bub .t .tk i{ color:var(--fg2, var(--fg3)) !important; }
+  #view-chat #messages .msg.me .bub .more-btn{ color:var(--pri2) !important; }
+  #view-chat #messages .msg.me .bub .tag-chip{
+    color:var(--pri2) !important;
+    border-color:color-mix(in srgb, var(--pri2) 28%, transparent) !important;
+    background:color-mix(in srgb, var(--pri2) 12%, transparent) !important;
+  }
+  #view-chat #messages .msg.me .bub .ww{ border-top-color:var(--line) !important; }
+  #view-chat #messages .msg.me .bub .ww summary{ color:var(--fg3) !important; }
+  #view-chat #messages .msg.me .bub .ww-row{ color:var(--fg) !important; }
+
+  /* 行与行之间靠留白分隔，不再靠气泡边界。14px 是气泡时代的间距，
+     没了气泡以后太挤 —— 且正文行高 1.6 需要有更大的段间差才分得清「换人说了」。 */
+  #view-chat #messages{ gap:18px; }
+
+  /* ── 拖拽调栏宽（判据 K5 / K6 / K7）────────────────────────
+     手柄 fixed 在列边界上，位置直接跟着 CSS 变量走，不改 grid 硬编码。
+     默认 display:none，只在 ≥900px（和上面那段 @media 同条件）出现。 */
+  .mxj-h{
+    display:none; position:fixed; top:0; bottom:0; width:9px;
+    z-index:70; cursor:col-resize;
+    background:transparent;
+    transition:background .12s;
+  }
+  @media (min-width: 900px){ .mxj-h{ display:block; } }
+  .mxj-h:hover, .mxj-h.dragging{ background:color-mix(in srgb, var(--pri, #8b7cf6) 45%, transparent); }
+  /* 视觉上宽 1px 就够，热区要 9px —— 用背景条 + 透明边实现 */
+  .mxj-h::after{
+    content:''; position:absolute; top:0; bottom:0; left:4px; width:1px;
+    background:var(--line, #2a2a33);
+  }
+  #mxj-h-left { left: var(--mxj-left, 240px);  transform: translateX(-4.5px); }
+  #mxj-h-right{ left: calc(100% - var(--mxj-right, 320px)); transform: translateX(-4.5px); }
+
+  /* 拖动时跟手的数值提示（施工单要求：让用户看见自己在干什么） */
+  /* 提示框必须【不透明】：半透明底色下面对着的正文会透上来，
+     数字和正文叠在一起反而更难读 —— 而这个框存在的唯一目的就是让人读清数字。 */
+  #mxj-colw-tip{
+    display:none; position:fixed; z-index:71; pointer-events:none;
+    padding:6px 10px; border-radius:7px;
+    background:#15151c; color:#e8e8f0; font-size:12px; line-height:1.35;
+    border:1px solid rgba(255,255,255,.14);
+    font-variant-numeric:tabular-nums; white-space:nowrap;
+    box-shadow:0 6px 20px rgba(0,0,0,.55);
+  }
+  #mxj-colw-tip.on{ display:block; }
+  #mxj-colw-tip b{ color:#ffd479; font-weight:600; }
+  #mxj-colw-tip.sm{ background:rgba(200,60,60,.9); }
 
   /* banner 压扁：46 → 34（padding 10 → 4）。
      ⚠️ 只影响「刚装好、还没配 key」的异常态，A1 测的是 banner 消失后的 544，不受影响。 */
@@ -128,10 +198,40 @@
   #view-chat #messages{ padding-bottom:48px !important; }
 
   /* 宽屏限宽（判据 A2）。1280 下中栏 706 < 760，不触发；1920 下把 53 字/行压回 34。
-     三项一起限，否则 topbar / composer 比消息区宽，左右边缘会错开。 */
+     三项一起限，否则 topbar / composer 比消息区宽，左右边缘会错开。
+
+     ⚠️ width:100% 不是补样式，是修 bug：margin-inline:auto 在 flex 列容器里
+        会让交叉轴的 stretch 失效 —— 元素收缩成【内容宽度】，auto margin 再去分剩下的空。
+        1280 截图上 topbar 只有 242px、输入区 358px，缩在中间一小块里，
+        看着像个被压窄的网页 header。加了 width:100% 才是"铺满到限宽、再居中"。 */
   #view-chat .topbar,
   #view-chat #messages,
-  #view-chat .composer{ max-width:760px; margin-inline:auto; }
+  #view-chat .composer{ width:100%; max-width:760px; margin-inline:auto; }
+
+  /* ── 滚动条（桌面端第一眼就能看出"这是网页"的地方）────────────
+     Chromium 默认滚动条是浅灰色方块，在深色主题里像贴了一张纸条。
+     行式排版下正文贴到右边缘，那条灰白就更显眼。
+     做法：10px 宽 + 3px 透明边（视觉 4px）+ 半透明白。 */
+  #view-chat #messages::-webkit-scrollbar,
+  #view-chars::-webkit-scrollbar,
+  #mxj-pose .mxj-body::-webkit-scrollbar,
+  #view-drawer::-webkit-scrollbar{ width:10px; height:10px; }
+  #view-chat #messages::-webkit-scrollbar-track,
+  #view-chars::-webkit-scrollbar-track,
+  #mxj-pose .mxj-body::-webkit-scrollbar-track,
+  #view-drawer::-webkit-scrollbar-track{ background:transparent; }
+  #view-chat #messages::-webkit-scrollbar-thumb,
+  #view-chars::-webkit-scrollbar-thumb,
+  #mxj-pose .mxj-body::-webkit-scrollbar-thumb,
+  #view-drawer::-webkit-scrollbar-thumb{
+    background:rgba(255,255,255,.13); background-clip:padding-box;
+    border:3px solid transparent; border-radius:5px;
+  }
+  #view-chat #messages::-webkit-scrollbar-thumb:hover,
+  #view-chars::-webkit-scrollbar-thumb:hover,
+  #mxj-pose .mxj-body::-webkit-scrollbar-thumb:hover,
+  #view-drawer::-webkit-scrollbar-thumb:hover{ background:rgba(255,255,255,.26); background-clip:padding-box; }
+  #view-chat #messages::-webkit-scrollbar-corner{ background:transparent; }
 
   /* 三栏都常显时，只有一栏有左缘阴影会显脏 */
   .view.active::after{ display:none !important; }

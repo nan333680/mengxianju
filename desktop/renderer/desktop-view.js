@@ -184,6 +184,133 @@ function mount() {
   console.log(TAG + ' rail mounted')
 }
 
+// ── 栏宽拖拽（判据 K5 / K6 / K7）────────────────────────────
+// 规矩（施工单）：门敞开，只守一个技术底 —— 中栏 ≥ 320px。
+//
+// 左栏、右栏【不设上限也不设下限】。侧栏已经有 min-width:0 + overflow:hidden
+// （desktop.css），所以拖到 0 只是"看不见"，不是"布局坏了"。
+// 拖到 400 字少点读起来累 —— 那是审美问题，用户自己承担；拖到 200 按钮组
+// 溢出、气泡横向撑破 —— 那才是坏掉。这条分界线就是 MID_MIN。
+//
+// 三条约束必须一起守，少一条 K7 就会漏：
+//   1) 拖动中：cap = 窗口宽 − 另一栏 − 320
+//   2) 窗口缩小时：colwFit() 等比例让位（保存在左栏 800 + 缩窗口时中栏会掉到 160）
+//   3) 启动恢复时：从 localStorage 读出来的值【也要过一遍 fit】
+//      —— 存盘时窗口是 1920，下次在 1280 的屏上打开，直接 apply 就是坏的
+const COLW_KEY = 'mxj:colw'
+const COLW_DEF = { left: 240, right: 320 }
+const MID_MIN = 320        // ⚠️ 必须和 desktop.css 的「中栏底线」概念一致
+
+let _colw = { left: COLW_DEF.left, right: COLW_DEF.right }
+
+function colwApply() {
+  const de = document.documentElement.style
+  de.setProperty('--mxj-left', _colw.left + 'px')
+  de.setProperty('--mxj-right', _colw.right + 'px')
+}
+
+// 返回 true = 值被改动了（调用方据此决定要不要重画）
+function colwFit() {
+  const W = window.innerWidth
+  const avail = Math.max(0, W - MID_MIN)
+  if (_colw.left + _colw.right <= avail) return false
+  // 等比例让位：一次性把某一栏砍到 0 会让用户以为拖坏了，
+  // 两边各让一点，他松手时看到的是"窗口太窄"，不是"我的手柄失效了"。
+  const k = avail / Math.max(1, _colw.left + _colw.right)
+  _colw = {
+    left: Math.max(0, Math.round(_colw.left * k)),
+    right: Math.max(0, Math.round(_colw.right * k)),
+  }
+  return true
+}
+
+function colwSave() {
+  try { localStorage.setItem(COLW_KEY, JSON.stringify(_colw)) } catch (e) {}
+}
+
+function colwLoad() {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLW_KEY) || 'null')
+    // 只认数字，不认 "240px" —— 存进来的是 {left:240,right:320}
+    if (v && Number.isFinite(v.left) && Number.isFinite(v.right) && v.left >= 0 && v.right >= 0) {
+      _colw = { left: v.left, right: v.right }
+    }
+  } catch (e) { /* 存坏了就回默认，不是致命问题 */ }
+  colwFit()
+  colwApply()
+}
+
+function colwTip(tip, ev, atMin) {
+  const W = window.innerWidth
+  const space = Math.max(0, W - _colw.left - _colw.right)
+  tip.textContent = '左 ' + _colw.left + ' · 中 ' + space + ' · 右 ' + _colw.right
+  tip.classList.toggle('sm', atMin)
+  tip.classList.add('on')
+  // 贴着手柄、但不能顶出右边缘（否则靠近右边的那个手柄看不到数值）
+  tip.style.left = Math.min(ev.clientX + 16, W - 190) + 'px'
+  tip.style.top = Math.min(ev.clientY + 18, window.innerHeight - 40) + 'px'
+}
+
+function onResizerDown(e, side, el) {
+  if (e.button !== 0) return
+  e.preventDefault()
+  const tip = document.getElementById('mxj-colw-tip')
+  el.classList.add('dragging')
+  try { el.setPointerCapture(e.pointerId) } catch (err) {}
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+
+  const move = (ev) => {
+    const W = window.innerWidth
+    // 另一栏是不动的那一个 —— 拖动左栏时右栏保持原值
+    const other = side === 'left' ? _colw.right : _colw.left
+    const raw = side === 'left' ? ev.clientX : W - ev.clientX
+    const cap = Math.max(0, W - MID_MIN - other)
+    const v = Math.max(0, Math.min(Math.round(raw), cap))
+    if (side === 'left') _colw.left = v; else _colw.right = v
+    colwApply()
+    if (tip) colwTip(tip, ev, W - _colw.left - _colw.right <= MID_MIN)
+  }
+  const end = () => {
+    el.classList.remove('dragging')
+    el.removeEventListener('pointermove', move)
+    el.removeEventListener('pointerup', end)
+    el.removeEventListener('pointercancel', end)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    if (tip) tip.classList.remove('on')
+    colwSave()
+    console.log(TAG + ' colw ' + JSON.stringify(_colw))
+  }
+  el.addEventListener('pointermove', move)
+  el.addEventListener('pointerup', end)
+  el.addEventListener('pointercancel', end)
+  move(e)
+}
+
+function mountResizers() {
+  if (document.getElementById('mxj-h-left')) return
+  for (const side of ['left', 'right']) {
+    const el = document.createElement('div')
+    el.className = 'mxj-h'
+    el.id = 'mxj-h-' + side
+    el.title = side === 'left' ? '拖动调整左栏宽度（中栏保底 320px）' : '拖动调整右栏宽度（中栏保底 320px）'
+    el.addEventListener('pointerdown', (e) => onResizerDown(e, side, el))
+    document.body.appendChild(el)
+  }
+  const tip = document.createElement('div')
+  tip.id = 'mxj-colw-tip'
+  document.body.appendChild(tip)
+  colwLoad()
+  // 窗口缩放时中栏可能掉到 320 以下 —— 那时必须让位，否则 K7 只在"拖动时"成立
+  window.addEventListener('resize', () => { if (colwFit()) colwApply() })
+  // 关窗前补写一次。Chromium 的 localStorage 提交有延迟（实测拖完 7 秒后强杀仍然会丢），
+  // 而用户拖完栏宽经常是【立刻】关窗口 —— 那条路径必须是安全的。
+  window.addEventListener('pagehide', colwSave)
+  window.addEventListener('beforeunload', colwSave)
+  console.log(TAG + ' resizers mounted ' + JSON.stringify(_colw))
+}
+
 // ── 轮询（判据 C3 跟随 / C8 性能）──────────────────────────
 // lastCharId 是唯一的角色来源：curCharId 是 app.js 私有的（:430），拿不到。
 // 500ms 读两次的代价可忽略，但重绘必须只在【变了】的时候做。
@@ -247,7 +374,16 @@ document.addEventListener('visibilitychange', () => {
 
 // 测试入口。render / fmtAgo / parsePose 都是生产函数本身，不是测试复制品 ——
 // 直接喂 at 测出来的结论才算数。
-window.__mxjPose = { renderFor, render, parsePose, fmtAgo, mount, RAIL_ID, tick }
+window.__mxjPose = {
+  renderFor, render, parsePose, fmtAgo, mount, RAIL_ID, tick,
+  // 栏宽：测试要用【生产函数本身】，不能另写一份 clamp 去测自己
+  mountResizers, colwApply, colwFit, COLW_KEY, MID_MIN,
+  colw: () => ({ left: _colw.left, right: _colw.right }),
+  // setColw 只给测试用：造一个「超限存盘值」看 colwFit 会不会救回来。
+  // 正常路径永远是拖拽 + localStorage，页面里没有别的地方调它。
+  setColw: (v) => { _colw = { left: v.left, right: v.right }; colwApply() },
+  resetColw: () => { _colw = { left: COLW_DEF.left, right: COLW_DEF.right }; colwApply() },
+}
 
 // ── 左栏：右键编辑（判据 D5）──────────────────────────────
 // 卡片里的「编辑」徽章和 ✎ 都被 CSS 收掉了，编辑入口搬到右键。
@@ -868,6 +1004,7 @@ export function maybeHint() {
 window.__mxjPose.maybeHint = maybeHint
 
 mount()
+mountResizers()
 tick()
 // 等 app.js 把角色列表渲染完再浮提示
 setTimeout(function () { if (window.innerWidth >= RAIL_MIN_W) maybeHint() }, 2500)

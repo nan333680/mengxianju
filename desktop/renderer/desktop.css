@@ -259,6 +259,14 @@
      topbar/composer 用 padding-inline 把内容推到同一个位置，背景则铺满整栏。 */
   #view-chat #messages{ width:100%; max-width:808px; margin-inline:auto; }
 
+  /* 顶栏降高度：63 → 47。
+     ⚠️ 修复单给的 min-height:48px 在【当前内容】下不起作用 —— 顶栏高是内容撑的
+        （.title-txt 两行文字 = 43px，上下各 10px 内边距），min-height 只是下限，
+        内容比它高时无效。要真的降下来只能动内边距。
+        桌面聊天软件的顶栏中间本来就空（Telegram / Slack / Discord 都这样），
+        空白带的视觉重量 = 高度 × 宽度，所以降高度是对的方向，塞内容是错的。 */
+  #view-chat .topbar{ padding-top:2px; padding-bottom:2px; }
+
   #view-chat .topbar,
   #view-chat .composer{
     width:100%;

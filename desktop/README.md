@@ -8,7 +8,7 @@
 desktop/
 ├─ main.js          ← 主进程壳：app:// 协议、CSP、单实例锁、窗口状态、数据落点
 ├─ launch.mjs       ← 启动器：绕开 ELECTRON_RUN_AS_NODE
-├─ package.json     ← Electron 45.5.0 + electron-builder 26.18.0，version = 0.0.10-12
+├─ package.json     ← Electron 45.5.0 + electron-builder 26.18.0，version = 0.0.10-13
 ├─ version.mjs      ← 四段显示号 → semver 转换
 ├─ probe/           ← 0b-1 探针页（index.html + test.mjs）
 ├─ dist/            ← 打包产物（gitignore）

@@ -815,8 +815,11 @@ if (!app.requestSingleInstanceLock()) {
 
     const win = new BrowserWindow({
       show: false,
-      width: 1000,
-      height: 700,
+      // 默认尺寸要放得下三栏（desktop.css 的断点是 900px 的 innerWidth，
+      // 窗口宽还要减掉约 14px 边框）。1000x700 是手机布局时代的默认值，
+      // 桌面端第一次启动如果用它，用户看到的是单列。
+      width: 1280,
+      height: 860,
       ...(HEADLESS ? headlessSize() : restoreBounds()),
       webPreferences: {
         contextIsolation: true,
@@ -1781,6 +1784,12 @@ function restoreState() {
 function restoreBounds() {
   const s = restoreState()
   if (!s || typeof s.x !== 'number' || typeof s.width !== 'number') return {}
+  // 存的尺寸太小时不恢复。saveWindowState 用的是 getNormalBounds() ——
+  // 用户「先缩成小窗口、再最大化、然后关闭」时，记下来的是那个小窗口的尺寸，
+  // 下次启动就是一个 468x495 的小窗，连三栏的 900px 断点都够不着，
+  // 看到的是单列手机布局，而用户上一次明明是全屏用的。
+  // 阈值给 800x560：再小就当没存过，回落默认 1280x860。
+  if (s.width < 800 || s.height < 560) return {}
   // 校验：存的位置在当前屏幕之外（拔了显示器）就回落默认居中
   try {
     const ok = screen.getAllDisplays().some((d) => {

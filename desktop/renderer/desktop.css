@@ -177,6 +177,20 @@
   #view-chat #messages:not(.reading) .msg{ position:relative; }
   #view-chat #messages:not(.reading) .msg:not(.narr) .bub{ margin-top:18px; }
 
+  /* ── 正文描边（判据 BG1）──────────────────────────────────
+     去气泡的代价：文字不再自带底色，直接和用户自己放的立绘抢对比度。
+     Telegram / Discord 的行式能成立是因为它们的聊天区是纯色背景，
+     梦弦居的 #chat-bg 是高对比高细节的立绘 —— 这两件事互斥。
+
+     给文字加一圈暗色光晕：背景再亮，字的轮廓也还是被暗边勾出来。
+     ⚠️ 描边是给【视觉可读性】的，不是给 WCAG 算式的 ——
+        text-shadow 只改文字【边缘】的像素，而 BG1 的采样取的是
+        「最亮 5%」= 文字中心，中心色一点没变，所以 BG1 的分数不会因为描边提高。
+        这点下面 §BG1 的实测会写清楚。真要让 BG1 硬过，只能给文字加底（那就是 B 方案）。 */
+  #view-chat #messages:not(.reading) .msg .bub{
+    text-shadow: 0 0 3px rgba(0,0,0,.85), 0 1px 2px rgba(0,0,0,.7);
+  }
+
   /* 名字和时间共用 .msg 顶部那 18px 带。left:40 = 头像 32 + gap 8，
      不压头像；right:0 贴消息右缘。 */
   #view-chat #messages:not(.reading) .msg .bub .who{

@@ -201,26 +201,44 @@ const COLW_KEY = 'mxj:colw'
 const COLW_DEF = { left: 240, right: 320 }
 const MID_MIN = 320        // ⚠️ 必须和 desktop.css 的「中栏底线」概念一致
 
-let _colw = { left: COLW_DEF.left, right: COLW_DEF.right }
+// left/right 永远是【展开时】的宽度；收起只是不让它占格子。
+// 这样展开时直接读 _colw.left 就恢复了，不需要另存一份"收起前是多少"。
+let _colw = {
+  left: COLW_DEF.left,
+  right: COLW_DEF.right,
+  leftCollapsed: false,
+  rightCollapsed: false,
+}
+
+// 某一侧实际占的宽度（收起 = 0）。所有算术都必须走它，
+// 少一处（比如直接读 _colw.left）就会把收起的栏算成 240 宽，中栏凭空少 240。
+function colwEff(side) {
+  return side === 'left'
+    ? (_colw.leftCollapsed ? 0 : _colw.left)
+    : (_colw.rightCollapsed ? 0 : _colw.right)
+}
 
 function colwApply() {
   const de = document.documentElement.style
-  de.setProperty('--mxj-left', _colw.left + 'px')
-  de.setProperty('--mxj-right', _colw.right + 'px')
+  de.setProperty('--mxj-left', colwEff('left') + 'px')
+  de.setProperty('--mxj-right', colwEff('right') + 'px')
+  // 收起状态的 class 给 CSS 用：手柄要藏、折叠按钮要换位置和图标方向
+  document.body.classList.toggle('mxj-l-collapsed', !!_colw.leftCollapsed)
+  document.body.classList.toggle('mxj-r-collapsed', !!_colw.rightCollapsed)
 }
 
 // 返回 true = 值被改动了（调用方据此决定要不要重画）
 function colwFit() {
   const W = window.innerWidth
   const avail = Math.max(0, W - MID_MIN)
-  if (_colw.left + _colw.right <= avail) return false
+  const l = colwEff('left'), r = colwEff('right')
+  if (l + r <= avail) return false
   // 等比例让位：一次性把某一栏砍到 0 会让用户以为拖坏了，
   // 两边各让一点，他松手时看到的是"窗口太窄"，不是"我的手柄失效了"。
-  const k = avail / Math.max(1, _colw.left + _colw.right)
-  _colw = {
-    left: Math.max(0, Math.round(_colw.left * k)),
-    right: Math.max(0, Math.round(_colw.right * k)),
-  }
+  const k = avail / Math.max(1, l + r)
+  // 只缩【展开中】的那一侧：收起的本来就是 0，缩它没有意义
+  if (!_colw.leftCollapsed) _colw.left = Math.max(0, Math.round(_colw.left * k))
+  if (!_colw.rightCollapsed) _colw.right = Math.max(0, Math.round(_colw.right * k))
   return true
 }
 
@@ -231,9 +249,14 @@ function colwSave() {
 function colwLoad() {
   try {
     const v = JSON.parse(localStorage.getItem(COLW_KEY) || 'null')
-    // 只认数字，不认 "240px" —— 存进来的是 {left:240,right:320}
+    // 只认数字，不认 "240px" —— 存进来的是 {left:240,right:320,leftCollapsed,rightCollapsed}
     if (v && Number.isFinite(v.left) && Number.isFinite(v.right) && v.left >= 0 && v.right >= 0) {
-      _colw = { left: v.left, right: v.right }
+      _colw = {
+        left: v.left,
+        right: v.right,
+        leftCollapsed: v.leftCollapsed === true,
+        rightCollapsed: v.rightCollapsed === true,
+      }
     }
   } catch (e) { /* 存坏了就回默认，不是致命问题 */ }
   colwFit()
@@ -242,8 +265,9 @@ function colwLoad() {
 
 function colwTip(tip, ev, atMin) {
   const W = window.innerWidth
-  const space = Math.max(0, W - _colw.left - _colw.right)
-  tip.textContent = '左 ' + _colw.left + ' · 中 ' + space + ' · 右 ' + _colw.right
+  const l = colwEff('left'), r = colwEff('right')
+  const space = Math.max(0, W - l - r)
+  tip.textContent = '左 ' + l + ' · 中 ' + space + ' · 右 ' + r
   tip.classList.toggle('sm', atMin)
   tip.classList.add('on')
   // 贴着手柄、但不能顶出右边缘（否则靠近右边的那个手柄看不到数值）
@@ -251,41 +275,92 @@ function colwTip(tip, ev, atMin) {
   tip.style.top = Math.min(ev.clientY + 18, window.innerHeight - 40) + 'px'
 }
 
+// ⚠️ 这里曾经是整轮最严重的 bug，写清楚免得改回去。
+//
+// 原来 pointermove / pointerup 都绑在【9px 宽的手柄元素】上，靠 setPointerCapture
+// 保证鼠标移出后还能收到事件。代码里那句 try/catch 就是在吞 capture 失败的异常 ——
+// 作者知道它会失败，却把正确性押在它身上。一旦捕获没生效：
+//   鼠标移出热区 → pointerup 不在 el 上触发 → end() 永远不跑
+//   → pointermove 监听残留，之后【只是划过】分界线栏宽就跟着动
+//   → body.style.cursor 不恢复，而 cursor 是继承属性，整个界面都是拖拉图标
+// 两个症状是同一个 end 没跑。现在监听绑在 document 上，不再依赖 capture。
 function onResizerDown(e, side, el) {
   if (e.button !== 0) return
+  // 收起的一侧没有手柄（CSS 也藏了），但保险起见这里再挡一次：
+  // 拖一个 0 宽的栏没有意义，反而会把 left 从 0 起步算错
+  if (side === 'left' ? _colw.leftCollapsed : _colw.rightCollapsed) return
   e.preventDefault()
   const tip = document.getElementById('mxj-colw-tip')
   el.classList.add('dragging')
-  try { el.setPointerCapture(e.pointerId) } catch (err) {}
   document.body.style.cursor = 'col-resize'
   document.body.style.userSelect = 'none'
 
-  const move = (ev) => {
-    const W = window.innerWidth
-    // 另一栏是不动的那一个 —— 拖动左栏时右栏保持原值
-    const other = side === 'left' ? _colw.right : _colw.left
-    const raw = side === 'left' ? ev.clientX : W - ev.clientX
-    const cap = Math.max(0, W - MID_MIN - other)
-    const v = Math.max(0, Math.min(Math.round(raw), cap))
-    if (side === 'left') _colw.left = v; else _colw.right = v
-    colwApply()
-    if (tip) colwTip(tip, ev, W - _colw.left - _colw.right <= MID_MIN)
-  }
-  const end = () => {
+  // function 声明而不是 const：move 里要调 end，end 里要摘 move，
+  // 用 const 会有 TDZ 问题（其中一个总在另一个之前求值）
+  function end() {
     el.classList.remove('dragging')
-    el.removeEventListener('pointermove', move)
-    el.removeEventListener('pointerup', end)
-    el.removeEventListener('pointercancel', end)
+    document.removeEventListener('pointermove', move)
+    document.removeEventListener('pointerup', end)
+    document.removeEventListener('pointercancel', end)
+    window.removeEventListener('blur', end)
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
     if (tip) tip.classList.remove('on')
     colwSave()
     console.log(TAG + ' colw ' + JSON.stringify(_colw))
   }
-  el.addEventListener('pointermove', move)
-  el.addEventListener('pointerup', end)
-  el.addEventListener('pointercancel', end)
+
+  function move(ev) {
+    // 兜底（拖拽实现的标准防御）：按键已经松开、但 end 没跑到 ——
+    // 比如鼠标在窗口外松开、或者系统的 pointerup 丢了。
+    // 这时候继续跟手是错的，先收尾。少了这条就退回上一版的 bug。
+    if (ev.buttons === 0) { end(); return }
+    const W = window.innerWidth
+    const other = colwEff(side === 'left' ? 'right' : 'left')
+    const raw = side === 'left' ? ev.clientX : W - ev.clientX
+    const cap = Math.max(0, W - MID_MIN - other)
+    const v = Math.max(0, Math.min(Math.round(raw), cap))
+    if (side === 'left') _colw.left = v; else _colw.right = v
+    colwApply()
+    if (tip) colwTip(tip, ev, W - colwEff('left') - colwEff('right') <= MID_MIN)
+  }
+
+  document.addEventListener('pointermove', move)
+  document.addEventListener('pointerup', end)
+  document.addEventListener('pointercancel', end)
+  // 拖动中切走窗口（Alt+Tab）：blur 之后收不到 pointerup，同样会泄漏
+  window.addEventListener('blur', end)
   move(e)
+}
+
+// ── 折叠（判据 L6-L8）──────────────────────────────────────
+// 用户原话：「可以加一个类似侧边栏相关的按钮方便一键啥啥啥的，界面的左右都可以」
+function colwSyncTg() {
+  const bl = document.getElementById('mxj-tg-left')
+  const br = document.getElementById('mxj-tg-right')
+  if (bl) bl.title = (_colw.leftCollapsed ? '展开左栏' : '收起左栏') + '（Ctrl+Alt+B 同时收起两侧）'
+  if (br) br.title = (_colw.rightCollapsed ? '展开右栏' : '收起右栏') + '（Ctrl+Alt+B 同时收起两侧）'
+}
+
+function colwToggle(side) {
+  const k = side === 'left' ? 'leftCollapsed' : 'rightCollapsed'
+  _colw[k] = !_colw[k]
+  colwApply()
+  colwSyncTg()
+  colwSave()
+  console.log(TAG + ' toggle ' + side + ' collapsed=' + _colw[k])
+}
+
+// Ctrl+Alt+B：任意一侧还开着就全收起，全收起时全展开。
+// 用 e.code 不用 e.key —— Alt 按住时 key 在不同键盘布局下会变成别的字符。
+function colwToggleBoth() {
+  const anyOpen = !_colw.leftCollapsed || !_colw.rightCollapsed
+  _colw.leftCollapsed = anyOpen
+  _colw.rightCollapsed = anyOpen
+  colwApply()
+  colwSyncTg()
+  colwSave()
+  console.log(TAG + ' toggle both collapsed=' + anyOpen)
 }
 
 function mountResizers() {
@@ -298,17 +373,43 @@ function mountResizers() {
     el.addEventListener('pointerdown', (e) => onResizerDown(e, side, el))
     document.body.appendChild(el)
   }
+  // 折叠按钮：栏排满了，只能放到底部空白处（bottom:56px，见 desktop.css）。
+  // 挂 body 不挂栏内 —— 栏收起时 width:0，栏内的按钮会跟着被裁掉，就再也点不回来了。
+  for (const side of ['left', 'right']) {
+    const b = document.createElement('button')
+    b.id = 'mxj-tg-' + side
+    b.className = 'mxj-tg'
+    b.type = 'button'
+    // 图标：一个左指箭头。左栏按钮直接用它（= 往左收），右栏按钮 scaleX(-1)
+    // 变成右指（= 往右收）。方向靠 CSS transform，不靠两套 path，少一处就能改反。
+    b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.7 3.6 5.6 8l4.1 4.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    b.addEventListener('click', () => colwToggle(side))
+    document.body.appendChild(b)
+  }
+
   const tip = document.createElement('div')
   tip.id = 'mxj-colw-tip'
   document.body.appendChild(tip)
   colwLoad()
+  colwSyncTg()
   // 窗口缩放时中栏可能掉到 320 以下 —— 那时必须让位，否则 K7 只在"拖动时"成立
   window.addEventListener('resize', () => { if (colwFit()) colwApply() })
+  document.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || !e.altKey || e.code !== 'KeyB') return
+    e.preventDefault()
+    colwToggleBoth()
+  })
   // 关窗前补写一次。Chromium 的 localStorage 提交有延迟（实测拖完 7 秒后强杀仍然会丢），
   // 而用户拖完栏宽经常是【立刻】关窗口 —— 那条路径必须是安全的。
   window.addEventListener('pagehide', colwSave)
   window.addEventListener('beforeunload', colwSave)
   console.log(TAG + ' resizers mounted ' + JSON.stringify(_colw))
+  // 窗口太窄的时候三栏会显得挤 —— 这是窗口问题不是排版问题，所以只提示不干预。
+  // 绝不自动改用户窗口大小：那是替他做决定，而且他可能是有意的。
+  if (window.innerWidth < 1100) {
+    console.log(TAG + ' 提示：当前 ' + window.innerWidth + 'px，行式排版建议把窗口拉到 1280 以上' +
+      '（现在中栏 ' + Math.round(document.getElementById('view-chat').getBoundingClientRect().width) + 'px）')
+  }
 }
 
 // ── 轮询（判据 C3 跟随 / C8 性能）──────────────────────────
@@ -377,8 +478,8 @@ document.addEventListener('visibilitychange', () => {
 window.__mxjPose = {
   renderFor, render, parsePose, fmtAgo, mount, RAIL_ID, tick,
   // 栏宽：测试要用【生产函数本身】，不能另写一份 clamp 去测自己
-  mountResizers, colwApply, colwFit, COLW_KEY, MID_MIN,
-  colw: () => ({ left: _colw.left, right: _colw.right }),
+  mountResizers, colwApply, colwFit, COLW_KEY, MID_MIN, colwToggle, colwToggleBoth, colwEff,
+  colw: () => ({ ..._colw }),
   // setColw 只给测试用：造一个「超限存盘值」看 colwFit 会不会救回来。
   // 正常路径永远是拖拽 + localStorage，页面里没有别的地方调它。
   setColw: (v) => { _colw = { left: v.left, right: v.right }; colwApply() },

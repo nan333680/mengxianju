@@ -153,6 +153,37 @@
      没了气泡以后太挤 —— 且正文行高 1.6 需要有更大的段间差才分得清「换人说了」。 */
   #view-chat #messages{ gap:18px; }
 
+  /* ── 名字 + 时间行：全部绝对定位到 .bub 上方，零 DOM 插入 ──────
+     为什么不插 DOM：renderMessages() 开头无条件 box.innerHTML = ''（app.js:2928），
+     而重绘路径包括切角色、重新生成、恢复备份后的 reload —— 全是用户最常做的动作。
+     插进去的节点一定会丢，而样式表不在 #messages 里，重绘碰不到它。
+
+     这条设计顺带删掉一个判据：「重绘后名字行不能重复」在插 DOM 方案里是必测项
+     （会丢 → 观察器补 → 补错了就两条），在这里它【不可能失败】。
+     能删掉的判据比能通过的判据值钱。
+
+     R6 已实测（.bub 加 18px margin-top 前后）：
+       msgH 376 → 394   (+18)
+       .av 的 top 相对 .msg = 0 → 0    ← 头像不动，贴顶
+       .bub 的 top 相对 .msg = 0 → 18  ← 正文整体下移 18px
+     之所以头像贴顶：去气泡那轮已经把 .msg 改成 align-items:flex-start。
+     于是名字行正好落在头像顶部那条水平带上，不需要额外对齐。 */
+  #view-chat #messages:not(.reading) .msg:not(.narr) .bub{
+    position:relative;
+    margin-top:18px;
+  }
+  /* 群聊名字：从气泡里搬到气泡正上方左侧（app.js:2726 才有 .who） */
+  #view-chat #messages:not(.reading) .msg .bub .who{
+    position:absolute; top:-18px; left:0; margin:0;
+    font-size:11px; line-height:18px; color:var(--fg3, #7a7a8c);
+  }
+  /* 剧情时间：从气泡右下角搬到正上方右侧。它一直在 .t 里（story-time），
+     只是位置不对 —— 这一步是搬运，不是新增。 */
+  #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{
+    position:absolute; top:-18px; right:0; margin:0;
+    font-size:11px; line-height:18px;
+  }
+
   /* ── 拖拽调栏宽（判据 K5 / K6 / K7）────────────────────────
      手柄 fixed 在列边界上，位置直接跟着 CSS 变量走，不改 grid 硬编码。
      默认 display:none，只在 ≥900px（和上面那段 @media 同条件）出现。 */
@@ -323,13 +354,19 @@
      这是拿 1.67px 的宽度换 2px 的呼吸 —— 两个方向互相挤，只能选一个。
      ⚠️ 150% 缩放下 border 会被取整（3 → 2.67），所以下面括号里的值要实测。 */
   border:3px solid transparent;
-  /* 这两个数是【实测定出来的】，不是推导的。150% 缩放下 Chromium 把
-     CSS border 乘 1.5 再取整成物理像素：
-       1px   → 1.5 → 2 物理 → 1.33 CSS
-       5.5px → 8.25→ 8 物理 → 5.33 CSS
-     视觉宽 = 12 − 1.33 − 5.33 = 5.33，距右边缘 5.33。
-     目标区间是「距右 ≥5 且视觉 5–7」——左边 2px / 右边 5px 那版算出来是
-     2 / 4.67（距右差 0.33），所以把左边压到 1px、右边抬到 5.5px 才同时落进去。 */
+  /* ⚠️ 这两个数只能实测，不能推：150% 缩放下 Chromium 把 CSS border 乘 1.5
+     再取整到物理像素，读回来和写下去不是一回事。实测读回值：
+         写 1px   → borderLeftWidth  = 0.666667  （1.5 物理 → 取整 1 → 0.667 CSS）
+         写 5.5px → borderRightWidth = 5.33333   （8.25 物理 → 取整 8 → 5.33 CSS）
+     算式和结果（这是代码算的，不是手算的）：
+         视觉宽 = 12 − 0.666667 − 5.33333 = 6.000
+         距右   = borderRightWidth        = 5.333
+     判据是「距右 ≥5 且视觉 5–7」，5.33 / 6.00 都落在里面。
+     试过的另一组：左边 2px / 右边 5px → 读回 1.333 / 4.667 → 距右 4.67，差 0.33 不合格。
+
+     ⚠️ 这条注释本身出过一次错：早先写成「12 − 1.33 − 5.33 = 5.33」，
+        1.33 是 2px 的读回值（不是 1px 的），5.33 是把它当成另一个答案抄下来的。
+        凡是「实测值 + 一个算式」得到的数，算式和结果必须一起写，只写结果的等于没测。 */
   border-left-width:1px;
   border-right-width:5.5px;
   background-clip:padding-box;

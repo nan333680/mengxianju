@@ -501,6 +501,32 @@ function mountResizers() {
 // ── 轮询（判据 C3 跟随 / C8 性能）──────────────────────────
 // lastCharId 是唯一的角色来源：curCharId 是 app.js 私有的（:430），拿不到。
 // 500ms 读两次的代价可忽略，但重绘必须只在【变了】的时候做。
+// ── 单聊名字：动态 <style> 规则（判据 Z1/Z2/R5）──────────────
+// 群聊的名字在 .who 里（app.js:2726），单聊没有（:2724 的注释：单聊不显示）。
+// 不插 DOM 的原因见 desktop.css 里那段（renderMessages 会清空 #messages）。
+//
+// :has(.who) 用来区分群聊/单聊 —— 群聊每条都有 .who，单聊没有。
+// Electron 45 的 Chromium 156 支持 :has（desktop.css 里已经在用 body:has(...)）。
+let _nameRule = null
+
+function applyNameRule(name) {
+  _nameRule = name
+  let el = document.getElementById('mxj-name-rule')
+  if (!el) {
+    el = document.createElement('style')
+    el.id = 'mxj-name-rule'
+    document.head.appendChild(el)
+  }
+  // CSS 字符串转义和 JSON.stringify 不是一套规则（R5）：反斜杠要先加倍，
+  // 双引号要反斜杠转义，换行会把 content 拆成两段。
+  const esc = String(name || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, ' ')
+  el.textContent = esc
+    ? '#view-chat #messages:not(.reading) .msg.ai:not(.narr):not(:has(.who)) .bub::before{' +
+      'content:"' + esc + '";position:absolute;top:-18px;left:0;' +
+      'font-size:11px;line-height:18px;color:var(--fg3,#7a7a8c);pointer-events:none}'
+    : ''
+}
+
 const POLL_MS = 500
 let _cid = null      // 上一次看到的角色
 let _text = null     // 上一次画过的 pose.text（null = 强制重画一次）
@@ -534,6 +560,11 @@ async function tick() {
     }
     // 设置页激活时确保「本地接口」面板在（设置页可能被 app.js 重绘过）
     if (viewName() === 'view-settings') ensureHttpPanel().catch(() => {})
+
+    // 单聊名字规则：对比 #chat-name，变了才重写那条 <style>。
+    // 不需要额外挂事件 —— 切角色、改名、切回来都走这一条路。
+    const nm = (document.getElementById('chat-name') || {}).textContent || ''
+    if (nm !== _nameRule) applyNameRule(nm)
 
     // message-added：数 DOM 里的 .msg。比 MutationObserver 简单，
     // 也避开「全量重绘时每个节点各触发一次」的问题（数量不变就不算新增）。

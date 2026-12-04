@@ -245,41 +245,30 @@
      读起来像一张溢出的表格。行式没有气泡边界线，呼吸只能靠留白，这不是审美。 */
   #view-chat #messages{ padding-left:24px !important; padding-right:24px !important; }
 
-  /* 宽屏限宽（判据 A2）。1280 下中栏 706 < 760，不触发；1920 下把 53 字/行压回 34。
-     三项一起限，否则 topbar / composer 比消息区宽，左右边缘会错开。
+  /* ── 宽屏限宽（判据 A2 / M1-M4）──────────────────────────
+     ⚠️ 上一版把 topbar 和 composer 也限成 760，理由是「三项一起限，否则
+        左右边缘错开」。那个理由只对消息正文成立：
+        全屏时中栏 1220，760 的居中窄带内部又是 space-between，☰ 和 ⚙ 被甩到
+        730 的两端，两侧各空 230px —— 顶栏看上去像一条漂浮的窄条。
+        而 1280 窗口下中栏 706 < 760，限宽根本不生效，所以那一版验不出来。
 
-     ⚠️ width:100% 不是补样式，是修 bug：margin-inline:auto 在 flex 列容器里
-        会让交叉轴的 stretch 失效 —— 元素收缩成【内容宽度】，auto margin 再去分剩下的空。
-        1280 截图上 topbar 只有 242px、输入区 358px，缩在中间一小块里，
-        看着像个被压窄的网页 header。加了 width:100% 才是"铺满到限宽、再居中"。 */
+     正确的目标不是「三项同宽」，是「背景铺满、内容对齐」。
+     窄窗口下这两者恰好一致，宽窗口下完全不同。
+
+     808 = 760 内容 + 24×2 内边距：#messages 的【正文左缘】落在 206+24 处，
+     topbar/composer 用 padding-inline 把内容推到同一个位置，背景则铺满整栏。 */
+  #view-chat #messages{ width:100%; max-width:808px; margin-inline:auto; }
+
   #view-chat .topbar,
-  #view-chat #messages,
-  #view-chat .composer{ width:100%; max-width:760px; margin-inline:auto; }
-
-  /* ── 滚动条（桌面端第一眼就能看出"这是网页"的地方）────────────
-     Chromium 默认滚动条是浅灰色方块，在深色主题里像贴了一张纸条。
-     行式排版下正文贴到右边缘，那条灰白就更显眼。
-     做法：10px 宽 + 3px 透明边（视觉 4px）+ 半透明白。 */
-  #view-chat #messages::-webkit-scrollbar,
-  #view-chars::-webkit-scrollbar,
-  #mxj-pose .mxj-body::-webkit-scrollbar,
-  #view-drawer::-webkit-scrollbar{ width:10px; height:10px; }
-  #view-chat #messages::-webkit-scrollbar-track,
-  #view-chars::-webkit-scrollbar-track,
-  #mxj-pose .mxj-body::-webkit-scrollbar-track,
-  #view-drawer::-webkit-scrollbar-track{ background:transparent; }
-  #view-chat #messages::-webkit-scrollbar-thumb,
-  #view-chars::-webkit-scrollbar-thumb,
-  #mxj-pose .mxj-body::-webkit-scrollbar-thumb,
-  #view-drawer::-webkit-scrollbar-thumb{
-    background:rgba(255,255,255,.13); background-clip:padding-box;
-    border:3px solid transparent; border-radius:5px;
+  #view-chat .composer{
+    width:100%;
+    /* max(24px, …) 不能省：中栏窄于 808 时 (100% - 808)/2 是负数，
+       没有它 padding 变成负值（无效）→ 内容贴边（M4 就是测这个）。
+       右侧比左侧多 10px：#messages 有竖向滚动条、顶栏没有，
+       不补的话 ⚙ 和输入框右缘会比正文右缘多出正好一个滚动条的宽度。 */
+    padding-left: max(24px, calc((100% - 808px) / 2 + 24px));
+    padding-right: max(34px, calc((100% - 808px) / 2 + 34px));
   }
-  #view-chat #messages::-webkit-scrollbar-thumb:hover,
-  #view-chars::-webkit-scrollbar-thumb:hover,
-  #mxj-pose .mxj-body::-webkit-scrollbar-thumb:hover,
-  #view-drawer::-webkit-scrollbar-thumb:hover{ background:rgba(255,255,255,.26); background-clip:padding-box; }
-  #view-chat #messages::-webkit-scrollbar-corner{ background:transparent; }
 
   /* 三栏都常显时，只有一栏有左缘阴影会显脏 */
   .view.active::after{ display:none !important; }
@@ -289,3 +278,33 @@
     /* 保留：点它仍然能滚到角色列表（见 README「CSS 解决不了的两件事」） */
   }
 }
+
+/* ══ 滚动条：全局，不在 @media 内 ════════════════════════════
+   Chromium 默认滚动条是浅灰色方块，在深色主题里像贴了一张纸条 ——
+   这是「一眼看出来是网页」最强的一个信号。
+
+   ⚠️ 上一版只写了 #view-chat #messages 一条链，于是左栏角色列表、右栏姿态卡、
+      设置页、编辑页的滚动条全是默认灰。用户原话：「人物列表右边的滑动条
+      我觉得跟随主题会好一些，哪怕会变暗或者容易看不清」。
+
+   为什么用【半透明白】而不是取自主题的颜色：
+   聊天背景图是用户自己换的。固定色要么在某些图上彻底消失，要么和主题打架；
+   半透明白叠在什么背景上都协调，「会变暗」正是它在浅色底上的行为。
+
+   10px 热区 + 3px 透明边 = 视觉 4px（M8：不挡内容）。 */
+::-webkit-scrollbar{ width:10px; height:10px; }
+::-webkit-scrollbar-track{ background:transparent; }
+::-webkit-scrollbar-thumb{
+  background:rgba(255,255,255,.16);
+  border-radius:5px;
+  /* ⚠️ 3.5 不是随手写的：Chromium 会把伪元素的 border 按 devicePixelRatio 取整，
+     写 3px 在 150% 缩放的屏上算出来是 2.6667px，视觉宽变成 10−5.33 = 4.67，
+     超出 M8 的「视觉 ≤4px」。3.5 取整后是 3.33，视觉 3.33px。 */
+  border:3.5px solid transparent;
+  background-clip:padding-box;
+}
+::-webkit-scrollbar-thumb:hover{
+  background:rgba(255,255,255,.30);
+  background-clip:padding-box;
+}
+::-webkit-scrollbar-corner{ background:transparent; }

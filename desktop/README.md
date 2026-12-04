@@ -8,7 +8,7 @@
 desktop/
 ├─ main.js          ← 主进程壳：app:// 协议、CSP、单实例锁、窗口状态、数据落点
 ├─ launch.mjs       ← 启动器：绕开 ELECTRON_RUN_AS_NODE
-├─ package.json     ← Electron 45.5.0 + electron-builder 26.18.0，version = 0.0.10-1
+├─ package.json     ← Electron 45.5.0 + electron-builder 26.18.0，version = 0.0.10-3
 ├─ version.mjs      ← 四段显示号 → semver 转换
 ├─ probe/           ← 0b-1 探针页（index.html + test.mjs）
 ├─ dist/            ← 打包产物（gitignore）
@@ -130,6 +130,30 @@ Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 
 `$env:ELECTRON_RUN_AS_NODE=''` **不管用** —— Electron 判断的是变量「存在与否」，空字符串也算存在。
 
+### 打包版也中招，症状完全不同
+
+上面那个 `TypeError` 是**开发版**（`electron.exe` + 目录参数）的表现。直接启动**打包出来的** `梦弦居.exe` 时：
+
+```
+进程立刻退出，exit code 0
+没有窗口
+%APPDATA%\mengxianju-desktop\main.log 一个字节都没有新增
+```
+
+纯 Node 模式跑 `main.js` 在第一行就崩，而 `try { fs.writeFileSync(LOG, '') } catch {}` 把日志也吞了 —— 于是整个启动过程**零输出**。
+
+**这个症状会把人引去完全错的方向**：没窗口没日志 → 就会去查 asar 完整性、exe 哈希、单实例锁、Defender。全都不是。2026-12-01 那次排查就是这么浪费掉的。
+
+判别方法只有一条 —— **先看环境变量**：
+
+```powershell
+Write-Output $env:ELECTRON_RUN_AS_NODE         # 有输出就是它
+Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+Start-Process "C:\...\梦弦居-免安装版\梦弦居.exe"
+```
+
+**用户双击快捷方式不受影响**（他的进程环境里没有这个变量）。只有从 DSH 会话里 `Start-Process` 才会踩到。
+
 ## ⚠️ 坑 2：EPIPE 弹窗
 
 `electron.exe` 是 GUI 程序。父进程没接管道时写 `process.stdout` 会 EPIPE，而 EPIPE 是**异步 emit 的 error 事件**，`try/catch` 抓不住 —— 弹「A JavaScript error occurred in the main process」。
@@ -197,4 +221,7 @@ NSIS 装完:      root=...\Programs\mengxianju-desktop\resources\www  nodes=1517
 - `preload.js` + Filesystem 桥（读写，Share 不做）—— 决定备份导出在桌面上能不能用
 - 应用内更新（第一版不做，点「检查更新」明说「请重新下载安装包」）
 - 0b-2（Tauri 侧）没做，`[未核实]`
-- 应用图标（现在用 Electron 默认图标）
+
+（应用图标已做：`build/icon.ico` ← `assets/icon.png` 512×512 月亮图标，通过
+`build.win.icon` 配进 electron-builder。⚠️ 直接把 PNG 交给 electron-builder 会在
+转换阶段卡死，必须先手动转成 `.ico`。）

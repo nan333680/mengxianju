@@ -48,11 +48,26 @@ function injectStyle() {
       border-left: 1px solid var(--line, #2a2a33);
       font-size: 13px;
     }
+    /* 标题栏（R12）：从一行字变成栏头 —— 左边标题，右边折叠箭头。
+       折叠箭头原先悬在两栏分界线上，现在归位到这里。 */
     #${RAIL_ID} .mxj-head{
-      flex: 0 0 auto; padding: 14px 16px 10px;
+      flex: 0 0 auto; padding: 10px 8px 8px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
       font-size: 11px; letter-spacing: .12em;
       color: var(--fg3, #7a7a8c);
     }
+    #${RAIL_ID} .mxj-head-slot{ display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+    /* 「‹ 此刻」：常驻态下从设置面板回到姿态面板。
+       它只是让 #view-drawer 失去 active（走 app.js 自己的 ✕ 那条路），
+       不调 showView('chat') —— 压栈会把返回键的历史搅乱。 */
+    #mxj-rail-back{
+      display: flex; align-items: center; gap: 3px;
+      margin: 0 6px 0 4px; padding: 4px 9px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--line, #2a2a33); background: transparent;
+      color: var(--fg3, #7a7a8c); font: inherit; font-size: 12px; line-height: 1.2;
+      transition: color .12s, background .12s;
+    }
+    #mxj-rail-back:hover{ color: var(--fg, #e6e6ee); background: rgba(255,255,255,.07); }
     #${RAIL_ID} .mxj-body{ flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px; }
     #${RAIL_ID} .mxj-row{
       display: flex; gap: 10px; align-items: baseline;
@@ -177,7 +192,10 @@ function mount() {
   injectStyle()
   const el = document.createElement('aside')
   el.id = RAIL_ID
-  el.innerHTML = '<div class="mxj-head">此刻</div><div class="mxj-body"></div><div class="mxj-foot"></div>'
+  el.innerHTML =
+    '<div class="mxj-head"><span class="mxj-head-t">此刻</span><span class="mxj-head-slot"></span></div>' +
+    '<div class="mxj-body"></div>' +
+    '<div class="mxj-foot"></div>'
   document.body.appendChild(el)
   syncRailVisible()
   window.addEventListener('resize', syncRailVisible)
@@ -236,6 +254,8 @@ function colwApply() {
   // 收起状态的 class 给 CSS 用：手柄要藏、折叠按钮要换位置和图标方向
   document.body.classList.toggle('mxj-l-collapsed', !!_colw.leftCollapsed)
   document.body.classList.toggle('mxj-r-collapsed', !!_colw.rightCollapsed)
+  // 收起后栏宽是 0，住在栏里的箭头会被裁没 —— 位置要跟着收起状态搬家
+  railTgHome(document.body.classList.contains(RAIL_SETTINGS))
 }
 
 // 抽屉打开 → 右栏至少 320；关闭 → 回到用户自己的值（重算一遍就是原值）
@@ -390,6 +410,75 @@ function colwToggleBoth() {
   console.log(TAG + ' toggle both collapsed=' + anyOpen)
 }
 
+// ── 右栏常驻：此刻 ↔ 设置（R12）────────────────────────────
+// 用户原话：「设置和其他放右边的拓展里，比现在那个小箭头好」。
+//
+// 状态只有一个真源：#view-drawer 有没有 .active。
+// body.mxj-rail-settings 是它的【镜像】，只给 CSS 用。
+// 不设第二个真源，是因为那一定会分叉：点了菜单跳到全屏页、drawer 失活、
+// 镜像类却还留着，回到抽屉时右栏是空的 —— 而那条路径不会有人手动去点。
+const RAIL_SETTINGS = 'mxj-rail-settings'
+
+// 折叠箭头只有一个 DOM。展开时住在当前那个标题栏里；
+// 收起时栏宽变 0，住在栏里就等于消失 —— 搬回 body 浮到窗口右上角，才点得回来。
+function railTgHome(settings) {
+  const b = document.getElementById('mxj-tg-right')
+  if (!b) return
+  let host
+  if (_colw.rightCollapsed) host = document.body
+  else if (settings) host = document.querySelector('#view-drawer .topbar')
+  else host = document.querySelector('#mxj-pose .mxj-head-slot')
+  if (host && b.parentNode !== host) host.appendChild(b)
+}
+
+function railSetSettings(on) {
+  document.body.classList.toggle(RAIL_SETTINGS, !!on)
+  railTgHome(!!on)
+  // 常驻态下右栏装的是系统界面，窄到 40px 每一项都被挤成竖排单字
+  if (on) ensureDrawerWidth(); else restoreAfterDrawer()
+}
+
+// 回此刻 = 走 app.js 自己的 ✕（goBack 弹栈 + drawer 失活）。
+// 不调 showView('chat')：那是压栈，返回键会变成「回到设置」，越点越深。
+function railBackToPose() {
+  const close = document.getElementById('btn-drawer-close')
+  if (close && typeof close.onclick === 'function') { close.click(); return }
+  // 兜底：bindWorldbook 还没跑过时 ✕ 上没有处理器
+  const dw = document.getElementById('view-drawer')
+  if (dw) dw.classList.remove('active')
+}
+
+function mountRailBack() {
+  const dw = document.getElementById('view-drawer')
+  if (!dw || document.getElementById('mxj-rail-back')) return
+  const top = dw.querySelector('.topbar')
+  if (!top) return
+  const b = document.createElement('button')
+  b.id = 'mxj-rail-back'
+  b.type = 'button'
+  b.title = '回到姿态面板'
+  b.textContent = '‹ 此刻'
+  b.addEventListener('click', railBackToPose)
+  top.insertBefore(b, top.firstChild)
+}
+
+// connect 那项是「和电脑配对」，在电脑上点进去是一座孤岛。
+// ⚠️ 按 data-wb-drawer 属性选，不按位置排 —— app.js:5576 那项上下还会挪。
+// ⚠️ 用 observer 而不是在打开抽屉那一处挂：renderDrawerMenu 有三个调用点
+//    （app.js:5627 开抽屉 / :19932 启动 / :23775 切语言后），漏一个就冒回来。
+function observeDrawerMenu() {
+  const menu = document.getElementById('drawer-menu')
+  if (!menu) return
+  const drop = () => {
+    const it = menu.querySelector('[data-wb-drawer="connect"]')
+    if (!it || it.classList.contains('mxj-drop')) return
+    it.classList.add('mxj-drop')
+    console.log(TAG + ' drawer: connect hidden')
+  }
+  new MutationObserver(drop).observe(menu, { childList: true })
+  drop()
+}
+
 function mountResizers() {
   if (document.getElementById('mxj-h-left')) return
   for (const side of ['left', 'right']) {
@@ -412,7 +501,9 @@ function mountResizers() {
     b.type = 'button'
     b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.7 3.6 5.6 8l4.1 4.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
     b.addEventListener('click', () => colwToggle('right'))
-    document.body.appendChild(b)
+    // R12：归位到标题栏。mount() 比这里先跑，槽位一定在。
+    const host = document.querySelector('#mxj-pose .mxj-head-slot') || document.body
+    host.appendChild(b)
   }
 
   const tip = document.createElement('div')
@@ -439,9 +530,12 @@ function mountResizers() {
       const on = _dw.classList.contains('active')
       if (on === _wasActive) return
       _wasActive = on
-      if (on) ensureDrawerWidth(); else restoreAfterDrawer()
+      railSetSettings(on)
     }).observe(_dw, { attributes: true, attributeFilter: ['class'] })
   }
+  mountRailBack()
+  observeDrawerMenu()
+
   // 关窗前补写一次。Chromium 的 localStorage 提交有延迟（实测拖完 7 秒后强杀仍然会丢），
   // 而用户拖完栏宽经常是【立刻】关窗口 —— 那条路径必须是安全的。
   window.addEventListener('pagehide', colwSave)

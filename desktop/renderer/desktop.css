@@ -72,7 +72,23 @@
   #view-drawer.active{ display:flex !important; }
   /* #mxj-pose 是 appendChild 到 body 的、DOM 顺序靠后，z-index 又都是 auto，
      不藏它就会反过来盖住设置页。 */
-  body:has(#view-drawer.active) #mxj-pose{ display:none !important; }
+  /* R12：右栏改成常驻壳 —— 栏框一直在，「此刻」和「设置面板」在栏内切换。
+     #mxj-pose 和 #view-drawer 都占 grid-column:3（:51），同时 display 会直接叠在一起，
+     所以两者永远只能有一个可见，而且必须是【同一处】判断，不能一边藏一边显。 */
+  body:has(#view-drawer.active) #mxj-pose,
+  body.mxj-rail-settings #mxj-pose{ display:none !important; }
+  body.mxj-rail-settings #view-drawer{ display:flex !important; }
+  /* 右栏两个标题栏必须一样高，否则「此刻 ↔ 设置」一切换，栏顶内容就上下跳 17px。
+     pose 的 .mxj-head 是 44（10+26+8），这里把抽屉 topbar 从手机的 61（10+40+10+1）
+     压到 44：✕ 是 40 的 icon-btn，上下各留 2。只在 ≥900px 生效，手机端一个字不动。 */
+  #view-drawer .topbar{ padding: 2px 8px; min-height: 44px; }
+  /* 「‹ 此刻」和抽屉自己的标题之间要留一道 —— 贴在一起会读成「‹ 此刻设置」 */
+  #mxj-rail-back{ margin: 0 10px 0 2px; }
+  /* 抽屉里「连接」那一项在桌面上没有对象（它是手机配电脑用的）。
+     只按属性标 class，不按位置删 —— 菜单项的顺序还会变，删位置迟早错位。
+     ⚠️ 用 class + !important 而不是内联 style：#drawer-menu 的 innerHTML
+        每次重绘都重建，内联样式盖不住 app.js 后续可能加的显示逻辑。 */
+  #drawer-menu [data-wb-drawer="connect"].mxj-drop{ display:none !important; }
 
   /* 左栏 240px：卡片里那两个控件都收掉。
      ⚠️ .badge「编辑」是【假按钮】—— 它不带 data-edit（app.js:15400），
@@ -240,11 +256,13 @@
   #mxj-colw-tip.sm{ background:#7e2b2b; border-color:rgba(255,120,120,.35); }
 
   /* ── 折叠按钮（判据 L6-L8）──────────────────────────────────
-     挂 body 而不是栏内：栏收起时 width 变 0，栏内的按钮会被 overflow:hidden 裁掉，
-     就再也点不回来了。具体位置由下面的 #mxj-tg-right 给（右栏顶部）。 */
+     R12 起它【不是】固定定位了：归位到当前右栏页的标题栏里（流内）。
+     收起态例外 —— 那时右栏 width 变 0，流内的按钮会被 overflow:hidden 裁掉，
+     所以 body.mxj-r-collapsed 下搬回 body 并浮到窗口右上角，否则点不回来。
+     搬家逻辑在 desktop-view.js 的 railTgHome()，这里只管两种形态的样式。 */
   .mxj-tg{
-    display:none; position:fixed; z-index:72;
-    width:26px; height:26px; padding:0;
+    display:none; z-index:72;
+    width:26px; height:26px; padding:0; flex:0 0 auto;
     align-items:center; justify-content:center;
     border-radius:8px; cursor:pointer;
     border:1px solid var(--line, #2a2a33);
@@ -263,7 +281,10 @@
      右上角才是「控制右边」的直觉位置。「−13」是按钮宽 26 的一半，让它正好骑在线上；
      不往右栏里挪，是因为右栏顶部有「此刻」标题，塞进去会打架。
      收起时 --mxj-right 变 0，left 自然变成 100%−13，正好贴窗口右缘。 */
-  #mxj-tg-right{ left: calc(100% - var(--mxj-right, 320px) - 13px); top:8px; bottom:auto; }
+  /* 收起态：栏宽 0，箭头搬回 body 并贴窗口右上角 —— 这是收回后唯一的展开入口 */
+  body.mxj-r-collapsed #mxj-tg-right{
+    position: fixed; right: 8px; top: 8px; left: auto; bottom: auto;
+  }
   /* 图标方向：默认指右（= 往右收），收起后翻成指左（= 往左展开）。
      用 scaleX 翻转同一个 path —— 两套 path 迟早会画歪一个。 */
   #mxj-tg-right svg{ transform: scaleX(-1); }
@@ -280,8 +301,11 @@
      所以打开「新建角色」之后左栏和聊天之间那条竖线还在。
      ⚠️ 不能误伤「阅读模式」和「写一场戏」：它们是【模式切换不是页面跳转】，
         那两个状态下 .active 仍然是 #view-chat，所以 :not(#view-chat) 不会命中它们。 */
-  body:has(.view.active:not(#view-chat)) .mxj-h,
-  body:has(.view.active:not(#view-chat)) .mxj-tg{ display:none !important; }
+  /* ⚠️ R12：必须再排掉 #view-drawer。常驻态下右栏就是设置面板，
+     它是 .active —— 不排掉的话箭头和手柄会被这条一起藏掉，
+     表现为「常驻了之后再也收不回栏」，而这看起来像是搬进标题栏搬丢了。 */
+  body:has(.view.active:not(#view-chat):not(#view-drawer)) .mxj-h,
+  body:has(.view.active:not(#view-chat):not(#view-drawer)) .mxj-tg{ display:none !important; }
 
   /* 收起的一侧不显示手柄 —— 否则能拖一个 0 宽的栏 */
   body.mxj-l-collapsed #mxj-h-left,

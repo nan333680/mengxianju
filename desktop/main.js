@@ -178,25 +178,43 @@ const HTTP_ROUTES = {
 
 // body 上限：全量快照可能到几 MB。不给上限的话它会慢慢把内存吃完，
 // 而且失败时不会有人知道原因。超限要回明确错误，别静默 truncate。
-const MAX_BODY = 8 * 1024 * 1024
+//
+// 8MB → 32MB。原来那个 8 是【拍的，没有实测依据】，而它挡住的是一堵会自己长高的墙：
+// 一条消息平均 300 字中文 ≈ 1.1KB，8MB ≈ 7300 条；重度用户几个月就到，
+// 而每次同步传的都是【全量】snapshot —— 一旦超过就永远 413，不是重试一下能过去的。
+// 32MB ≈ 3 万条，readBody 全读进内存也扛得住（这是本机/局域网 HTTP，不是公网服务）。
+// 只对 /mxj/* 有影响，其他路由 body 都很小。
+const MAX_BODY = 32 * 1024 * 1024
 
 function readBody(req, limit) {
   const cap = limit || MAX_BODY
   return new Promise((res) => {
-    let b = ''
+    // ⚠️ 必须按【Buffer 片段】累积，不能 `b += c`。
+    // 原来的写法每次都把 chunk 隐式 toString('utf8')，而 chunk 边界是按 64KB 切的 ——
+    // 一个三字节汉字被切在中间时，前半个 chunk 会解出 U+FFFD 替换字符，
+    // 后半个再解一次又是 U+FFFD。结果是**聊天正文被静默损坏**：
+    // 不报错、不 4xx、JSON 依然合法，用户只会发现记录里多了几个「�」。
+    // 只有几 MB 的同步请求会跨 chunk，发一条小消息是单 chunk 不会中招 ——
+    // 所以这是同步路径的 bug，不是全路由的。
+    //
+    // 判上限用 c.length：Buffer 的 length 就是字节数，O(1)。
+    // 别写 Buffer.byteLength(buf) —— 那是 O(n)，几十 MB 时整体变 O(n²)。
+    const chunks = []
+    let total = 0
     let over = false
     req.on('data', (c) => {
       if (over) return
-      b += c
+      chunks.push(c)
+      total += c.length
       // ⚠️ 这里【不能】req.destroy()：socket 一断，413 就发不出去，
       // 客户端看到的是网络错误（curl 报 HTTP 000），用户永远读不到「减量重传」那句提示。
-      // 不 destroy 的代价是把剩下的字节收完（over 之后不再累积），
-      // 换来的是 413 能送到 —— 同步是用户主动触发的，多收几 MB 可以接受。
-      if (b.length > cap) { over = true; b = ''; res({ __tooLarge: true, cap }) }
+      if (total > cap) { over = true; chunks.length = 0; res({ __tooLarge: true, cap }) }
     })
     req.on('end', () => {
       if (over) return
-      try { res(JSON.parse(b || '{}')) } catch (e) { res({ __badJson: true }) }
+      // 一次解码：跨 chunk 被切断的字节在这里由 Buffer.concat 重新拼好
+      const text = Buffer.concat(chunks).toString('utf8')
+      try { res(JSON.parse(text || '{}')) } catch (e) { res({ __badJson: true }) }
     })
     req.on('error', () => { if (!over) res({}) })
   })
@@ -222,6 +240,60 @@ function writeSyncConf(patch) {
     fs.mkdirSync(path.dirname(SYNC_CONF), { recursive: true })
     fs.writeFileSync(SYNC_CONF, JSON.stringify(Object.assign({}, cur, patch, { updatedAt: Date.now() }), null, 2))
   } catch (e) { log('[sync] 写配置失败：' + e.message) }
+}
+
+// ── 持久 syncKey（门2）──────────────────────────────────────
+// 配对是一次性 token 的事；配对成功之后，手机要能【反复】同步，
+// 否则每同步一次都得回电脑重新扫码，等于不能用。
+//
+// ⚠️ 存【签发时间 syncKeyAt】而不是过期时间：改 TTL 时老 key 跟着变，
+//    不用写迁移，也不会出现「文件里写着 2027 过期但代码改成 7 天」的错位。
+// ⚠️ 明文在 URL 里传（?k=）：同 WiFi 抓到就是长期可用。
+//    这是用可用性换来的代价，连接页必须写明「只在你自己的 WiFi 下用」。
+const SYNC_KEY_TTL = 30 * 24 * 3600 * 1000
+
+function issueSyncKey() {
+  const key = crypto.randomBytes(32).toString('hex')
+  const at = Date.now()
+  writeSyncConf({ syncKey: key, syncKeyAt: at })
+  log('[sync] 已签发 syncKey（30 天）')
+  return { key, at, expiresAt: at + SYNC_KEY_TTL }
+}
+
+function readSyncKey() {
+  const c = readSyncConf()
+  if (!c.syncKey || typeof c.syncKey !== 'string') return null
+  const at = Number(c.syncKeyAt) || 0
+  if (!at || Date.now() - at >= SYNC_KEY_TTL) return null
+  return { key: c.syncKey, at, expiresAt: at + SYNC_KEY_TTL }
+}
+
+// 撤销必须【真删字段】（判据 D5b）：只置空的话，下次读到空串还得额外判空，
+// 而且 sync.json 里躺着一个 "" 会让人以为「配过但坏了」。
+function revokeSyncKey() {
+  // ⚠️ 这里【不能】writeSyncConf —— 它是合并语义（Object.assign({}, cur, patch)），
+  // 而「删掉一个键」在合并语义里表达不出来：patch 里没有这个键，cur 里的旧值原样留下。
+  // 实测踩过：unpair 返回 ok 但 paired 仍是 true，旧 key 照样能同步（D5b/D7 就是抓这个的）。
+  // 「不传」不等于「删掉」。
+  const next = Object.assign({}, readSyncConf())
+  delete next.syncKey
+  delete next.syncKeyAt
+  next.updatedAt = Date.now()
+  try {
+    fs.mkdirSync(path.dirname(SYNC_CONF), { recursive: true })
+    fs.writeFileSync(SYNC_CONF, JSON.stringify(next, null, 2))
+  } catch (e) { log('[sync] 撤销写盘失败：' + e.message) }
+  log('[sync] syncKey 已撤销')
+}
+
+function syncPairStatus() {
+  const rec = readSyncKey()
+  return {
+    paired: !!rec,
+    expiresAt: rec ? rec.expiresAt : null,
+    daysLeft: rec ? Math.max(0, Math.ceil((rec.expiresAt - Date.now()) / 86400000)) : null,
+    path: SYNC_CONF
+  }
 }
 
 // ── 同步配对：一次性 token ────────────────────────────────
@@ -322,7 +394,9 @@ async function httpHandler(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1')
   const cors = {
     'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'x-mxj-key, content-type',
+    // x-mxj-sync-key 必须在这里列出来，否则浏览器在预检阶段就把带这个头的请求挡掉 ——
+    // 服务端收不到任何东西，表现是「同步永远失败但没有一个 4xx」。
+    'access-control-allow-headers': 'x-mxj-key, x-mxj-sync-key, content-type',
     'access-control-allow-methods': 'GET, POST, OPTIONS'
   }
   const send = (code, obj) => {
@@ -337,20 +411,49 @@ async function httpHandler(req, res) {
   const route0 = url.pathname.replace(/^\/mxj\/?/, '').replace(/\/$/, '').toLowerCase()
   if (route0 === 'sync') {
     if (req.method !== 'POST') return send(405, { ok: false, error: 'use-post' })
-    // ⚠️ 顺序是这个路由的全部重点（门3）：
-    //    peek（只读校验）→ readBody → 413 判断 → take（作废）
-    // 原来的写法是 take 在最前面，于是「超限 413 → 用户按提示减量重试 → token 已经烧掉了 → 401」，
-    // 提示和实际行为互相矛盾。readBody 自己有 MAX_BODY 上限，所以把作废挪后不会变成 DoS 面。
+    // 两种凭证走同一个路由，靠【位置】区分（跨端契约，四方确认过）：
+    //   header X-MXJ-Sync-Key: <持久 syncKey>   配过对的手机反复同步用
+    //   ?t=<一次性 pairToken>                    第一次扫码配对用，成功后换一个 syncKey
+    // header 优先且 ?t= 不消耗（否则一次手滑就把配对码烧了）。
+    //
+    // ⚠️ 持久凭证【不放在 URL 里】。URL 会进 req.url —— 任何一层调试日志、反代、
+    //    抓包工具都会把它完整打出来。凭证不该待在默认会被记录的位置。
+    const k = req.headers['x-mxj-sync-key']
     const t = url.searchParams.get('t')
-    if (!peekPairToken(t)) {
+    const byKey = !!(k && String(k).trim())
+    if (byKey) {
+      const rec = readSyncKey()
+      if (!rec || rec.key !== k) {
+        return send(401, { ok: false, error: 'bad-or-expired-syncKey', hint: '配对已失效或超过 30 天，回桌面重新扫一次码' })
+      }
+    } else if (!peekPairToken(t)) {
+      // ⚠️ 顺序是这个路由的另一个重点（门3）：
+      //    peek（只读校验）→ readBody → 413 判断 → take（作废）
+      // 原来 take 在最前面，于是「超限 413 → 用户按提示减量重试 → token 已经烧掉了 → 401」。
       return send(401, { ok: false, error: 'bad-or-used-token', hint: '配对链接一次性、5 分钟过期，重新生成一个' })
     }
     const body = await readBody(req)
-    if (body && body.__tooLarge) return send(413, { ok: false, error: 'payload-too-large', capMB: Math.round(MAX_BODY / 1048576), hint: '用 snapshot({limit}) 减量（这个 token 还能用，换个小的直接重发）' })
+    // ⚠️ 413 必须说清「这次一条都没同步」。减量重发是客户端的事，
+    // 而减量意味着【只同步最近 N 条】—— 服务端没拿到的那部分它根本不知道存在，
+    // 合并结果就是不完整的。不说这一句，用户会以为同步完了。
+    if (body && body.__tooLarge) return send(413, {
+      ok: false, error: 'payload-too-large',
+      processed: false,
+      capMB: Math.round(MAX_BODY / 1048576),
+      hint: '这次一条都没同步（服务端没收到完整快照）。用 snapshot({limit}) 减量后重发 —— 这个 token 还能用；但减量意味着【只同步最近 N 条】，更早的还在手机上，界面上要说明，别让它看起来像全同步完了'
+    })
     if (body && body.__badJson) return send(400, { ok: false, error: 'bad-json' })
     if (!body || !body.snapshot) return send(400, { ok: false, error: 'missing-snapshot', want: '{snapshot:{...}}' })
-    if (!takePairToken(t)) return send(401, { ok: false, error: 'bad-or-used-token' })
+    if (!byKey && !takePairToken(t)) return send(401, { ok: false, error: 'bad-or-used-token' })
     const r = await callSync(body.snapshot)
+    if (r.ok && !byKey) {
+      // 配对成功 → 顺带签发持久 syncKey。之后手机用 ?k= 同步，不用再扫码。
+      // 重新配一次会覆盖旧的：单设备模型，手机丢了就重配，比多设备管理简单也安全。
+      const issued = issueSyncKey()
+      return send(200, Object.assign({}, r, { syncKey: issued.key, syncKeyExpiresAt: issued.expiresAt }))
+    }
+    // ⚠️ ?k= 的响应里【不回】syncKey —— 每次同步都回传一次凭证，
+    //    等于把它撒进抓包、日志、手机前端的每一个角落。
     return send(r.ok ? 200 : 500, r)
   }
 
@@ -411,7 +514,7 @@ async function stopHttp() {
 function syncOnlyHandler(req, res) {
   const cors = {
     'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'x-mxj-key, content-type',
+    'access-control-allow-headers': 'x-mxj-key, x-mxj-sync-key, content-type',
     'access-control-allow-methods': 'GET, POST, OPTIONS'
   }
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -520,6 +623,14 @@ function initHttp() {
     writeSyncConf({ prefer: v })
     log('[sync] prefer = ' + v)
     return { ok: true, prefer: v }
+  })
+
+  // 门2：配对状态查询 + 解除配对。
+  // 「解除配对」必须一击生效且立刻可见 —— 状态行不能等下次同步才发现已撤销。
+  ipcMain.handle('sync:status', () => syncPairStatus())
+  ipcMain.handle('sync:unpair', () => {
+    revokeSyncKey()
+    return Object.assign({ ok: true }, syncPairStatus())
   })
 
   ipcMain.handle('sync:pair', async () => {

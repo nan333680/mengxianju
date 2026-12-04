@@ -781,7 +781,11 @@ function renderHttpPanel(st) {
     '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>' +
     '<div class="mxj-hp-row" id="mxj-gen-usage">今天已用 — 次</div>' +
     '<div class="mxj-hp-row" id="mxj-gen-limit">每小时 <input class="mxj-num" id="mxj-limit-hour" type="number" min="1" max="999"> 次 · 每天 <input class="mxj-num" id="mxj-limit-day" type="number" min="1" max="9999"> 次</div>' +
-    (on ? '<div class="mxj-hp-row" style="margin-top:12px"><button class="mxj-hp-btn" id="mxj-sync-pair">生成同步配对链接</button></div>' : '') +
+    (on ? '<div class="mxj-hp-row" style="margin-top:12px">' +
+      '<button class="mxj-hp-btn" id="mxj-sync-pair">生成同步配对链接</button>' +
+      '<button class="mxj-hp-btn" id="mxj-sync-unpair">解除配对</button>' +
+      '</div>' : '') +
+    (on ? '<div class="mxj-hp-row" id="mxj-sync-status">配对状态：读取中…</div>' : '') +
     (on ? '<div id="mxj-sync-out"></div>' : '')
 
   const tog = document.getElementById('mxj-hp-toggle')
@@ -829,6 +833,29 @@ function renderHttpPanel(st) {
           '（上限 ' + u.limitDay + '/天、' + u.limitHour + '/小时）'
       } catch (e) { ue.textContent = '用量读取失败' }
     })()
+  }
+
+  // ── 门2：配对状态 + 解除配对 ──────────────────────────
+  // 「解除配对」必须一击生效且状态行立刻变「未配对」——
+  // 不能等下次同步才发现已撤销，那中间可能已经同步过一轮了。
+  const stEl = document.getElementById('mxj-sync-status')
+  const refreshSyncStatus = async () => {
+    if (!stEl) return
+    try {
+      const s = await window.mxjBridge.sync.status()
+      stEl.innerHTML = s && s.paired
+        ? '配对状态：<b style="color:#7ed957">已配对</b> · 还有 ' + s.daysLeft + ' 天到期（过期后要重新扫码）'
+        : '配对状态：未配对'
+    } catch (e) { stEl.textContent = '配对状态读取失败' }
+  }
+  refreshSyncStatus()
+  const unp = document.getElementById('mxj-sync-unpair')
+  if (unp) unp.onclick = async () => {
+    unp.disabled = true
+    try {
+      await window.mxjBridge.sync.unpair()
+      await refreshSyncStatus()
+    } finally { unp.disabled = false }
   }
 
   const sp = document.getElementById('mxj-sync-pair')

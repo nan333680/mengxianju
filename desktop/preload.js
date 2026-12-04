@@ -25,7 +25,11 @@ contextBridge.exposeInMainWorld('mxjBridge', {
     /** 生成一次性配对链接：{ok, primary, all:[{ip,name,virt,url}], token, port, ttlSec, firewallHint} */
     pair: () => ipcRenderer.invoke('sync:pair'),
     /** 读/写「首次同步以哪边为主」。设备级，不进 kv。v 省略 = 读 */
-    prefer: (v) => ipcRenderer.invoke('sync:prefer', v)
+    prefer: (v) => ipcRenderer.invoke('sync:prefer', v),
+    /** { paired, expiresAt, daysLeft, path } —— 已经配对过没有、还有几天 */
+    status: () => ipcRenderer.invoke('sync:status'),
+    /** 解除配对：真删 sync.json 里的 syncKey，手机下次同步立即 401 */
+    unpair: () => ipcRenderer.invoke('sync:unpair')
   },
   app: {
     /** { version, dataDir, platform } —— agent 和设置页都要 */

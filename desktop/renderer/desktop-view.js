@@ -373,17 +373,18 @@ function mountResizers() {
     el.addEventListener('pointerdown', (e) => onResizerDown(e, side, el))
     document.body.appendChild(el)
   }
-  // 折叠按钮：栏排满了，只能放到底部空白处（bottom:56px，见 desktop.css）。
-  // 挂 body 不挂栏内 —— 栏收起时 width:0，栏内的按钮会跟着被裁掉，就再也点不回来了。
-  for (const side of ['left', 'right']) {
+  // 折叠按钮：只剩右栏这一个。
+  // 左栏的入口改成了顶栏的 ☰ —— 它本来就在最左边，用户对它的直觉就是「控制左边」，
+  // 比底部一个无背景的裸箭头合理。两个入口同时存在只会让人分不清哪个管哪边。
+  // ⚠️ 右栏那个【不能删】：右栏没有对应的顶栏按钮（⚙ 是设置抽屉），
+  //    删了它就只剩 Ctrl+Alt+B 一个入口，用户没法单独收右栏。
+  {
     const b = document.createElement('button')
-    b.id = 'mxj-tg-' + side
+    b.id = 'mxj-tg-right'
     b.className = 'mxj-tg'
     b.type = 'button'
-    // 图标：一个左指箭头。左栏按钮直接用它（= 往左收），右栏按钮 scaleX(-1)
-    // 变成右指（= 往右收）。方向靠 CSS transform，不靠两套 path，少一处就能改反。
     b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.7 3.6 5.6 8l4.1 4.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-    b.addEventListener('click', () => colwToggle(side))
+    b.addEventListener('click', () => colwToggle('right'))
     document.body.appendChild(b)
   }
 
@@ -403,6 +404,46 @@ function mountResizers() {
   // 而用户拖完栏宽经常是【立刻】关窗口 —— 那条路径必须是安全的。
   window.addEventListener('pagehide', colwSave)
   window.addEventListener('beforeunload', colwSave)
+  // ── ☰ 重映射（判据 N1 / N2）────────────────────────────
+  // 三栏模式下 #btn-chars 的语义失效：它的 onclick 是 showView('chars')，
+  // 而左栏本来就一直显示 —— 点了零视觉变化，还把 active 卡在 #view-chars 上。
+  // 从那一刻起没有任何按钮能把 active 切回 #view-chat（← 的 goBack 栈是空的），
+  // 一旦缩回 <900px 就变成"卡在角色列表页出不来"。
+  //
+  // 所以 ≥900px 时把它改成「收起/展开左栏」。窗口模式一个字都不碰。
+  document.addEventListener('click', (e) => {
+    if (window.innerWidth < RAIL_MIN_W) return
+    const btn = e.target && e.target.closest ? e.target.closest('#btn-chars') : null
+    if (!btn) return
+    // setView('chars') 是【程序】在点这个按钮，必须走原逻辑 ——
+    // 否则控制桥的「切到角色列表」会变成「把左栏收起来」。
+    if (_mxjProgrammatic) return
+    e.preventDefault()
+    e.stopPropagation()          // 捕获阶段拦下，目标上的 onclick 收不到
+    colwToggle('left')
+  }, true)
+
+  // ── 跨 900px 时对齐 active（判据 N5）──────────────────
+  // 即使改了 ☰，active 仍可能被别的路径带到 #view-chars：
+  // 设置抽屉里的「角色列表」菜单项就是一条（上一轮 G2 验过它能切过去）。
+  // 跨过边界那一下如果 active 停在别的视图上，就点当前角色的卡切回来 ——
+  // 那张卡绑的是 selectChar + resetTo('chat')（app.js:15412），等于「回聊天」。
+  //
+  // ⚠️ 只在【跨越】那一下跑，不是每次 resize 都跑：
+  //    否则拖动窗口边缘会在每一帧重新渲染整个消息区。
+  let _lastW = window.innerWidth
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth
+    const crossed = (_lastW < RAIL_MIN_W) !== (w < RAIL_MIN_W)
+    _lastW = w
+    if (!crossed || w < RAIL_MIN_W) return
+    const act = document.querySelector('.view.active')
+    if (!act || act.id === 'view-chat') return
+    const cur = document.querySelector('#view-chars .char-card.on')
+    console.log(TAG + ' 跨边界：active=' + act.id + ' 卡=' + (cur ? cur.dataset.id : 'none'))
+    if (cur) cur.click()
+  })
+
   console.log(TAG + ' resizers mounted ' + JSON.stringify(_colw))
   // 窗口太窄的时候三栏会显得挤 —— 这是窗口问题不是排版问题，所以只提示不干预。
   // 绝不自动改用户窗口大小：那是替他做决定，而且他可能是有意的。
@@ -826,6 +867,14 @@ async function setChar(id) {
   return { ok: false, reason: 'timeout', charId: id }
 }
 
+// 程序点 vs 用户点。setView() 也用 btn.click()，而 #btn-chars 在 ≥900px 时
+// 被上下文里那个捕获监听改成了「折叠左栏」—— 不打标记的话，
+// 控制桥的 setView('chars') 会变成把左栏收起来。
+//
+// 为什么不用 e.isTrusted 区分：合成事件的 isTrusted 恒为 false，
+// 而测试也全是合成事件 —— 用它做判据等于让这条路径永远测不到。
+let _mxjProgrammatic = 0
+
 async function setView(name) {
   const target = name === 'chars' ? 'view-chars' : name === 'chat' ? 'view-chat' : null
   if (!target) return { ok: false, reason: 'unsupported-view', asked: name, supported: ['chat', 'chars'] }
@@ -834,7 +883,8 @@ async function setView(name) {
   // 不直接改 class —— 改了会和 app.js 的内部状态不同步。
   const btn = document.getElementById(target === 'view-chars' ? 'btn-chars' : 'btn-chars-back')
   if (!btn) return { ok: false, reason: 'no-entry', asked: name }
-  btn.click()
+  _mxjProgrammatic++
+  try { btn.click() } finally { _mxjProgrammatic-- }
   for (let i = 0; i < 30; i++) {
     await sleep(100)
     if (viewName() === target) return { ok: true, view: target }

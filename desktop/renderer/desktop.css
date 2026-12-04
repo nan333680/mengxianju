@@ -206,17 +206,20 @@
     border-color:rgba(255,255,255,.2);
   }
   .mxj-tg svg{ width:16px; height:16px; }
-  /* 左栏：贴着左栏右缘。收起后贴屏幕左边，否则按钮跟着 0 宽的栏跑到负坐标。 */
-  #mxj-tg-left{ left: calc(var(--mxj-left, 240px) - 32px); }
-  body.mxj-l-collapsed #mxj-tg-left{ left: 8px; }
-  /* 右栏：镜像 */
+  /* 只剩右栏这一个（左栏的入口搬到了顶栏 ☰，见 desktop-view.js 的捕获拦截）。
+     贴着右栏左缘；收起后贴屏幕右边，否则按钮跟着 0 宽的栏跑到画布外。 */
   #mxj-tg-right{ left: calc(100% - var(--mxj-right, 320px) + 8px); }
   body.mxj-r-collapsed #mxj-tg-right{ left: calc(100% - 34px); }
-  /* 图标方向：左栏按钮默认指左（收起），收起后翻成指右（展开）；右栏反过来。
+  /* 图标方向：默认指右（= 往右收），收起后翻成指左（= 往左展开）。
      用 scaleX 翻转同一个 path —— 两套 path 迟早会画歪一个。 */
   #mxj-tg-right svg{ transform: scaleX(-1); }
-  body.mxj-l-collapsed #mxj-tg-left svg{ transform: scaleX(-1); }
   body.mxj-r-collapsed #mxj-tg-right svg{ transform: none; }
+
+  /* ── 三栏下 ← 没有意义（判据 N3）──────────────────────
+     #btn-chars-back 的 onclick 是 goBack()，而三栏模式下没有「上一步」这回事：
+     左栏一直显示、中栏一直显示，视觉上从来没有"跳走"过。
+     窗口模式（<900px）保持原样。 */
+  #btn-chars-back{ display:none !important; }
 
   /* ── 全屏页要收起自己搭的固定定位件（BUG-3）──────────────
      手柄 .mxj-h 是 position:fixed 挂在 body 上，不参与 .view 的显隐切换，
@@ -281,10 +284,10 @@
   /* 三栏都常显时，只有一栏有左缘阴影会显脏 */
   .view.active::after{ display:none !important; }
 
-  /* 侧栏常驻后，手机上的返回按钮在这里没有意义 */
-  #view-chat .topbar .icon-btn[data-i18n-en-title="Character"]{
-    /* 保留：点它仍然能滚到角色列表（见 README「CSS 解决不了的两件事」） */
-  }
+  /* ⚠️ 顶栏最左那个按钮（#btn-chars，图标 ☰）在这一版里【语义变了】：
+     ≥900px 时它收起/展开左栏，<900px 时保持原来的「打开角色列表」。
+     重映射写在 renderer/desktop-view.js 的捕获监听里，这里不要给它写样式 ——
+     它现在没有任何"看起来像抽屉按钮"的视觉处理，也不需要。 */
 }
 
 /* ══ 滚动条：全局，不在 @media 内 ════════════════════════════
@@ -299,16 +302,20 @@
    聊天背景图是用户自己换的。固定色要么在某些图上彻底消失，要么和主题打架；
    半透明白叠在什么背景上都协调，「会变暗」正是它在浅色底上的行为。
 
-   10px 热区 + 3px 透明边 = 视觉 4px（M8：不挡内容）。 */
-::-webkit-scrollbar{ width:10px; height:10px; }
+    12px 热区，视觉宽度见下面的取整说明。
+   用户 0.0.10-5 反馈：「hover 会略变亮，但视觉太窄，难选中」—— 所以从 10 加到 12。 */
+::-webkit-scrollbar{ width:12px; height:12px; }
 ::-webkit-scrollbar-track{ background:transparent; }
 ::-webkit-scrollbar-thumb{
-  background:rgba(255,255,255,.16);
-  border-radius:5px;
-  /* ⚠️ 3.5 不是随手写的：Chromium 会把伪元素的 border 按 devicePixelRatio 取整，
-     写 3px 在 150% 缩放的屏上算出来是 2.6667px，视觉宽变成 10−5.33 = 4.67，
-     超出 M8 的「视觉 ≤4px」。3.5 取整后是 3.33，视觉 3.33px。 */
-  border:3.5px solid transparent;
+  background:rgba(255,255,255,.18);
+  border-radius:6px;
+  /* ⚠️ 这里是 3px，但 150% 缩放下 getComputedStyle 读出来是 2.6667px。
+     Chromium 会按 devicePixelRatio 对伪元素的 border 取整（3×1.5=4.5 → 4 物理像素
+     → 回算 2.6667 CSS px）。所以【视觉宽 = 12 − 2×2.6667 = 6.67px】，不是 6px。
+     想精确 6 只能让物理 border 是 4.5px —— 做不到，物理像素是整数。
+     3.5px 反而更窄（取整到 5 物理 = 3.33 CSS → 视觉 5.33），这正是上一版视觉只有
+     3.33 的原因。这一版宁可偏宽也不要偏窄。 */
+  border:3px solid transparent;
   background-clip:padding-box;
 }
 ::-webkit-scrollbar-thumb:hover{
@@ -316,3 +323,13 @@
   background-clip:padding-box;
 }
 ::-webkit-scrollbar-corner{ background:transparent; }
+
+/* ── 窄窗口再压一次顶栏（判据 N7）────────────────────────
+   三栏刚好成立的那一档（900–1100）窗口最金贵，47px 的顶栏占得太实在。
+   内容高 43px，上下 padding 归零后就是 43px。
+   ⚠️ 上限卡在 1100：再宽下去内容会显得贴边，用户报的是"非全屏时显得厚"。
+   ⚠️ 必须带 (min-width:900px)：<900 是手机布局，那套顶栏有返回键，
+      压扁了会挤到不该碰的地方。 */
+@media (min-width: 900px) and (max-width: 1100px){
+  #view-chat .topbar{ padding-top:0; padding-bottom:0; }
+}

@@ -885,6 +885,9 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     await injectDesktopCss(win)
+    // 挂在这个事件上而不是只在 loadURL 后调一次：页面 reload 会把注入的样式清掉，
+    // 而 www 里有两条真实的 reload 路径（恢复备份 / 清空数据）。
+    win.webContents.on('did-finish-load', () => { injectDesktopCss(win) })
 
   if (!HEADLESS) return   // 正式模式：交给窗口，用户关窗才退
 
@@ -1746,13 +1749,24 @@ if (!app.requestSingleInstanceLock()) {
 // ⚠️ 路径一改必须重跑完整回归：注入时序（排在 style.css 之前）可能变，
 // 那个 !important 的必要性也要重验。改错了不会报错，只会「样式没生效」。
 const CSS_PATH = path.join(__dirname, 'renderer', 'desktop.css')
+// insertCSS 的结果【跟着页面走】：页面一 reload，注入的样式表就没了。
+// 而 www/js/app.js 里有两处真实的 location.reload() —— 恢复备份（:22065）和
+// 清空数据（:23089）。用户在那两个地方点完，桌面三栏布局会当场退回手机版，
+// 而且看起来像"软件坏了"，因为窗口没变、东西全挤到一列里。
+// 所以注入必须挂在 did-finish-load 上，每次加载都重新来一遍。
+let _cssKeys = []
+
 async function injectDesktopCss(win) {
   try {
     if (!fs.existsSync(CSS_PATH)) { log('[ui] renderer/desktop.css 不存在：' + CSS_PATH); return }
-    await win.webContents.insertCSS(fs.readFileSync(CSS_PATH, 'utf8'))
+    // 先摘掉上一次注入的 —— 页面没换时重复 insertCSS 会叠第二份同样规则，
+    // 值虽然一样，但每 reload 一次就多攒一份，最后谁也说不清哪条在生效。
+    for (const k of _cssKeys) { try { await win.webContents.removeInsertedCSS(k) } catch (e) {} }
+    _cssKeys = []
+    _cssKeys.push(await win.webContents.insertCSS(fs.readFileSync(CSS_PATH, 'utf8')))
     // 气泡宽度实验（--bub=76|88）：style.css:145 是 76%，这里用更高特异性 + !important 压过它
     if (BUB) {
-      await win.webContents.insertCSS('#messages .msg .bub{ max-width:' + BUB + '% !important; }')
+      _cssKeys.push(await win.webContents.insertCSS('#messages .msg .bub{ max-width:' + BUB + '% !important; }'))
       log('[ui] bub override = ' + BUB + '%')
     }
     log('[ui] desktop.css injected')

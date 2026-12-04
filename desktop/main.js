@@ -447,12 +447,12 @@ async function httpHandler(req, res) {
     if (!byKey && !takePairToken(t)) return send(401, { ok: false, error: 'bad-or-used-token' })
     const r = await callSync(body.snapshot)
     if (r.ok && !byKey) {
-      // 配对成功 → 顺带签发持久 syncKey。之后手机用 ?k= 同步，不用再扫码。
+      // 配对成功 → 顺带签发持久 syncKey。之后手机带 X-MXJ-Sync-Key 头同步，不用再扫码。
       // 重新配一次会覆盖旧的：单设备模型，手机丢了就重配，比多设备管理简单也安全。
       const issued = issueSyncKey()
       return send(200, Object.assign({}, r, { syncKey: issued.key, syncKeyExpiresAt: issued.expiresAt }))
     }
-    // ⚠️ ?k= 的响应里【不回】syncKey —— 每次同步都回传一次凭证，
+    // ⚠️ 带 header 同步的响应里【不回】syncKey —— 每次同步都回传一次凭证，
     //    等于把它撒进抓包、日志、手机前端的每一个角落。
     return send(r.ok ? 200 : 500, r)
   }

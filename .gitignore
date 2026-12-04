@@ -73,6 +73,9 @@ _recheck.log
 # ---- ci-precheck 生成的临时副本（跑完自己删；两个实例并发跑时会互相留下残渣）----
 e2e/cipre-*.mjs
 
+# 桌面端打包日志（每次 electron-builder 重写）
+desktop/build.log
+
 # ---- 回归 runner 的临时产物（每跑一次就变）----
 tools/.e2e-report.txt
 tools/.v2-progress.txt

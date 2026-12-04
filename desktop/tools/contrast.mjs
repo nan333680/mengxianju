@@ -77,11 +77,15 @@ for (let gy = 0; gy < 3; gy++) {
     const tAvgB = top.reduce((s, e) => s + e.c[2], 0) / top.length
     // 背景：中位数
     const med = arr[Math.floor(n / 2)].c
+    const tRGB = [Math.round(tAvg), Math.round(tAvgG), Math.round(tAvgB)]
     cells.push({
       cell: gx + ',' + gy,
-      text: [Math.round(tAvg), Math.round(tAvgG), Math.round(tAvgB)],
+      text: tRGB,
       bg: med,
-      ratio: Number(cr([tAvg, tAvgG, tAvgB], med).toFixed(2)),
+      // BG2 用的就是这个 textLum：同一位置「有描边」和「无描边」两次采样的比值
+      // 必须 ≤ 0.10 —— 它测的是描边渗进文字本体多少，不是可读性。
+      textLum: Number(rel(...tRGB).toFixed(4)),
+      ratio: Number(cr(tRGB, med).toFixed(2)),
     })
   }
 }

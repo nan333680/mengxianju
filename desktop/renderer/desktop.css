@@ -117,10 +117,14 @@
      ⚠️ K3「正文铺满」= max-width 100%。原来是 88%，那是给气泡留白的；
         气泡没了以后 88% 只会在右边凭空缺一块，比原来更难看。 */
 
-  /* 行式靠名字和时间区分谁在说话，不靠左右对齐 —— 所以 me 也要靠左。
-     style.css:137 是 flex-direction:row-reverse（把气泡推到右边）。 */
+  /* ⚠️ 这里原来有一条 `#view-chat #messages .msg.me{ flex-direction:row; }`，
+     理由是「行式靠名字和时间区分谁在说话，不靠左右对齐」。
+     那个理由只说明左右对齐不是【必要】条件，推不出应该【去掉】它 ——
+     版式（去气泡）和对齐（左右分栏）是两个正交的维度，QQ 同时满足两者。
+     手机端 style.css:137 一直是 row-reverse，桌面端把它覆盖成全左，
+     结果同一份 www/、同一批消息，两个壳看到两种版式。**这是缺陷，不是风格。**
+     所以 .me 的 row-reverse 交还给 style.css，这里只去掉垂直对齐的差异。 */
   #view-chat #messages .msg{ align-items:flex-start; }
-  #view-chat #messages .msg.me{ flex-direction:row; }
 
   #view-chat #messages .bub{
     max-width:100% !important;
@@ -197,12 +201,17 @@
     position:absolute; top:0; left:40px; margin:0;
     font-size:11px; line-height:18px; color:var(--fg3, #7a7a8c);
   }
-  /* 剧情时间：从气泡右下角搬到正上方右侧。它一直在 .t 里（story-time），
-     只是位置不对 —— 这一步是搬运，不是新增。 */
+  /* 剧情时间：从气泡右下角搬到正上方。它一直在 .t 里（story-time），
+     只是位置不对 —— 这一步是搬运，不是新增。
+     ai 靠右（right:0），me 靠左（left:0）——
+     me 恢复 row-reverse 之后头像在右边，right:0 正好压在头像上（ME1）。
+     两边都放在气泡【上方】，因为气泡是 max-width:100% 且由内容撑开，
+     长消息时它铺满整行、外侧没有空间，时间没有地方可放。 */
   #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{
     position:absolute; top:0; right:0; margin:0;
     font-size:11px; line-height:18px;
   }
+  #view-chat #messages:not(.reading) .msg.me .bub .t .story-time{ right:auto; left:0; }
 
   /* ── 拖拽调栏宽（判据 K5 / K6 / K7）────────────────────────
      手柄 fixed 在列边界上，位置直接跟着 CSS 变量走，不改 grid 硬编码。

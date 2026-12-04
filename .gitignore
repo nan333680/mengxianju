@@ -119,3 +119,4 @@ _backup_b*/
 # py_compile 生成物（tools/serve-and-shutdown.py 校验时留下）
 __pycache__/
 *.pyc
+desktop/tools/_*.png

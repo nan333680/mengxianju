@@ -108,14 +108,17 @@
      与 min-height 不冲突：实际高度 = max(85, autoGrow 的高度)。 */
   #input{ min-height:85px !important; }
 
-  /* ── 去气泡：改成行式排版（判据 K1 / K3）────────────────────
-     梦弦居的消息结构本来就是「头像 + 正文」（app.js:2696 msgHtml：
-     .msg > .av + .bub），和酒馆一样 —— 只是外面套了层气泡皮。
-     桌面端把皮剥掉：头像留着，正文直接排进列里。
-     手机端一个字不动，这一整层只在 @media (min-width:900px) 内。
+  /* ── 气泡：交还给 style.css（0.0.10-14）────────────────────
+     这里曾经有一段「去气泡改行式」（判据 K1 / K3），把 .bub 的
+     background / border / border-radius / padding 四样全用 !important 抹平。
 
-     ⚠️ K3「正文铺满」= max-width 100%。原来是 88%，那是给气泡留白的；
-        气泡没了以后 88% 只会在右边凭空缺一块，比原来更难看。 */
+     后果不是「桌面端不要气泡」，而是【一个还挂在设置界面上的滑杆被单方面废掉】：
+     --bubble-alpha 只作用在 background 和 border 上（style.css:146-147、:151），
+     这两条被抹平后，把滑杆从 0 拖到 100，屏幕上不会有任何变化。
+     控件没消失，所以谁都没把它当成版式选择 —— 用户报上来的原话是「改了没用」。
+     一条命令可以删掉一个功能，但删不掉它在界面上留下的那个把手。
+
+     气泡回来，滑杆跟着回来。下面那组「气泡没了要逐条还原的 me 配色」也一并不需要了。 */
 
   /* ⚠️ 这里原来有一条 `#view-chat #messages .msg.me{ flex-direction:row; }`，
      理由是「行式靠名字和时间区分谁在说话，不靠左右对齐」。
@@ -126,36 +129,9 @@
      所以 .me 的 row-reverse 交还给 style.css，这里只去掉垂直对齐的差异。 */
   #view-chat #messages .msg{ align-items:flex-start; }
 
-  #view-chat #messages .bub{
-    max-width:100% !important;
-    background:none !important;
-    border:0 !important;
-    border-radius:0 !important;
-    padding:0 !important;
-  }
-
-  /* me 的配色原本是照着「亮紫气泡底」调的（style.css:190/194/195/898/911/914/933-935）：
-     白字、半透明白边、半透明白分割线。气泡一没，这些在深色主题下糊成一团、
-     在浅色主题下直接隐形 —— 逐条还原成 ai 那一套。
-     ⚠️ 必须逐条写，不能用 .msg.me .bub{ color:inherit } 一把抹平：
-        .t .tk / .tag-chip / .ww 都自己写了 color，继承管不到它们。 */
-  #view-chat #messages .msg.me .bub{ color:var(--fg) !important; }
-  #view-chat #messages .msg.me .bub .t{ color:var(--fg3) !important; }
-  #view-chat #messages .msg.me .bub .t .tk{ color:var(--fg3) !important; opacity:.72 !important; }
-  #view-chat #messages .msg.me .bub .t .tk i{ color:var(--fg2, var(--fg3)) !important; }
-  #view-chat #messages .msg.me .bub .more-btn{ color:var(--pri2) !important; }
-  #view-chat #messages .msg.me .bub .tag-chip{
-    color:var(--pri2) !important;
-    border-color:color-mix(in srgb, var(--pri2) 28%, transparent) !important;
-    background:color-mix(in srgb, var(--pri2) 12%, transparent) !important;
-  }
-  #view-chat #messages .msg.me .bub .ww{ border-top-color:var(--line) !important; }
-  #view-chat #messages .msg.me .bub .ww summary{ color:var(--fg3) !important; }
-  #view-chat #messages .msg.me .bub .ww-row{ color:var(--fg) !important; }
-
-  /* 行与行之间靠留白分隔，不再靠气泡边界。14px 是气泡时代的间距，
-     没了气泡以后太挤 —— 且正文行高 1.6 需要有更大的段间差才分得清「换人说了」。 */
-  #view-chat #messages{ gap:18px; }
+  /* 行间距回到气泡时代：气泡自己带 9px 上下内边距，段与段之间不需要再靠 gap 撑。
+     18px 是无气泡行式为「换人说了」硬凑出来的分隔，气泡回来就不再是必需品。 */
+  #view-chat #messages{ gap:14px; }
 
   /* ── 名字 + 时间行：全部绝对定位到 .bub 上方，零 DOM 插入 ──────
      为什么不插 DOM：renderMessages() 开头无条件 box.innerHTML = ''（app.js:2928），
@@ -182,10 +158,13 @@
   #view-chat #messages:not(.reading) .msg:not(.narr) .bub{ margin-top:18px; }
 
   /* ── 正文描边（判据 BG3）──────────────────────────────────
-     去气泡的代价：文字不再自带底色，直接和用户自己放的立绘抢对比度。
-     Telegram / Discord 的行式能成立是因为它们的聊天区是纯色背景，
-     梦弦居的 #chat-bg 是高对比高细节的立绘 —— 这两件事互斥。
-     给文字加一圈暗色光晕：背景再亮，字的轮廓也还是被暗边勾出来。
+     气泡回来了（见上面「气泡：交还给 style.css」），所以描边不再是「无底色的补偿」，
+     而是 --bubble-alpha 这个滑杆的随动件：
+       拖到 100 → .bub 底色 rgb(35,38,53) 挡在中间，黑晕落在底色上，看不见；
+       拖到 0   → 底色变 rgba(35,38,53,0)（实测），文字直接压立绘，
+                  这圈暗边是唯一把字形从高对比背景里勾出来的东西。
+     **这个滑杆的 0 端能不能用，就取决于这一行还在不在。**
+     所以它不能跟着「去气泡」一起删 —— 删了等于让滑杆只在上半段有效。
 
      ⚠️ 可读性【没有自动判据】，这是已知并接受的缺口，不要再造第三条。
         BG1（文字色 vs 背景色 ≥4.5）测的是中心色差，描边改的是边缘；
@@ -355,6 +334,25 @@
     padding-left: max(24px, calc((100% - 808px) / 2 + 24px));
     padding-right: max(34px, calc((100% - 808px) / 2 + 34px));
   }
+
+  /* ⚠️ 顶栏左侧【不跟正文】居中 —— 只有它这一条，输入框不在此列。
+     上面那条 padding-left 是为了让顶栏内容和正文左缘对齐，那个目标本身是错的：
+     正文该居中（一行 37 个字，太宽读不动），可 ☰ 是【功能入口】不是内容，
+     它离窗口边缘多远不该由正文宽度决定。
+
+     实测（--debug-port 连进去量的，三档窗口 × 改前改后）：
+       窗口 1707 / 中栏 1133 → ☰ 距左缘 186.7 → 20     （用户屏幕最大化就是这一格）
+       窗口 1530 / 中栏  956 →             98  → 20
+       窗口 1200 / 中栏  626 →           24  → 20     （max() 已经兜住，只差 4px）
+
+     ⚠️ ⚙ 的位置【不动】，这点必须写清楚，否则下次会有人以为要配套改右边：
+        #chat-title 是 flex:1 1 0%，改 padding-left 只是让它多吸走那点差值，
+        右侧边界由 padding-right 单独决定。三档实测 ⚙ 左缘 792 / 1048 / 1136.7，
+        改前改后完全一样。
+
+     代价（已接受）：顶栏左缘和正文左缘从此错开，1707 下是 260 vs 426.7。
+     它们本来就不该对齐，错开的是两个目标之间的距离，不是缺陷。 */
+  #view-chat .topbar{ padding-left: 20px; }
 
   /* 三栏都常显时，只有一栏有左缘阴影会显脏 */
   .view.active::after{ display:none !important; }

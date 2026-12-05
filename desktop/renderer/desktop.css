@@ -66,29 +66,26 @@
   /* 右栏换成五槽姿态卡（b-route 步骤 4，DOM 由 renderer/desktop-view.js 建）。
      设置抽屉暂时收起 —— 桌面端的设置入口以后单独做，不和状态卡抢同一列。
      两边都占 grid-column:3 会重叠，所以这里必须 !important（insertCSS 排在 style.css 之前）。 */
+  /* ── R4：右栏是一个槽位 ─────────────────────────────
+     #view-drawer 不再自己显示。它只作为「设置菜单的宿主」存在 ——
+     内容 #drawer-menu 会被 desktop-view.js 搬进 #mxj-pose 的 .mxj-body，
+     和「此刻 / 检查器」共用同一个槽位（四家查证都是这个结构：一个槽位，
+     同时最多一个面板）。
+     ⚠️ 不能让它继续 display：它和 #mxj-pose 同占 grid-column:3，两个都显示就叠在一起。
+     ⚠️ 但它的 .active 【必须保留语义】—— app.js 的 .view 栈在写它，我们靠它
+        做唯一那条反向通道（见 desktop-view.js 的 observer）。藏的是 display，不是状态。 */
   #view-drawer{ display:none !important; }
-  /* 设置抽屉仍然要能打开 —— 它是【唯一】能配 API Key 和看 HTTP key 的地方。
-     .view 原本是 display:flex; flex-direction:column（style.css:61），只把 display 还回去。 */
-  #view-drawer.active{ display:flex !important; }
   /* #mxj-pose 是 appendChild 到 body 的、DOM 顺序靠后，z-index 又都是 auto，
      不藏它就会反过来盖住设置页。 */
-  /* R12：右栏改成常驻壳 —— 栏框一直在，「此刻」和「设置面板」在栏内切换。
-     #mxj-pose 和 #view-drawer 都占 grid-column:3（:51），同时 display 会直接叠在一起，
-     所以两者永远只能有一个可见，而且必须是【同一处】判断，不能一边藏一边显。 */
-  body:has(#view-drawer.active) #mxj-pose,
-  body.mxj-rail-settings #mxj-pose{ display:none !important; }
-  body.mxj-rail-settings #view-drawer{ display:flex !important; }
-  /* 右栏两个标题栏必须一样高，否则「此刻 ↔ 设置」一切换，栏顶内容就上下跳 17px。
-     pose 的 .mxj-head 是 44（10+26+8），这里把抽屉 topbar 从手机的 61（10+40+10+1）
-     压到 44：✕ 是 40 的 icon-btn，上下各留 2。只在 ≥900px 生效，手机端一个字不动。 */
-  #view-drawer .topbar{ padding: 2px 8px; min-height: 44px; }
-  /* 常驻态下「关闭抽屉」这个动作不存在了 —— 抽屉不是浮层，它一直占着第 3 列。
-     而 railBackToPose 内部就是 close.click()，留着 ✕ 等于两个按钮指同一个动作，
-     用户不知道该点哪个。宽屏藏 ✕、留「‹ 此刻」；窄屏反过来（那里是覆盖式抽屉，
-     ✕ 才是原生出口），见 desktop-view.js 的 injectStyle。
-     ⚠️ 不能删 #btn-drawer-close 的绑定：‹此刻 靠 close.click() 走 goBack 弹栈，
-        而 HTMLElement.click() 是合成事件、不做命中测试，display:none 照样派发。 */
-  body.mxj-rail-settings #btn-drawer-close{ display:none !important; }
+  /* R4：设置面板也住在 #mxj-pose 的槽位里，所以 #mxj-pose 永远显示 ——
+     不再有「settings 时藏 pose」这条。面板之间的切换只有一个真源（_railView），
+     由 desktop-view.js 的 setRailView 负责，CSS 不参与判断。
+     留着 body.mxj-rail-settings 这个类是因为它标记了「当前是设置面板」，
+     将来可能有用；但这里不再有规则依赖它。 */
+  /* 槽位统一画标题栏，#view-drawer 自己的 .topbar 不再显示（整个容器都藏了） */
+  /* R4 起「‹ 此刻」删掉了 —— 有了面板条，「回此刻」就是点第一个图标，
+     比「返回上一级」更直接。再留一个按钮就是同一个动作两个入口，
+     和之前砍掉的 ✕ 是同一类错误。 */
   /* 抽屉里「连接」那一项在桌面上没有对象（它是手机配电脑用的）。
      只按属性标 class，不按位置删 —— 菜单项的顺序还会变，删位置迟早错位。
      ⚠️ 用 class + !important 而不是内联 style：#drawer-menu 的 innerHTML

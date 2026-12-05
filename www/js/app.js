@@ -3650,8 +3650,26 @@ async function showMsgMenu(el) {
     if (!k) return;
     if (k === 'search') { openSearch(''); return; }
     if (k === 'scene') { toast('这一轮的场景：' + m.scene); return; }
-    if (k === 'inj') { await showInj(turnInjOf(m)); return; }
-    if (k === 'psyledger') { await showPsycheLedger(m); return; }
+    // ── R4：桌面端可以把这两个检查器接进右栏 ──
+    // 发一个【可取消】的事件，谁接谁 preventDefault；没人接就老实弹 #modal。
+    // 这样 www 不需要知道桌面端长什么样（也就不会因为桌面端改结构而牵连），
+    // 手机端没有监听者，走的是和改造前一模一样的那条路。
+    if (k === 'inj' || k === 'psyledger') {
+      const at0 = all.findIndex(x => x.id === m.id);
+      const ev = new CustomEvent('mxj:open-panel', {
+        cancelable: true,
+        detail: {
+          panel: k === 'inj' ? 'inj' : 'ledger',
+          msgId: m.id,
+          charId: curCharId || '',
+          label: at0 >= 0 ? '#' + (at0 + 1) : '',
+        },
+      });
+      window.dispatchEvent(ev);
+      if (ev.defaultPrevented) return;
+      if (k === 'inj') { await showInj(turnInjOf(m)); return; }
+      await showPsycheLedger(m); return;
+    }
     if (k === 'branch') { await switchBranch(m); return; }
     // 她还在生成时不要做这三件事：它们都是「先删消息再调 send()」，
     // 而 send() 在 busy 时会直接返回 —— 结果消息删了、也没重新生成。
@@ -13074,15 +13092,19 @@ function infoBox(title, html, onMount) {
  * 纯展示，不发请求、不花 token。能回答的问题：她这一轮到底知不知道自己搬过家、
  * 那条世界书命中没有、剧情卡停在哪一拍。在这之前这些都只能靠回复反推。
  */
-async function showInj(inj) {
+async function showInj(inj, host) {
   if (!inj) {
     // v0.5.6.1：版本表里【这一版】没有记录。以前这里静默 return ——
     // 点下去什么都不发生，看着像按钮坏了。现在说清楚它为什么是空的。
-    const box0 = $('modal');
-    $('modal-title').textContent = tt('这一轮用了什么');
-    $('modal-text').innerHTML = '<p class="hint-text">'
+    const empty0 = '<p class="hint-text">'
       + esc(tt('这一版没有写入记录 —— 它是在「每个版本各记一份」之前生成的。切回最新那一版还能看到。'))
       + '</p>';
+    // R4：宿主由调用方给（桌面端右栏）。给了就只渲染，不碰 #modal ——
+    // 手机端不传 host，行为与改造前完全一致。
+    if (host) { host.innerHTML = empty0; return; }
+    const box0 = $('modal');
+    $('modal-title').textContent = tt('这一轮用了什么');
+    $('modal-text').innerHTML = empty0;
     $('modal-ok').textContent = tt('知道了');
     $('modal-cancel').classList.add('hidden');
     box0.classList.remove('hidden');
@@ -13226,6 +13248,17 @@ async function showInj(inj) {
   sec('世界书 · 常驻', inj.wbC);
   const html = (secs.length ? secs.join('') : '<p class="hint-text">这一轮除了人设和聊天记录，什么附加内容都没注入。</p>')
     + '<p class="hint-text">人设、聊天记录、滚动摘要每轮都在，这里不逐条列。</p>';
+  // ── R4：宿主模式 ──
+  // 内容部分到这里就结束了；下面全是「装进 #modal」的装箱逻辑。
+  // 桌面端传了 host 就跳过装箱，只把内容放进去 —— 右栏不需要弹窗、
+  // 不需要「知道了」按钮，也就不需要那条 close()。
+  if (host) {
+    host.innerHTML = html;
+    host.querySelectorAll('.inj-src').forEach(b => {
+      b.onclick = () => jumpToMsg(b.dataset.src);
+    });
+    return;
+  }
   // 这里不用 infoBox：它只在点「知道了」时 resolve，而「看原话」要把弹层关掉再跳，
   // 走 infoBox 的话那个 promise 会永远悬着（调用方还 await 着它）。
   const box = $('modal');
@@ -13266,7 +13299,7 @@ async function showInj(inj) {
  *    归一化会重排/合并条目，用户点的是哪一条就该只删哪一条。
  * @param {any} m 长按的那条消息（群聊要靠它的 speakerId 找到对应那个人的 psyche）
  */
-async function showPsycheLedger(m) {
+async function showPsycheLedger(m, host) {
   const gid = curCharId;
   if (!gid) return;
   // 群聊是每人一份状态（'psyche:<组id>:<成员id>'，见 send() 里那处），别读成主角色的。
@@ -13297,12 +13330,38 @@ async function showPsycheLedger(m) {
         + '</div>').join(''));
   }
 
-  const box = $('modal');
-  $('modal-title').textContent = tt('她心里的账');
-  $('modal-text').innerHTML = (secs.length
+  const ledHtml = (secs.length
     ? secs.join('')
     : '<p class="hint-text">' + esc(tt('她心里现在什么都没记着。')) + '</p>')
     + '<p class="hint-text">' + esc(tt('删掉一条，她以后就不会再主动想起这件事 —— 只影响她心里的状态，聊天记录不动。')) + '</p>';
+
+  // ── R4：宿主模式（桌面端右栏）──
+  // 和 showInj 一样：内容是内容，装箱是装箱。有 host 就不碰 #modal。
+  // ⚠️ 删一条之后要重渲染到【同一个 host】—— 忘了传 host 会把右栏的内容
+  //    塞进弹窗里，用户点了 × 结果屏幕中间冒出一个框。
+  if (host) {
+    host.innerHTML = ledHtml;
+    host.querySelectorAll('.led-x').forEach(b => {
+      b.onclick = async () => {
+        const field = b.dataset.f;
+        const target = b.dataset.t;
+        let cur = null;
+        try { cur = await kv.get(key, null); } catch { cur = null; }
+        if (!cur || typeof cur !== 'object') return;
+        if (Array.isArray(cur[field])) {
+          cur[field] = cur[field].filter(x => (typeof x === 'string' ? x : (x && x.t)) !== target);
+        }
+        try { await kv.set(key, cur); } catch (e) { toast('删不掉：' + ((e && e.message) || e)); return; }
+        toast(tt('删掉了'));
+        if (host.isConnected) await showPsycheLedger(m, host);
+      };
+    });
+    return;
+  }
+
+  const box = $('modal');
+  $('modal-title').textContent = tt('她心里的账');
+  $('modal-text').innerHTML = ledHtml;
   $('modal-ok').textContent = tt('知道了');
   $('modal-cancel').classList.add('hidden');
   box.classList.remove('hidden');
@@ -13336,6 +13395,43 @@ async function showPsycheLedger(m) {
     };
   });
 }
+
+// ── R4：桌面端右栏的面板请求 ─────────────────────────────
+// 桌面端只负责两件事：「打开哪个面板」和「渲染到哪」。取数和渲染留在这里 ——
+// turnInjOf 吃的是完整消息对象（含 variants / vIdx / inj），而桌面端从
+// mxj.messages() 只拿得到 {id, role, text, ts}，它根本拿不到 inj。
+//
+// ⚠️ host 可能已经 detach（用户在这两步之间切走了面板）——
+//    往一个不在文档里的节点写东西不会报错，但也不会有任何人看见，
+//    所以每次 await 之后都要重新判 isConnected。
+window.addEventListener('mxj:rail-inj', async (e) => {
+  const d = (e && e.detail) || {};
+  if (!d.host || !d.host.isConnected || !d.msgId) return;
+  let all = [];
+  try { all = await curMsgs(d.charId || curCharId); } catch (err) { all = []; }
+  const mm = all.find(x => x.id === d.msgId);
+  if (!d.host.isConnected) return;
+  if (!mm) {
+    // 判据 P11：看的那条被删了要如实说，不能留一个空白面板
+    d.host.innerHTML = '<p class="hint-text">' + esc(tt('这条已经不在了 —— 可能归档了，或者在另一条线上。')) + '</p>';
+    return;
+  }
+  await showInj(turnInjOf(mm), d.host);
+});
+
+window.addEventListener('mxj:rail-ledger', async (e) => {
+  const d = (e && e.detail) || {};
+  if (!d.host || !d.host.isConnected || !d.msgId) return;
+  let all = [];
+  try { all = await curMsgs(d.charId || curCharId); } catch (err) { all = []; }
+  const mm = all.find(x => x.id === d.msgId);
+  if (!d.host.isConnected) return;
+  if (!mm) {
+    d.host.innerHTML = '<p class="hint-text">' + esc(tt('这条已经不在了 —— 可能归档了，或者在另一条线上。')) + '</p>';
+    return;
+  }
+  await showPsycheLedger(mm, d.host);
+});
 
 /** 滚到某条消息并闪一下；不在当前画面里（归档 / 另一条线 / 已删）就说清楚 */
 function jumpToMsg(id) {

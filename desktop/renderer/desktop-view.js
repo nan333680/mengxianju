@@ -48,39 +48,47 @@ function injectStyle() {
       border-left: 1px solid var(--line, #2a2a33);
       font-size: 13px;
     }
-    /* 标题栏（R12）：从一行字变成栏头 —— 左边标题，右边折叠箭头。
-       折叠箭头原先悬在两栏分界线上，现在归位到这里。 */
+    /* ── 面板条（R4）────────────────────────────────────────
+       右栏是一个槽位，同一时刻只显示一个面板，靠这一排切换。
+       查了四家都是这个结构（Figma 顶部 tab / VS Code Secondary Side Bar
+       / macOS Inspector 从右侧滑入 / molibot「共用同一槽位，最多打开一个」），
+       没有一家是多个面板竖向堆叠 —— 320px 堆两个没法看。
+       ⚠️ 用图标不写字：算过，「这一轮用了什么」6 个字 72px + padding 88px，
+          四个面板光 tab 就 300px+，标题栏一点不剩。图标 24×4 = 108px。
+       ⚠️ 每个按钮必须有 title + 可读文本，纯图标新用户认不出来。 */
+    #${RAIL_ID} .mxj-bar{
+      flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
+      padding: 6px 8px 6px 10px;
+      border-bottom: 1px solid rgba(255,255,255,.05);
+    }
+    #${RAIL_ID} .mxj-bar-btn{
+      width: 28px; height: 28px; padding: 0; flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: center;
+      border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+      color: var(--fg3, #7a7a8c); font-size: 15px; line-height: 1;
+      transition: color .12s, background .12s;
+    }
+    #${RAIL_ID} .mxj-bar-btn:hover{ color: var(--fg, #e6e6ee); background: rgba(255,255,255,.07); }
+    #${RAIL_ID} .mxj-bar-btn.on{ color: var(--fg, #e6e6ee); background: rgba(255,255,255,.1); }
+    #${RAIL_ID} .mxj-bar-sp{ flex: 1 1 auto; }
+    /* 标题栏：左边标题（检查器面板还会带来源），右边折叠箭头 */
     #${RAIL_ID} .mxj-head{
-      flex: 0 0 auto; padding: 10px 8px 8px 16px;
+      flex: 0 0 auto; padding: 8px 8px 6px 16px;
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       font-size: 11px; letter-spacing: .12em;
       color: var(--fg3, #7a7a8c);
     }
+    #${RAIL_ID} .mxj-head-t{
+      min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
     #${RAIL_ID} .mxj-head-slot{ display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
-    /* 「‹ 此刻」：常驻态下从设置面板回到姿态面板。
-       它只是让 #view-drawer 失去 active（走 app.js 自己的 ✕ 那条路），
-       不调 showView('chat') —— 压栈会把返回键的历史搅乱。 */
-    /* 位置是【算】出来的，不是凑的：栏左 padding 8 + margin-left 4 = 12 起，
-       宽 = 文字 32.42 + 左右 padding 12 = 44.42，margin-right 0，再 + topbar gap 8
-       → 标题落在 64.42，菜单项文字在 65（padding 14 + 图标 24 + gap 12 + 内 padding 14）。
-       差 0.6px，肉眼是同一根竖线。
-       ⚠️ 这里曾经写 margin-right:6px 把标题推到 70.42，再加上别处的 6px 变成 76 ——
-          和菜单文字差 11px。改小这两个数才对上，别再加回去。 */
-    #mxj-rail-back{
-      display: none; align-items: center; gap: 3px;
-      margin: 0 0 0 4px; padding: 4px 6px; border-radius: 8px; cursor: pointer;
-      border: 1px solid var(--line, #2a2a33); background: transparent;
-      color: var(--fg3, #7a7a8c); font: inherit; font-size: 12px; line-height: 1.2;
-      transition: color .12s, background .12s;
-    }
-    /* 窄屏（<900px）还是覆盖式抽屉，那里本来就有 ✕ —— 再来一个「‹ 此刻」是第二个
-       走同一条路的出口。宽屏反过来：✕ 在常驻态下指向一个不存在的动作（抽屉不是浮层），
-       所以由 desktop.css 把它藏掉，这里只留「‹ 此刻」。两边各一个，不重复。 */
-    @media (min-width: 900px){
-      #mxj-rail-back{ display: flex; }
-    }
-    #mxj-rail-back:hover{ color: var(--fg, #e6e6ee); background: rgba(255,255,255,.07); }
     #${RAIL_ID} .mxj-body{ flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px; }
+    #${RAIL_ID} .mxj-panel{ min-height: 0; }
+    /* 设置面板装的是 app.js 的 #drawer-menu，它自带内边距，这里别再叠一层 */
+    #${RAIL_ID} .mxj-panel[data-panel="settings"]{ padding-right: 4px; }
+    /* 停靠用的隐藏容器：#drawer-menu 不显示时要留在 DOM 里（app.js 用 id 找它），
+       不能直接 remove —— 否则 renderDrawerMenu 会早退，菜单再也画不出来。 */
+    #mxj-menu-park{ display: none; }
     #${RAIL_ID} .mxj-row{
       display: flex; gap: 10px; align-items: baseline;
       padding: 8px 0;
@@ -150,19 +158,22 @@ export function fmtAgo(at) {
   return Math.floor(hr / 24) + ' 天前'
 }
 
-export function render(slots, at) {
-  const rail = document.getElementById(RAIL_ID)
-  if (!rail) return
-  const body = rail.querySelector('.mxj-body')
-  const foot = rail.querySelector('.mxj-foot')
+/** 画姿态五槽。host 不给时画进右栏 .mxj-body（测试与老调用方走这条）。 */
+export function render(slots, at, host) {
+  // ⚠️ 默认宿主是【当前面板】，不是 .mxj-body。
+  //    写 .mxj-body 会让 el.textContent='' 连 .mxj-panel 一起删掉 ——
+  //    面板没了，下一次 tick 就再也找不到它，界面停在空白上（这个 bug 犯过一次）。
+  const el = host
+    || document.querySelector('#' + RAIL_ID + ' .mxj-panel')
+    || document.querySelector('#' + RAIL_ID + ' .mxj-body')
+  if (!el) return
   // 空态（判据 C4）：清干净再画，不留残影
-  body.textContent = ''
+  el.textContent = ''
   if (!slots || !slots.length) {
     const e = document.createElement('div')
     e.className = 'mxj-empty'
     e.textContent = '还没记下'
-    body.appendChild(e)
-    foot.textContent = ''
+    el.appendChild(e)
     return
   }
   for (const [k, v] of slots) {
@@ -175,9 +186,16 @@ export function render(slots, at) {
     vv.className = 'mxj-v'
     vv.textContent = v
     row.append(kk, vv)
-    body.appendChild(row)
+    el.appendChild(row)
   }
-  foot.textContent = fmtAgo(at)
+  // 「N 分钟前」原来是独立的 .mxj-foot（贴在栏底）。面板条之后栏底不再固定，
+  // 时间跟着内容走更像一句注脚，也不会在只显示两槽时浮在中间。
+  if (at) {
+    const f = document.createElement('div')
+    f.className = 'mxj-foot'
+    f.textContent = fmtAgo(at)
+    el.appendChild(f)
+  }
 }
 
 /** 读某个角色的姿态并渲染。cid 为空 = 空态。 */
@@ -205,10 +223,18 @@ function mount() {
   const el = document.createElement('aside')
   el.id = RAIL_ID
   el.innerHTML =
+    '<div class="mxj-bar"></div>' +
     '<div class="mxj-head"><span class="mxj-head-t">此刻</span><span class="mxj-head-slot"></span></div>' +
-    '<div class="mxj-body"></div>' +
-    '<div class="mxj-foot"></div>'
+    '<div class="mxj-body"></div>'
   document.body.appendChild(el)
+  // #drawer-menu 的停靠位：设置面板显示时把它搬进 .mxj-body，
+  // 切走时搬回这里。app.js 用 $('drawer-menu') 按 id 找它，位置在哪都行。
+  if (!document.getElementById('mxj-menu-park')) {
+    const park = document.createElement('div')
+    park.id = 'mxj-menu-park'
+    document.body.appendChild(park)
+  }
+  mountBar()
   syncRailVisible()
   window.addEventListener('resize', syncRailVisible)
   console.log(TAG + ' rail mounted')
@@ -445,59 +471,209 @@ function colwToggleBoth() {
 // 镜像类却还留着，回到抽屉时右栏是空的 —— 而那条路径不会有人手动去点。
 const RAIL_SETTINGS = 'mxj-rail-settings'
 
-// 折叠箭头只有一个 DOM。展开时住在当前那个标题栏里；
+// ── 右栏槽位：多面板（R4）────────────────────────────────
+// 右栏是一个【槽位】，同一时刻只显示一个面板。加面板 = 往 PANELS 加一行。
+//
+// ⚠️ 真源只有一个：_railView。下面这两样都只是【被写方】，任何地方都不许
+//    根据它们反推 _railView：
+//      · #view-drawer.active   —— app.js 的 .view 栈机制在写，我们跟着调整栏宽/镜像类
+//      · body.mxj-rail-settings —— 只给 CSS 用
+//    唯一例外是下面 observer 里那一条反向通道，它只写一个值，理由见那儿。
+let _railView = 'now'
+let _railContext = null      // 检查器面板在看哪一条：{ msgId, charId, label }
+let _railBusy = false        // setRailView 自己引起的 DOM 变化不要被 observer 当成外部变化
+let _railRetried = false     // 启动恢复「停在设置」时只重试一次的闸
+let _paintToken = 0
+
+const RAIL_STORE = 'mxj:rail'
+
+// 折叠箭头只有一个 DOM。展开时住在标题栏里；
 // 收起时栏宽变 0，住在栏里就等于消失 —— 搬回 body 浮到窗口右上角，才点得回来。
-function railTgHome(settings) {
+// 面板条之后设置面板也住同一个槽位，所以不再有「搬到抽屉 topbar」那一态。
+function railTgHome() {
   const b = document.getElementById('mxj-tg-right')
   if (!b) return
-  let host
-  if (_colw.rightCollapsed) host = document.body
-  else if (settings) host = document.querySelector('#view-drawer .topbar')
-  else host = document.querySelector('#mxj-pose .mxj-head-slot')
+  const host = _colw.rightCollapsed
+    ? document.body
+    : document.querySelector('#' + RAIL_ID + ' .mxj-head-slot')
   if (host && b.parentNode !== host) host.appendChild(b)
 }
 
-function railSetSettings(on) {
-  // ⚠️ 收起态里打开设置：先把右栏展开。
-  // 这条路径以前不存在 —— 修好「收起 = 真的 0 宽」之前，设置态根本收不起来，
-  // 所以在收起的栏里点 ⚙ 是碰不到的。修好之后它立刻变成了一个可见的回归：
-  // drawer 拿到 .active、菜单也渲染了 8 项，但落在 0 宽的格子里，用户看到的是"点了没反应"。
-  // 展开必须走 colwToggle（会存盘）：用户在这里表达了"我要看设置"，栏就该开着。
-  if (on && _colw.rightCollapsed) colwToggle('right')
-  document.body.classList.toggle(RAIL_SETTINGS, !!on)
-  railTgHome(!!on)
-  // 常驻态下右栏装的是系统界面，窄到 40px 每一项都被挤成竖排单字
-  if (on) ensureDrawerWidth(); else restoreAfterDrawer()
+// ── 面板 ────────────────────────────────────────────────
+async function paintNow(host, token) {
+  let cid = null
+  try { cid = await kv.get('lastCharId', null) } catch (e) { console.log(TAG + ' read FAIL ' + ((e && e.message) || e)) }
+  if (token !== _paintToken) return
+  let pose = null
+  try { pose = cid ? await kv.get('pose:' + cid, null) : null } catch (e) { console.log(TAG + ' read FAIL ' + ((e && e.message) || e)) }
+  if (token !== _paintToken) return
+  render(parsePose(pose && pose.text), pose && pose.at, host)
 }
 
-// 回此刻 = 走 app.js 自己的 ✕（goBack 弹栈 + drawer 失活）。
-// 不调 showView('chat')：那是压栈，返回键会变成「回到设置」，越点越深。
-function railBackToPose() {
-  const close = document.getElementById('btn-drawer-close')
-  if (close && typeof close.onclick === 'function') { close.click(); return }
-  // ⚠️ 下面两行【当前不可达】，纯防御，不要再去找它的触发路径。
-  //    实测（Page.addScriptToEvaluateOnNewDocument 在页面最早注入探针）：
-  //    bindWorldbook 比 mount 先跑，DOMContentLoaded 时 #btn-drawer-close.onclick
-  //    已经是 function，closeAt 与 mountAt 落在同一毫秒。
-  //    真要走到这里：右栏能正确切回姿态卡（drawer 失活 → observer 去类 → pose 回来），
-  //    但 _stack 不会 pop，会留下 ['chat','drawer'] 的脏栈 —— 那个脏栈目前够不到，
-  //    因为「此刻态」唯一的入口是 ⚙，桌面端也没有全局 Esc→goBack。
-  const dw = document.getElementById('view-drawer')
-  if (dw) dw.classList.remove('active')
+// 设置面板不重画：把 app.js 那个 #drawer-menu 搬进来。
+// 重画等于复制一份菜单，绑定、文案、connect 过滤全要再来一遍，迟早漂移。
+function paintSettings(host) {
+  const menu = document.getElementById('drawer-menu')
+  if (!menu) {
+    host.innerHTML = '<div class="mxj-empty">设置还没准备好</div>'
+    return
+  }
+  host.appendChild(menu)
 }
 
-function mountRailBack() {
-  const dw = document.getElementById('view-drawer')
-  if (!dw || document.getElementById('mxj-rail-back')) return
-  const top = dw.querySelector('.topbar')
-  if (!top) return
-  const b = document.createElement('button')
-  b.id = 'mxj-rail-back'
-  b.type = 'button'
-  b.title = '回到姿态面板'
-  b.textContent = '‹ 此刻'
-  b.addEventListener('click', railBackToPose)
-  top.insertBefore(b, top.firstChild)
+// 检查器面板：内容和取数都在 app.js（turnInjOf 是纯函数，只吃完整消息对象，
+// 而桌面端从 mxj.messages() 只拿得到 {id,role,text,ts}）。所以这里只发事件，
+// 由 app.js 自己 curMsgs → find → turnInjOf → 渲染进 host。
+function paintInspector(evtName) {
+  return function (host) {
+    if (!_railContext || !_railContext.msgId) {
+      host.innerHTML = '<div class="mxj-empty">在一条消息上右键，选「这一轮用了什么」</div>'
+      return
+    }
+    window.dispatchEvent(new CustomEvent(evtName, {
+      detail: { msgId: _railContext.msgId, charId: _railContext.charId, host: host },
+    }))
+  }
+}
+
+const PANELS = [
+  { key: 'now', icon: '◐', title: '此刻', paint: paintNow },
+  { key: 'settings', icon: '⚙', title: '设置', paint: paintSettings },
+  { key: 'inj', icon: '🧾', title: '这一轮用了什么', paint: paintInspector('mxj:rail-inj') },
+  { key: 'ledger', icon: '💭', title: '她心里的账', paint: paintInspector('mxj:rail-ledger') },
+]
+
+function railSave() {
+  // 只存 now/settings：inj/ledger 绑在「某一条消息」上，重启后上下文没了，
+  // 存下来只会得到一个空白面板；而自动重建出来又是「软件替你决定看什么」。
+  try { localStorage.setItem(RAIL_STORE, _railView === 'settings' ? 'settings' : 'now') } catch (e) {}
+}
+
+function railLoad() {
+  try { return localStorage.getItem(RAIL_STORE) === 'settings' ? 'settings' : 'now' } catch (e) { return 'now' }
+}
+
+// ── 长按消息菜单 → 右栏面板（R4 联动）──────────────────
+// app.js 在菜单里点「这一轮用了什么 / 她心里的账」时发一个【可取消】事件；
+// 我们接了就把右栏切过去并 preventDefault，app.js 于是不再弹 #modal。
+// 手机端没有监听者，事件发出去没人接，走原来那条路 —— 这就是 P6 的实现基础。
+window.addEventListener('mxj:open-panel', (e) => {
+  const d = (e && e.detail) || {};
+  if (!d.panel || !d.msgId) return
+  if (window.innerWidth < RAIL_MIN_W) return          // 窄屏不接管，交给手机那套
+  e.preventDefault()
+  // 收起态里触发：先把栏展开，再切面板 —— 和 ⚙ 同一条规则（判据 P5）
+  if (_colw.rightCollapsed) colwToggle('right')
+  setRailView(d.panel, { msgId: d.msgId, charId: d.charId, label: d.label })
+})
+
+function mountBar() {
+  const bar = document.querySelector('#' + RAIL_ID + ' .mxj-bar')
+  if (!bar || bar.dataset.built) return
+  bar.dataset.built = '1'
+  for (const pan of PANELS) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'mxj-bar-btn'
+    b.dataset.rail = pan.key
+    b.title = pan.title
+    // 纯图标新用户认不出来 —— title 之外再给一个可读标签
+    b.setAttribute('aria-label', pan.title)
+    b.textContent = pan.icon
+    b.addEventListener('click', () => setRailView(pan.key))
+    bar.appendChild(b)
+  }
+  const sp = document.createElement('span')
+  sp.className = 'mxj-bar-sp'
+  bar.appendChild(sp)
+}
+
+function paintRail() {
+  const body = document.querySelector('#' + RAIL_ID + ' .mxj-body')
+  if (!body) return
+  const token = ++_paintToken
+  const pan = PANELS.find((x) => x.key === _railView) || PANELS[0]
+
+  // 先把停在 body 里的 #drawer-menu 收回停靠区，再清我们自己画的内容 ——
+  // body.textContent = '' 会连它一起删掉，而 app.js 之后要靠 id 找它。
+  const menu = document.getElementById('drawer-menu')
+  if (menu && body.contains(menu)) {
+    const park = document.getElementById('mxj-menu-park')
+    if (park) park.appendChild(menu)
+  }
+  body.textContent = ''
+
+  const box = document.createElement('div')
+  box.className = 'mxj-panel'
+  box.dataset.panel = pan.key
+  body.appendChild(box)
+
+  const t = document.querySelector('#' + RAIL_ID + ' .mxj-head-t')
+  if (t) {
+    let label = pan.title
+    if (_railContext && _railContext.label && (pan.key === 'inj' || pan.key === 'ledger')) label += ' · ' + _railContext.label
+    t.textContent = label
+  }
+  document.querySelectorAll('#' + RAIL_ID + ' .mxj-bar-btn').forEach((b) => {
+    const on = b.dataset.rail === pan.key
+    b.classList.toggle('on', on)
+    if (on) b.setAttribute('aria-current', 'page')
+    else b.removeAttribute('aria-current')
+  })
+  try {
+    const r = pan.paint(box, token)
+    if (r && typeof r.catch === 'function') r.catch((e) => console.log(TAG + ' panel ' + pan.key + ' FAIL ' + ((e && e.message) || e)))
+  } catch (e) {
+    console.log(TAG + ' panel ' + pan.key + ' FAIL ' + ((e && e.message) || e))
+  }
+}
+
+/** 切面板。这是唯一入口 —— 别处不许直接改 _railView。 */
+function setRailView(key, ctx) {
+  if (!PANELS.some((x) => x.key === key)) key = 'now'
+  if (_railBusy) return
+  _railBusy = true
+  try {
+    _railView = key
+    if (ctx !== undefined) _railContext = ctx || null
+
+    const dw = document.getElementById('view-drawer')
+    const isActive = !!(dw && dw.classList.contains('active'))
+
+    if (key === 'settings') {
+      // 进设置 = 走 app.js 自己的入口（它会 renderDrawerMenu，菜单才不会是空的）
+      if (!isActive) {
+        if (_colw.rightCollapsed) colwToggle('right')
+        const gear = document.getElementById('btn-settings')
+        if (gear) gear.click()
+        // 冷启动恢复「上次停在设置」时会走到这儿，而那一刻 app.js 的 bindEvents
+        // 可能还没跑完 —— ⚙ 上没有 onclick，点了等于没点。重试一次就够：
+        // 再失败说明是别的路径坏了，无限重试只会把真正的错误埋进日志里。
+        if (!dw.classList.contains('active') && !_railRetried) {
+          _railRetried = true
+          setTimeout(function () { if (_railView === 'settings') setRailView('settings') }, 300)
+        }
+      }
+      ensureDrawerWidth()
+    } else if (isActive) {
+      // 出设置必须真的让 #view-drawer 失活：它和 #mxj-pose 同占 grid-column:3，
+      // 两个都显示就叠在一起。走 ✕ 那条路 = goBack 弹栈，栈也干净。
+      const close = document.getElementById('btn-drawer-close')
+      if (close && typeof close.onclick === 'function') close.click()
+      else dw.classList.remove('active')
+      restoreAfterDrawer()
+    } else {
+      restoreAfterDrawer()
+    }
+
+    document.body.classList.toggle(RAIL_SETTINGS, key === 'settings')
+    railTgHome()
+    paintRail()
+    railSave()
+    console.log(TAG + ' rail → ' + key + (ctx && ctx.msgId ? ' (' + ctx.msgId + ')' : ''))
+  } finally {
+    _railBusy = false
+  }
 }
 
 // connect 那项是「和电脑配对」，在电脑上点进去是一座孤岛。
@@ -568,10 +744,16 @@ function mountResizers() {
       const on = _dw.classList.contains('active')
       if (on === _wasActive) return
       _wasActive = on
-      railSetSettings(on)
+      if (_railBusy) return          // setRailView 自己引起的，别再反过来调它
+      // ── 唯一的反向通道：DOM → _railView ──
+      // 会走到这里的都是【外部】变化：用户点 ⚙（openDrawer → showView('drawer')）、
+      // 在设置里点菜单跳到全屏页（_renderView 把 drawer 的 .active 摘掉）、关窗。
+      // 少了这条，右栏会卡在一个「DOM 已经不在那个状态」的面板上 —— P4 就是抓它。
+      // 它只写一个值，且别处一律不许根据 DOM 反推 _railView。
+      if (on) setRailView('settings')
+      else if (_railView === 'settings') setRailView('now')
     }).observe(_dw, { attributes: true, attributeFilter: ['class'] })
   }
-  mountRailBack()
   observeDrawerMenu()
 
   // 关窗前补写一次。Chromium 的 localStorage 提交有延迟（实测拖完 7 秒后强杀仍然会丢），
@@ -582,7 +764,7 @@ function mountResizers() {
   // 为什么不能只靠 #view-drawer 的 observer：
   //   收起 ≠ 失去 .active。收起时抽屉仍然是 .active（我们只关了栏宽），所以再点 ⚙
   //   走 openDrawer → showView('drawer') 时栈顶已经是它、_renderView 设的 class 一模一样
-  //   → MutationObserver 根本不触发 → railSetSettings 一次都不跑 → 栏还是 0 宽。
+  //   → MutationObserver 根本不触发 → setRailView 一次都不跑 → 栏还是 0 宽。
   //   这就是"点了没反应"：菜单渲染了 8 项，全在 0 宽的格子里。
   // 所以要在入口拦一次，而且【不阻止原逻辑】—— ⚙ 的语义是「打开设置」不是「开关」，
   // 关栏的三个入口（折叠箭头 / Ctrl+Alt+B / 拖到 0）跟它没关系。
@@ -692,12 +874,20 @@ async function tick() {
     if (cid !== _cid) {
       _cid = cid
       _text = null
-      // 先清空再读：不加这句，切到「没有姿态的角色」时会留着上一角色的五槽（C4 残影）
-      if (wide) render([], null)
+      // 换角色：检查器面板盯着的那条消息属于上一个角色，回此刻（判据 P7）。
+      // 不这么做的结果是面板停在那儿，标题还写着上一个角色的第 N 条。
+      if (_railView === 'inj' || _railView === 'ledger') {
+        setRailView('now')
+      } else if (wide && _railView === 'now') {
+        // 先清空再读：不加这句，切到「没有姿态的角色」时会留着上一角色的五槽（C4 残影）
+        render([], null)
+      }
       // ⚠️ 事件不受窗口宽度影响 —— 窄窗口下右栏不画，但 agent 仍该收到 char-changed
       emit('char-changed', { charId: cid })
     }
-    if (cid && wide) {
+    // 姿态只在「此刻」面板可见时画。别的面板占着槽位时重画它等于往一个
+    // 已经 detach 的节点里写字 —— 白白触发一轮 layout，还给下一步埋竞态。
+    if (cid && wide && _railView === 'now') {
       const pose = await kv.get('pose:' + cid, null)
       const t = String((pose && pose.text) || '')
       if (t !== _text) {
@@ -749,6 +939,9 @@ window.__mxjPose = {
   // 正常路径永远是拖拽 + localStorage，页面里没有别的地方调它。
   setColw: (v) => { _colw = { left: v.left, right: v.right }; colwApply() },
   resetColw: () => { _colw = { left: COLW_DEF.left, right: COLW_DEF.right }; colwApply() },
+  // R4 面板：测试要用【生产函数本身】，不能另写一份去测自己
+  setRailView, paintRail, PANELS,
+  rail: () => ({ view: _railView, ctx: _railContext }),
 }
 
 // ── 左栏：右键编辑（判据 D5）──────────────────────────────
@@ -1407,6 +1600,9 @@ window.__mxjPose.maybeHint = maybeHint
 
 mount()
 mountResizers()
+// 启动恢复面板放在 mountResizers 【之后】：setRailView 会调 railTgHome，
+// 而它要读 _colw —— 那个值是在 mountResizers 里的 colwLoad() 才从 localStorage 读进来的。
+setRailView(railLoad())
 tick()
 // 等 app.js 把角色列表渲染完再浮提示
 setTimeout(function () { if (window.innerWidth >= RAIL_MIN_W) maybeHint() }, 2500)

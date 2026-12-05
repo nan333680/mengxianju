@@ -443,7 +443,13 @@ function railSetSettings(on) {
 function railBackToPose() {
   const close = document.getElementById('btn-drawer-close')
   if (close && typeof close.onclick === 'function') { close.click(); return }
-  // 兜底：bindWorldbook 还没跑过时 ✕ 上没有处理器
+  // ⚠️ 下面两行【当前不可达】，纯防御，不要再去找它的触发路径。
+  //    实测（Page.addScriptToEvaluateOnNewDocument 在页面最早注入探针）：
+  //    bindWorldbook 比 mount 先跑，DOMContentLoaded 时 #btn-drawer-close.onclick
+  //    已经是 function，closeAt 与 mountAt 落在同一毫秒。
+  //    真要走到这里：右栏能正确切回姿态卡（drawer 失活 → observer 去类 → pose 回来），
+  //    但 _stack 不会 pop，会留下 ['chat','drawer'] 的脏栈 —— 那个脏栈目前够不到，
+  //    因为「此刻态」唯一的入口是 ⚙，桌面端也没有全局 Esc→goBack。
   const dw = document.getElementById('view-drawer')
   if (dw) dw.classList.remove('active')
 }

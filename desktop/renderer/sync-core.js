@@ -183,9 +183,23 @@ export function merge(local, remote, opts) {
 export async function applyDelta(local, merged) {
   const stats = { charsWritten: 0, msgsAdded: 0, msgsDeleted: 0, kvWritten: 0 }
 
+  // ⚠️ 「本地有哪些消息」必须查【全库】，不能用 local 快照推。
+  //    snapshot({limit}) 只带每个角色最近 N 条，而 local 传进来的正是那一份。
+  //    拿它当 localIds 会漏掉全部老消息，连带两个 bug：
+  //      · tombstone 点名的老消息不在 localIds 里 → 永远删不掉
+  //        （用户以为删了，重开又回来；而且每次重试走同一条死路）
+  //      · 本地已存在的老消息也不在 localIds 里 → 被当成「新的」用 addMany 重写一遍，
+  //        覆盖掉只有本机才知道的字段 —— archived 就是最要命的一个：覆盖后那条消息
+  //        又回到上下文里，用户看到的是「归档失效了」。stats.msgsAdded 还会报成新增 N 条。
+  //    正常同步（没有 limit）时两者等价；只有减量同步才暴露出差异，所以之前的用例没抓到。
   const localIds = new Set()
-  for (const cid of Object.keys((local && local.msgs) || {})) {
-    for (const m of local.msgs[cid] || []) if (m && m.id) localIds.add(m.id)
+  try {
+    for (const id of (await msgs.allIds()) || []) localIds.add(id)
+  } catch (e) {
+    // 拿不到全库 key 就退回快照推导：老消息删不掉（回到旧行为），但绝不会误删。
+    for (const cid of Object.keys((local && local.msgs) || {})) {
+      for (const m of local.msgs[cid] || []) if (m && m.id) localIds.add(m.id)
+    }
   }
 
   // ① 删：只删【tombstone 点名的】，一条都不多删。

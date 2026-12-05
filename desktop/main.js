@@ -799,7 +799,15 @@ function checkSavedDir(dir) {
 }
 
 function pickDataDir() {
-  // 任何测试模式（含以后新增的）：临时目录，且**不写 pref**，免得污染正式选择
+  // 任何测试模式（含以后新增的）：临时目录，且**不写 pref**，免得污染正式选择。
+  //
+  // ⚠️ 这一条排在下面的 --data-dir【之前】——也就是说 --hidden / --once / --probe
+  //    会把 --data-dir 盖掉。想拿【真实库】做只读检查时不能带测试模式，否则读到的是
+  //    os.tmpdir 下那个 probe 目录，而它的内容很可能是上一次 --seed 灌进去的假数据
+  //    （有角色、有消息、看起来完全正常），看着像真的。
+  //    2026-12 就这么误判过两次：--hidden + --data-dir 指向真实数据目录，读出来是
+  //    seed 的「沈青梧 10 条」，差点当成用户的库去下结论。识别方法是看
+  //    window.mxjBridge.app.info() 的 dataDir ——它才是这次真正用的那个目录。
   if (IS_TEST) {
     const dir = path.join(os.tmpdir(), 'mengxianju-desktop-probe')
     try { fs.mkdirSync(dir, { recursive: true }) } catch {}

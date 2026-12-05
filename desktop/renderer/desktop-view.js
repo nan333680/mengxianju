@@ -262,7 +262,21 @@ function colwApply() {
   const de = document.documentElement.style
   de.setProperty('--mxj-left', colwEff('left') + 'px')
   const base = colwEff('right')
-  de.setProperty('--mxj-right', (_drawerForceWide ? Math.max(base, MID_DRAWER) : base) + 'px')
+  // ⚠️ 收起的优先级高于「设置面板要够宽」。
+  //
+  // 原来这里只判 _drawerForceWide：设置态它恒为 true，于是收起时
+  //   --mxj-right = max(0, 320) = 320
+  // 栏宽纹丝不动，但 colwToggle 已经把 collapsed 翻了、箭头被 railTgHome 搬走、
+  // 手柄被 .mxj-r-collapsed 藏掉、图标也翻了 —— 用户点一下，四个视觉反馈全变，
+  // 唯独最该变的宽度没变。那不是「没生效」，是【假反馈】，比没反应更糟。
+  //
+  // 修法不写成「在 colwToggle 里清 _drawerForceWide」：那样只堵住折叠按钮这一条路，
+  // colwToggleBoth(Ctrl+Alt+B) 和将来任何新入口都会再漏一次。这里是所有路径的汇合点。
+  // 也不能直接把 _drawerForceWide 清掉：那样展开回来右栏停在用户值（可能 200），
+  // 设置面板又被挤成竖排单字 —— 正是 MID_DRAWER 要防的。所以要的是
+  // 「收起时压掉下限、展开时下限回来」，不是清状态位。
+  const wide = _drawerForceWide && !_colw.rightCollapsed
+  de.setProperty('--mxj-right', (wide ? Math.max(base, MID_DRAWER) : base) + 'px')
   // 收起状态的 class 给 CSS 用：手柄要藏、折叠按钮要换位置和图标方向
   document.body.classList.toggle('mxj-l-collapsed', !!_colw.leftCollapsed)
   document.body.classList.toggle('mxj-r-collapsed', !!_colw.rightCollapsed)

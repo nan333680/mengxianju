@@ -229,6 +229,20 @@ export const msgs = {
     if (!includeArchived) all = all.filter(m => !m.archived);
     return limit > 0 ? all.slice(-limit) : all;
   },
+  /**
+   * 库里【所有】消息 id（不分角色，含已归档）。
+   *
+   * 给同步的 applyDelta 用。为什么不能用快照推：snapshot({limit}) 只带每个角色
+   * 最近 N 条，拿它当「本地已有的 id」会漏掉全部老消息 —— 于是 tombstone 点名的
+   * 老消息永远删不掉，而本地已存在的老消息还会被当成新的重写一遍（把只有本地
+   * 知道的字段，比如 archived，覆盖掉）。删除和「已存在」这两个判断都必须看全库。
+   *
+   * 只取 key，不取记录 —— 十万条也只是几十万个短字符串，比 getAll 便宜得多。
+   */
+  async allIds() {
+    const db = await openDB();
+    return req2p(db.transaction('messages').objectStore('messages').getAllKeys());
+  },
   /** 已归档的那些（按时间正序），给界面折叠区用 */
   async archived(charId) {
     const db = await openDB();

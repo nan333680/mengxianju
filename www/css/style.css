@@ -598,6 +598,9 @@ input[type=checkbox]{
 }
 .ghost-btn.prim:active{ background:var(--pri2); }
 .ghost-btn.prim:disabled{ opacity:.55; }
+/* R5 第 6 条：没接通的控件要 disabled，而 disabled 必须在视觉上看得出来 ——
+   否则就是一个点不动的假按钮。原来只有 .ghost-btn.prim 有这条，普通的没有。 */
+.ghost-btn:disabled{ opacity:.55; cursor:default; }
 /* 「立即生效/清除」下面那行提示的间距，见下方 .hint-text.look-live-tip
    （必须定义在 .hint-text 之后 —— 同为单类时后定义者胜出，
      写在前面会被 .hint-text 的 margin:-2px 覆盖，按钮和文字直接贴在一起） */

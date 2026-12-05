@@ -1725,6 +1725,17 @@ async function applyChatBg(force) {
   if (d2) d2.textContent = String(S.bgBlur ?? 0);
   const d3 = document.getElementById('v-bubblealpha');
   if (d3) d3.textContent = String(S.bubbleAlpha ?? 100);
+  // ⚠️ 数字对了不等于状态对了：手柄的位置（input.value）也得回写。
+  //    只写 <b> 的后果是：拖到 60 → 关 App → 重开 → 数字显示 60、CSS 变量也是 0.6，
+  //    但手柄还停在 index.html 里写死的初始值上，一碰就跳回去 —— 用户会以为自己没存上。
+  //    这三个是 index.html 里【唯一】三个没有回写 value 的滑杆，其它 11 个都有，
+  //    所以这是漏，不是惯例。默认值必须和 html 的初始 value 一致（50 / 0 / 100）。
+  const sl1 = document.getElementById('s-bgdim');
+  if (sl1) sl1.value = String(S.bgDim ?? 50);
+  const sl2 = document.getElementById('s-bgblur');
+  if (sl2) sl2.value = String(S.bgBlur ?? 0);
+  const sl3 = document.getElementById('s-bubblealpha');
+  if (sl3) sl3.value = String(S.bubbleAlpha ?? 100);
   // 没选图时这些控件全灰着 —— 否则用户会对着一个没反应的控件调半天
   // ⚠️ 气泡不透明度【不在】这份名单里（v0.5.7.6）：它没图时也生效，
   //    跟着灰掉会让用户以为自己调不了，其实是控件被禁了。
@@ -5560,6 +5571,9 @@ const DRAWER_ITEMS = [
   { sep: true },
   { k: 'settings',  ico: '⚙', t: 'drawer.global',    s: 'drawer.global.s' },
   { k: 'mine',      ico: '👤', t: 'drawer.mine',      s: 'drawer.mine.s' },
+  // 连接（R4）：和「全局设置 / 我的设置」同级，不塞进全局设置页。
+  // 用户的原话是「单独加一个设置入口，点设置就能看到」。
+  { k: 'connect',   ico: '🔗', t: 'drawer.connect',   s: 'drawer.connect.s' },
   { sep: true },
   { k: 'read',      ico: '📜', t: 'drawer.read',      s: 'drawer.read.s' },
   { sep: true },
@@ -5594,6 +5608,8 @@ function renderDrawerMenu() {
       // 「我的设置」和「全局设置」是同一批 DOM，所以还是 bindSettings()；
       // 只是显示哪个 view 不同。
       else if (k === 'mine') { bindSettings(); showView('mine'); }
+      // 连接（R5）：只渲染入口，不触发任何网络
+      else if (k === 'connect') { renderConnect(); showView('connect'); }
       else if (k === 'about') { renderAbout(); showView('about'); }
       // 阅读模式（v0.5.1.5）：同一项进出，菜单上直接写现在是哪个状态
       else if (k === 'read') { showView('chat'); await setReading(!_reading); }
@@ -5609,6 +5625,323 @@ function openDrawer() {
   // 别在他挑设置、翻角色的时候还在后面一段一段地扣 token。
   cancelChain('自动续写已停');
   renderDrawerMenu(); showView('drawer');
+}
+
+// ---------- 连接（R5 / R7 / 门2）----------
+// 三样东西，三种生命周期（docs/跨端约定.md 第八节「凭证」）：
+//   host      localStorage mxj.sync.host     这台设备记住的电脑地址
+//   syncKey   localStorage mxj.sync.key      长期凭证，30 天，**绝不进 kv**
+//   配对码    内存 _pairToken                一次性、5 分钟、用完即弃
+//
+// ⚠️ syncKey 为什么不能进 kv：kv 会被「导出全部数据」带走 —— 用户把备份发给别人、
+//    传到新手机，凭证就跟着聊天记录走了。和 §七 的 prefer 是同一个坑。
+// ⚠️ 配对码为什么连 localStorage 都不进：它 5 分钟就废，存下来只剩一份过期凭证。
+// ⚠️ 用的是 localStorage 不是 SessionStorage：手机 App 关掉再开还要记得这台电脑。
+const CONN_HOST_KEY = 'mxj.sync.host';
+const CONN_KEY_KEY = 'mxj.sync.key';
+// 上一次同步是不是「减量版」。必须一直留在状态行 —— 两端数据不一致这件事
+// 只在同步那一刻弹一次就消失，等于没说；完整同步成功才清掉。
+const CONN_PARTIAL_KEY = 'mxj.sync.partial';
+
+let _pairToken = '';
+
+function connKeyRec() {
+  try {
+    const raw = localStorage.getItem(CONN_KEY_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function connPartialRec() {
+  try {
+    const raw = localStorage.getItem(CONN_PARTIAL_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function connHostRec() {
+  try {
+    const raw = localStorage.getItem(CONN_HOST_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+/**
+ * 扫码插件。www/ 是裸 ESM、没有打包步骤，所以【不能 import npm 包】——
+ * Capacitor 运行时会把它注入到 window.Capacitor.Plugins 上，只能这么取。
+ * 浏览器里打开页面时拿不到，调用方要按「不可用」处理。
+ */
+function connScanPlugin() {
+  const c = window.Capacitor;
+  return (c && c.Plugins && c.Plugins.BarcodeScanner) || null;
+}
+
+/** 从配对链接里只取 host:port。token 是一次性的、5 分钟就废，不取也不落盘。 */
+function connParseHost(v) {
+  try {
+    const u = new URL(String(v || '').trim());
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && u.searchParams.has('t') && u.host) return u.host;
+  } catch { /* 不是 URL 就是没配对码 */ }
+  return '';
+}
+
+/**
+ * 同一条配对链接里的 token。
+ * ⚠️ 只进内存（_pairToken），【绝不落 localStorage】—— 它 5 分钟就废、用一次就作废，
+ *    存下来只会留下一份过期凭证；而且明文 HTTP 的凭证不该进本地存储。
+ * ⚠️ 每同步一次就要重新扫一次：持久 syncKey 是桌面端的事（见 docs/跨端约定.md §八）。
+ */
+function connParseToken(v) {
+  try {
+    const u = new URL(String(v || '').trim());
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.searchParams.get('t') || '';
+  } catch { /* 不是 URL 就没有 token */ }
+  return '';
+}
+
+/** 记住 host:port，刷新状态。成功返回 true。粘贴和扫码共用这一条路。 */
+function connRemember(v) {
+  const host = connParseHost(v);
+  if (!host) { toast(t('connect.bad-url'), 3200); return false; }
+  _pairToken = connParseToken(v);   // 只在内存里活到下一次同步
+  try {
+    localStorage.setItem(CONN_HOST_KEY, JSON.stringify({ host, at: Date.now() }));
+    const inp = $('conn-url');
+    if (inp) inp.value = '';   // 整条链接不留着 —— 那个 token 已经不值钱了
+    renderConnect();
+    toast(t('connect.remembered').replace('{host}', host), 3600);
+    return true;
+  } catch { toast(t('connect.fail'), 2400); return false; }
+}
+
+/** 调原生扫描器。取消是最常见的分支，不能当错误报。 */
+async function connScanNow(plugin) {
+  let raw = '';
+  try {
+    const r = await plugin.scan();
+    const b = (r && r.barcodes && r.barcodes[0]) || null;
+    raw = (b && b.rawValue) || '';
+  } catch (e) {
+    // ⚠️ 三种失败必须分开报：用户取消、没给相机权限、其它。
+    //    混成一句「这不是配对码」会把人引去怀疑二维码，而真因在系统权限里
+    //    —— 这是复核时用假插件跑出来的（拒绝了权限却看到「这不是配对码」）。
+    //    code / errorMessage 一起拼进来：Capacitor 插件 reject 的是 { code, message }，
+    //    有些分支只有 code（PERMISSION_DENIED / SCAN_CANCELED），有的干脆扔字符串。
+    const msg = [e && e.code, e && e.message, e && e.errorMessage, e].filter(Boolean).join(' ');
+    let key = 'connect.scan-failed';
+    if (/cancel/i.test(msg)) key = 'connect.scan-cancelled';
+    else if (/permission|denied|deny|not allowed|not authorized|camera/i.test(msg)) key = 'connect.scan-no-permission';
+    toast(t(key), 2600);
+    return;
+  }
+  if (!raw) { toast(t('connect.scan-failed'), 2600); return; }
+  connRemember(raw);
+}
+
+/**
+ * 同步一次：手机推 PC。契约见 docs/跨端约定.md 第八节。
+ *
+ * 凭证两条路（§八「凭证」）：
+ *   有 syncKey → POST /mxj/sync + 头 X-MXJ-Sync-Key   （长期，30 天）
+ *   只有配对码 → POST /mxj/sync?t=<pairToken>          （一次性，配对成功那一发）
+ * 两个都给时桌面端以 header 为准、?t= 不消耗。
+ *
+ * ⚠️ PC 不替手机写库，merged 必须自己 applyDelta（§八「响应」原话）。
+ */
+async function connSyncNow() {
+  const rec = connHostRec();
+  const keyRec = connKeyRec();
+  const hasKey = !!(keyRec && keyRec.key);
+  const setSt = (v) => {
+    const el = $('conn-sync-status');
+    if (!el) return;
+    el.textContent = v;
+    el.classList.toggle('hidden', !v);
+  };
+  if (!rec || !rec.host) { toast(t('connect.sync-no-pair'), 3200); return; }
+  if (!hasKey && !_pairToken) { toast(t('connect.sync-need-token'), 3800); return; }
+
+  const btn = $('btn-conn-sync');
+  if (btn) btn.disabled = true;
+  setSt(t('connect.sync-running'));
+
+  // 发一次。带哪个凭证由闭包里的 hasKey 决定 —— 配对那一发之后 hasKey 会变，所以
+  // 不能把 header 写死在函数外面。
+  const post = async (snap) => {
+    const headers = { 'Content-Type': 'application/json' };
+    let url = 'http://' + rec.host + '/mxj/sync';
+    if (hasKey) headers['X-MXJ-Sync-Key'] = keyRec.key;
+    else url += '?t=' + encodeURIComponent(_pairToken);
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ snapshot: snap }) });
+    const data = await res.json().catch(() => null);
+    return { res, data };
+  };
+
+  /** 快照里一共多少条消息。⚠️ snapshot() 的返回值里【没有 total】，只能自己数。 */
+  const countMsgs = (snap) => {
+    let n = 0;
+    const m = (snap && snap.msgs) || {};
+    for (const cid of Object.keys(m)) n += ((m[cid] || []).length);
+    return n;
+  };
+  /**
+   * 粗估这份快照的 JSON 字节数。
+   * ⚠️ 为什么要在 stringify 之前估：超大库（十万条量级）直接 JSON.stringify 会先 OOM，
+   *    根本走不到 413 —— 那就永远进不了减量分支，用户看到的是一行崩掉的堆栈。
+   *    按 UTF-8 三字节/中文 + 每条固定开销估，只用来决定「别发全量」，不需要准。
+   */
+  const approxBytes = (snap) => {
+    let n = 0;
+    const m = (snap && snap.msgs) || {};
+    for (const cid of Object.keys(m)) {
+      for (const x of (m[cid] || [])) n += ((x && x.content ? String(x.content).length : 0) * 3) + 160;
+    }
+    return n;
+  };
+  // 桌面端上限 32MB 字节。留 8MB 余量给 charset、其他字段和估算误差。
+  const UPLOAD_CAP = 24 * 1024 * 1024;
+
+  try {
+    // 动态 import：sync-core 与 db.js 是同一套逻辑，两端跑同一个文件（§八 最后一条）
+    const S = await import('./sync-core.js');
+
+    // 先取全量 —— M（总共多少条）只有这一步知道。减量拿到的快照不会告诉你原来有多少。
+    let local = await S.snapshot({});
+    const total = countMsgs(local);
+    let sent = total;
+    let partial = false;
+    let res, data;
+    // 先估一下：太大就别发全量，直接进减量分支（发出去也只会换来 413，还可能先 OOM）
+    if (approxBytes(local) > UPLOAD_CAP) {
+      res = { status: 413 };
+      data = null;
+    } else {
+      ({ res, data } = await post(local));
+    }
+
+    // 413：body 超过桌面端上限。门3 修好之后 token 不再被消耗，所以这里能真重试。
+    // ⚠️ 减量必须【说出来】：只发最近 N 条、更早的留在手机上，这个状态不能沉默，
+    //    也不能只在 toast 里闪一下 —— 两端数据不一致是持续的，提示也得持续。
+    if (res.status === 413) {
+      for (const n of [400, 100, 20]) {
+        local = await S.snapshot({ limit: n });
+        sent = countMsgs(local);
+        ({ res, data } = await post(local));
+        if (res.status !== 413) { partial = true; break; }
+      }
+    }
+
+    if (res.status === 401) {
+      const err = String((data && data.error) || '');
+      // 两种 401 是两回事，混成一句会让人去重扫不该扫的东西。
+      if (/syncKey/i.test(err)) {
+        localStorage.removeItem(CONN_KEY_KEY);   // 废凭证必须真删，留着只会一直 401
+        setSt(t('connect.sync-expired'));
+        toast(t('connect.sync-expired'), 4200);
+      } else {
+        _pairToken = '';
+        setSt(t('connect.sync-badtoken'));
+        toast(t('connect.sync-badtoken'), 4200);
+      }
+      return;   // 不自动重试：拿废凭证刷只会一直 401，而且「等一会儿自己好」是错的预期
+    }
+
+    if (!res.ok || !data || !data.ok) {
+      const why = (data && (data.hint || data.error)) || ('HTTP ' + res.status);
+      const line = t(res.status === 413 ? 'connect.sync-too-big' : 'connect.sync-failed').replace('{why}', why);
+      setSt(line); toast(line, 4200);
+      return;
+    }
+
+    // 配对那一发会把长期凭证带回来。存住，之后就走 header，不用再扫。
+    if (data.syncKey) {
+      localStorage.setItem(CONN_KEY_KEY, JSON.stringify({
+        key: String(data.syncKey),
+        at: Date.now(),
+        expiresAt: Number(data.syncKeyExpiresAt) || 0
+      }));
+    }
+    // 带 ?t= 发出去的那一版，桌面端已经把它消耗掉了 —— 本地不能再留着当有效凭证。
+    // （正常情况下响应还会带 syncKey，但别把「清掉旧凭证」寄托在别人记得返回字段上。）
+    if (!hasKey) _pairToken = '';
+
+    // 三条硬规矩都在 applyDelta 里：只写差异、只删 tombstone 点名的、addMany 一个事务
+    const stats = await S.applyDelta(local, data.merged);
+
+    if (partial) {
+      localStorage.setItem(CONN_PARTIAL_KEY, JSON.stringify({ sent, total, at: Date.now() }));
+      const line = t('connect.sync-partial').replace('{sent}', String(sent)).replace('{total}', String(total));
+      setSt(line); toast(line, 5200);
+    } else {
+      localStorage.removeItem(CONN_PARTIAL_KEY);   // 完整同步成功，两端重新一致
+      const line = t('connect.sync-done')
+        .replace('{add}', String(stats.msgsAdded || 0))
+        .replace('{del}', String(stats.msgsDeleted || 0))
+        .replace('{kv}', String(stats.kvWritten || 0));
+      setSt(line); toast(line, 3600);
+    }
+  } catch (e) {
+    const why = String((e && e.message) || e);
+    const line = t('connect.sync-failed').replace('{why}', why);
+    setSt(line); toast(line, 3400);
+  } finally {
+    renderConnect();   // 按钮的 disabled 要跟着 key / token 的状态走
+  }
+}
+
+function renderConnect() {
+  const rec = connHostRec();
+  const keyRec = connKeyRec();
+  const hasKey = !!(keyRec && keyRec.key);
+  const st = $('conn-status');
+  if (st) {
+    st.textContent = !(rec && rec.host)
+      ? t('connect.not')
+      : (hasKey ? t('connect.connected').replace('{host}', rec.host)
+                : t('connect.remembered').replace('{host}', rec.host));
+  }
+  const back = $('btn-connect-back');
+  if (back) back.onclick = () => goBack();
+  const save = $('btn-conn-save');
+  if (save) save.onclick = () => {
+    const v = (($('conn-url') && $('conn-url').value) || '').trim();
+    if (!v) { toast(t('connect.need-url'), 2400); return; }
+    connRemember(v);
+  };
+  // 扫码：没有插件就 disabled + 一行原因，不做「点了没反应」的按钮
+  const plugin = connScanPlugin();
+  const scan = $('btn-conn-scan');
+  const why = $('conn-scan-why');
+  if (scan && why) {
+    scan.disabled = !plugin;
+    scan.onclick = plugin ? () => { connScanNow(plugin); } : null;
+    why.textContent = plugin ? '' : t('connect.scan-unavailable');
+    why.classList.toggle('hidden', !!plugin);
+  }
+  // 同步（R7 / 门2）：没有 host、或既没 syncKey 也没配对码 → disabled + 一行原因。
+  // 和第 1 条同一套规矩 —— 不做「点了没反应」的按钮。
+  const syncBtn = $('btn-conn-sync');
+  const syncWhy = $('conn-sync-why');
+  if (syncBtn && syncWhy) {
+    const hasHost = !!(rec && rec.host);
+    const canSync = hasHost && (hasKey || !!_pairToken);
+    syncBtn.disabled = !canSync;
+    syncBtn.onclick = canSync ? () => { connSyncNow(); } : null;
+    const reason = !hasHost ? t('connect.sync-no-pair')
+                 : ((hasKey || _pairToken) ? '' : t('connect.sync-need-token'));
+    syncWhy.textContent = reason;
+    syncWhy.classList.toggle('hidden', !reason);
+  }
+  // 上一次同步是减量版 → 状态行【一直】显示，直到完成一次完整同步。
+  // 只在 toast 里闪一下等于没说：两端数据不一致是持续状态，不是一次性事件。
+  const syncSt = $('conn-sync-status');
+  if (syncSt && !(syncSt.textContent || '').trim()) {
+    const p = connPartialRec();
+    if (p && p.total) {
+      syncSt.textContent = t('connect.sync-partial').replace('{sent}', String(p.sent)).replace('{total}', String(p.total));
+      syncSt.classList.remove('hidden');
+    }
+  }
 }
 
 // ---------- 世界书总览 ----------
@@ -23135,7 +23468,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9';
+const WEB_VERSION_FALLBACK = '0.5.9.1';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

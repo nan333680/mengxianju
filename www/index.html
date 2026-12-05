@@ -1368,6 +1368,66 @@
   </main>
 </div>
 
+<!-- ============ 连接（R4）============
+     从设置抽屉进来的一级页，和「世界书 / 我的设置 / 关于」同级。
+     ⚠️ 位置很讲究：必须排在 #view-drawer（:1361）【之后】。
+        所有 .view 的 z-index 都是 2，谁盖谁完全由 DOM 顺序决定 ——
+        从抽屉压进这一页时抽屉会停在 behind，排它前面就会被抽屉盖住。
+     ⚠️ 现在只做「入口 + 状态 + 粘贴框」：真正的同步（POST 快照 / 收 merged /
+        applyDelta 写回）依赖 www/js/sync-core.js，那个还没迁进 www/（见 R4 单的
+        限制条件）。所以保存按钮【不假装能同步】，只把链接记下来并如实说明。 -->
+<div id="view-connect" class="view" data-i18n-nodes>
+  <header class="topbar">
+    <button class="icon-btn" id="btn-connect-back">←</button>
+    <div class="title"><span data-i18n-en="Connect">连接</span></div>
+    <div style="width:40px"></div>
+  </header>
+  <main class="scroll">
+    <section class="group">
+      <h3 data-i18n-en="Status">状态</h3>
+      <!-- ⚠️ 这一行【不能】带 data-i18n-en：它是动态状态（未连接 / 已记住地址 X），
+           由 renderConnect() 全权写。带了属性就会被 applyI18n 覆盖成静态的
+           「Not connected」，切语言时把刚存好的地址状态冲掉。 -->
+      <p class="hint-text" id="conn-status">未连接</p>
+    </section>
+
+    <section class="group">
+      <h3 data-i18n-en="Pair with the desktop app">与电脑配对</h3>
+      <p class="hint-text" data-i18n-en-html="In the desktop app open <b>Settings → Pair</b> and copy the link it shows. Send that link to this phone (WeChat / QQ / any chat works) and paste it below.">在电脑端打开<b>「设置 → 配对」</b>，复制它给出的链接，发到这台手机（微信 / QQ 都行），再粘到下面。</p>
+      <input id="conn-url" class="wbs-input" type="url" autocomplete="off" autocorrect="off"
+             spellcheck="false"
+             data-i18n-en-ph="Paste the pairing link here"
+             placeholder="把配对链接粘到这里">
+      <!-- 扫码（0.5.9.1）：走 @capacitor-mlkit/barcode-scanning 的 window.Capacitor.Plugins。
+           www/ 是裸 ESM 没有打包步骤，所以【不能 import npm 包】，只能从 Capacitor 的
+           全局对象上取插件。拿不到插件（浏览器里打开、或旧包没带插件）就 disabled + 说明，
+           不做成点了没反应的假按钮。 -->
+      <button class="ghost-btn" id="btn-conn-scan" data-i18n-en="Scan the QR code">扫一扫</button>
+      <p class="hint-text hidden" id="conn-scan-why"></p>
+
+      <!-- 按钮是真能用的：它把 host:port 记下来（token 当场丢弃，见 app.js 的 renderConnect）。
+           ⚠️ 同步本身还没接通，所以下面这行常驻说明不能省 —— 用户不该以为按完就连上了。 -->
+      <button class="ghost-btn" id="btn-conn-save" data-i18n-en="Remember address">记住地址</button>
+      <p class="hint-text" id="conn-why" data-i18n-en="Pairing sends this phone’s chat history to the computer to be merged, and the computer’s history comes back here the same way. The traffic is plain HTTP on your local network.">配对会把这台手机的聊天记录发给电脑合并，电脑那边的记录也会同样合并回来。通讯走局域网明文 HTTP。</p>
+
+      <!-- 同步（R7，半成品）：契约见 docs/跨端约定.md 第八节 —— 手机推 PC。
+           发 snapshot → 收 merged → 手机自己 applyDelta（PC 不替手机写库）。
+           ⚠️ 上面那行「还不能真的连上」【仍然成立】，但原因变了：
+              原来是没有这条链路，现在是链路在、桌面端那头的门没开。
+              别删那行去"保持一致"，它的文本被 R5 的验收脚本按字面断言着。 -->
+      <button class="ghost-btn" id="btn-conn-sync" data-i18n-en="Sync once">同步一次</button>
+      <p class="hint-text hidden" id="conn-sync-why"></p>
+      <p class="hint-text hidden" id="conn-sync-status"></p>
+      <p class="hint-text" data-i18n-en="Sync pushes this phone’s whole history and merges back what the computer has. If the payload is over the desktop app’s limit, only the most recent messages go — this page says so and keeps saying so until a full sync succeeds.">同步会把整份记录推上去，再把电脑那边的合并回来。数据超过桌面端上限时只推最近的几条 —— 页面会写明这一点，而且一直留着，直到完整同步成功。</p>
+    </section>
+
+    <section class="group">
+      <h3 data-i18n-en="Security">安全</h3>
+      <p class="hint-text" data-i18n-en-html="Pairing and syncing both use plain HTTP on your local network — the same channel Ollama and custom API endpoints need. Anyone on the same Wi-Fi can read that traffic.<br><br>⚠️ A successful pairing leaves a long-lived key (30 days) on this phone, and every later sync sends it. One sniffed packet is enough to take it, so pair on a network you trust. If you ever suspect it leaked, use “Unpair” on the desktop app — this phone will drop the key on its next sync.">配对和同步都走局域网明文 HTTP —— 和 Ollama / 自定义接口是同一条通道，同一 WiFi 下的其他人能读到这些流量。<br><br>⚠️ 配对成功后这台手机会存一份长期凭证（30 天），之后每次同步都用它。抓一次包就能长期拿到它，所以只在信得过的网络里配对。怀疑泄露就在电脑上「解除配对」，这台手机下次同步会自己把凭证清掉。</p>
+    </section>
+  </main>
+</div>
+
 <!-- ============ 世界书 ============ -->
 <div id="view-worldbook" class="view" data-i18n-nodes>
   <header class="topbar">

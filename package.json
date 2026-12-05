@@ -1,6 +1,6 @@
 {
   "name": "ai-companion",
-  "version": "0.5.9",
+  "version": "0.5.9.2",
   "description": "梦弦居 —— 安卓端 AI 角色扮演 App（纯前端，无后端）",
   "private": true,
   "author": "DaRiko <3780117926@qq.com>",
@@ -20,6 +20,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@capacitor-mlkit/barcode-scanning": "^8.2.2",
     "@capacitor/android": "^8.5.2",
     "@capacitor/app": "^8.1.1",
     "@capacitor/core": "^8.5.2",

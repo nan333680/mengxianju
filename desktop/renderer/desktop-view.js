@@ -60,12 +60,24 @@ function injectStyle() {
     /* 「‹ 此刻」：常驻态下从设置面板回到姿态面板。
        它只是让 #view-drawer 失去 active（走 app.js 自己的 ✕ 那条路），
        不调 showView('chat') —— 压栈会把返回键的历史搅乱。 */
+    /* 位置是【算】出来的，不是凑的：栏左 padding 8 + margin-left 4 = 12 起，
+       宽 = 文字 32.42 + 左右 padding 12 = 44.42，margin-right 0，再 + topbar gap 8
+       → 标题落在 64.42，菜单项文字在 65（padding 14 + 图标 24 + gap 12 + 内 padding 14）。
+       差 0.6px，肉眼是同一根竖线。
+       ⚠️ 这里曾经写 margin-right:6px 把标题推到 70.42，再加上别处的 6px 变成 76 ——
+          和菜单文字差 11px。改小这两个数才对上，别再加回去。 */
     #mxj-rail-back{
-      display: flex; align-items: center; gap: 3px;
-      margin: 0 6px 0 4px; padding: 4px 9px; border-radius: 8px; cursor: pointer;
+      display: none; align-items: center; gap: 3px;
+      margin: 0 0 0 4px; padding: 4px 6px; border-radius: 8px; cursor: pointer;
       border: 1px solid var(--line, #2a2a33); background: transparent;
       color: var(--fg3, #7a7a8c); font: inherit; font-size: 12px; line-height: 1.2;
       transition: color .12s, background .12s;
+    }
+    /* 窄屏（<900px）还是覆盖式抽屉，那里本来就有 ✕ —— 再来一个「‹ 此刻」是第二个
+       走同一条路的出口。宽屏反过来：✕ 在常驻态下指向一个不存在的动作（抽屉不是浮层），
+       所以由 desktop.css 把它藏掉，这里只留「‹ 此刻」。两边各一个，不重复。 */
+    @media (min-width: 900px){
+      #mxj-rail-back{ display: flex; }
     }
     #mxj-rail-back:hover{ color: var(--fg, #e6e6ee); background: rgba(255,255,255,.07); }
     #${RAIL_ID} .mxj-body{ flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px; }

@@ -82,8 +82,13 @@
      pose 的 .mxj-head 是 44（10+26+8），这里把抽屉 topbar 从手机的 61（10+40+10+1）
      压到 44：✕ 是 40 的 icon-btn，上下各留 2。只在 ≥900px 生效，手机端一个字不动。 */
   #view-drawer .topbar{ padding: 2px 8px; min-height: 44px; }
-  /* 「‹ 此刻」和抽屉自己的标题之间要留一道 —— 贴在一起会读成「‹ 此刻设置」 */
-  #mxj-rail-back{ margin: 0 10px 0 2px; }
+  /* 常驻态下「关闭抽屉」这个动作不存在了 —— 抽屉不是浮层，它一直占着第 3 列。
+     而 railBackToPose 内部就是 close.click()，留着 ✕ 等于两个按钮指同一个动作，
+     用户不知道该点哪个。宽屏藏 ✕、留「‹ 此刻」；窄屏反过来（那里是覆盖式抽屉，
+     ✕ 才是原生出口），见 desktop-view.js 的 injectStyle。
+     ⚠️ 不能删 #btn-drawer-close 的绑定：‹此刻 靠 close.click() 走 goBack 弹栈，
+        而 HTMLElement.click() 是合成事件、不做命中测试，display:none 照样派发。 */
+  body.mxj-rail-settings #btn-drawer-close{ display:none !important; }
   /* 抽屉里「连接」那一项在桌面上没有对象（它是手机配电脑用的）。
      只按属性标 class，不按位置删 —— 菜单项的顺序还会变，删位置迟早错位。
      ⚠️ 用 class + !important 而不是内联 style：#drawer-menu 的 innerHTML

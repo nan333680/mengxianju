@@ -13092,6 +13092,7 @@ function infoBox(title, html, onMount) {
  * 纯展示，不发请求、不花 token。能回答的问题：她这一轮到底知不知道自己搬过家、
  * 那条世界书命中没有、剧情卡停在哪一拍。在这之前这些都只能靠回复反推。
  */
+/** @param {any} inj @param {any} [host] 给了就把内容画进它，不给就弹 #modal（手机端一直走后者） */
 async function showInj(inj, host) {
   if (!inj) {
     // v0.5.6.1：版本表里【这一版】没有记录。以前这里静默 return ——
@@ -13299,6 +13300,7 @@ async function showInj(inj, host) {
  *    归一化会重排/合并条目，用户点的是哪一条就该只删哪一条。
  * @param {any} m 长按的那条消息（群聊要靠它的 speakerId 找到对应那个人的 psyche）
  */
+/** @param {any} m @param {any} [host] 给了就把内容画进它，不给就弹 #modal（手机端一直走后者） */
 async function showPsycheLedger(m, host) {
   const gid = curCharId;
   if (!gid) return;
@@ -13404,7 +13406,7 @@ async function showPsycheLedger(m, host) {
 // ⚠️ host 可能已经 detach（用户在这两步之间切走了面板）——
 //    往一个不在文档里的节点写东西不会报错，但也不会有任何人看见，
 //    所以每次 await 之后都要重新判 isConnected。
-window.addEventListener('mxj:rail-inj', async (e) => {
+window.addEventListener('mxj:rail-inj', async (/** @type {CustomEvent} */ e) => {
   const d = (e && e.detail) || {};
   if (!d.host || !d.host.isConnected || !d.msgId) return;
   let all = [];
@@ -13419,7 +13421,7 @@ window.addEventListener('mxj:rail-inj', async (e) => {
   await showInj(turnInjOf(mm), d.host);
 });
 
-window.addEventListener('mxj:rail-ledger', async (e) => {
+window.addEventListener('mxj:rail-ledger', async (/** @type {CustomEvent} */ e) => {
   const d = (e && e.detail) || {};
   if (!d.host || !d.host.isConnected || !d.msgId) return;
   let all = [];

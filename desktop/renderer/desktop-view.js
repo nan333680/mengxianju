@@ -458,6 +458,12 @@ function railTgHome(settings) {
 }
 
 function railSetSettings(on) {
+  // ⚠️ 收起态里打开设置：先把右栏展开。
+  // 这条路径以前不存在 —— 修好「收起 = 真的 0 宽」之前，设置态根本收不起来，
+  // 所以在收起的栏里点 ⚙ 是碰不到的。修好之后它立刻变成了一个可见的回归：
+  // drawer 拿到 .active、菜单也渲染了 8 项，但落在 0 宽的格子里，用户看到的是"点了没反应"。
+  // 展开必须走 colwToggle（会存盘）：用户在这里表达了"我要看设置"，栏就该开着。
+  if (on && _colw.rightCollapsed) colwToggle('right')
   document.body.classList.toggle(RAIL_SETTINGS, !!on)
   railTgHome(!!on)
   // 常驻态下右栏装的是系统界面，窄到 40px 每一项都被挤成竖排单字
@@ -572,6 +578,22 @@ function mountResizers() {
   // 而用户拖完栏宽经常是【立刻】关窗口 —— 那条路径必须是安全的。
   window.addEventListener('pagehide', colwSave)
   window.addEventListener('beforeunload', colwSave)
+  // ── ⚙ 在收起态下要先展开右栏（判据见下方的回归注释）──────────
+  // 为什么不能只靠 #view-drawer 的 observer：
+  //   收起 ≠ 失去 .active。收起时抽屉仍然是 .active（我们只关了栏宽），所以再点 ⚙
+  //   走 openDrawer → showView('drawer') 时栈顶已经是它、_renderView 设的 class 一模一样
+  //   → MutationObserver 根本不触发 → railSetSettings 一次都不跑 → 栏还是 0 宽。
+  //   这就是"点了没反应"：菜单渲染了 8 项，全在 0 宽的格子里。
+  // 所以要在入口拦一次，而且【不阻止原逻辑】—— ⚙ 的语义是「打开设置」不是「开关」，
+  // 关栏的三个入口（折叠箭头 / Ctrl+Alt+B / 拖到 0）跟它没关系。
+  document.addEventListener('click', (e) => {
+    if (window.innerWidth < RAIL_MIN_W) return
+    const btn = e.target && e.target.closest ? e.target.closest('#btn-settings') : null
+    if (!btn) return
+    if (!_colw.rightCollapsed) return
+    colwToggle('right')
+  }, true)
+
   // ── ☰ 重映射（判据 N1 / N2）────────────────────────────
   // 三栏模式下 #btn-chars 的语义失效：它的 onclick 是 showView('chars')，
   // 而左栏本来就一直显示 —— 点了零视觉变化，还把 active 卡在 #view-chars 上。

@@ -286,9 +286,14 @@
      右上角才是「控制右边」的直觉位置。「−13」是按钮宽 26 的一半，让它正好骑在线上；
      不往右栏里挪，是因为右栏顶部有「此刻」标题，塞进去会打架。
      收起时 --mxj-right 变 0，left 自然变成 100%−13，正好贴窗口右缘。 */
-  /* 收起态：栏宽 0，箭头搬回 body 并贴窗口右上角 —— 这是收回后唯一的展开入口 */
+  /* 收起态：栏宽 0，箭头搬回 body 浮到窗口右上角 —— 这是收回后唯一的展开入口。
+     ⚠️ right 不能写 8：聊天区顶栏的 ⚙ 是 [W−60, W−20]（padding-right 20 + 宽 40），
+        箭头 26 宽写 right:8 就是 [W−34, W−8]，两者相交 14px，箭头还压在 ⚙ 上面
+        （fixed 且 z-index 72 > 顶栏）。用户想点齿轮，点到的是收起按钮。
+        改成 right:68 → 箭头 [W−94, W−68]，和 ⚙ 之间正好留 8px，看着就是顶栏第三个按钮。
+     top 同理取 10：顶栏内容区 y 3~43（高 40），中心 23，26 高的按钮居中是 23−13。 */
   body.mxj-r-collapsed #mxj-tg-right{
-    position: fixed; right: 8px; top: 8px; left: auto; bottom: auto;
+    position: fixed; right: 68px; top: 10px; left: auto; bottom: auto;
   }
   /* 图标方向：默认指右（= 往右收），收起后翻成指左（= 往左展开）。
      用 scaleX 翻转同一个 path —— 两套 path 迟早会画歪一个。 */

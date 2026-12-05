@@ -42,6 +42,11 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 扫码连电脑（0.5.9.1）：@capacitor-mlkit/barcode-scanning 的 AndroidManifest
+         只声明了 ScanActivity，【不带 CAMERA 权限】—— 不在这里写，运行时请求会失败。
+         required="false"：没有摄像头的设备（极少数平板/模拟器）仍要能装、能用粘贴链接。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- 震动反馈（app.js 里两处 navigator.vibrate）。缺这条时该 API 静默无效，
          而调用点外面套着 try/catch，连异常都看不到 —— 震动从来没生效过。-->
     <uses-permission android:name="android.permission.VIBRATE" />

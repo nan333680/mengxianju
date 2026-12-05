@@ -15,7 +15,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const BASELINE = 28;   // 已知的类型噪音条数（全是 Element / 动态键那一类）。涨了就提醒，但不拦。
+// 已知的类型噪音条数。涨了就提醒，但不拦。
+//
+// 28 → 33（v0.5.9.1，连接页 + 手机侧同步落地那一轮）。多的 5 条逐条记在这儿，
+// 免得下次有人以为又冒出来一批新的：
+//   app.js(1734|1736|1738) 三个背景滑杆回写 .value —— getElementById 返回 HTMLElement，没有 .value
+//   app.js(5675)           window.Capacitor —— 扫码插件不在 TS 类型里
+//   sync-core.js(19)       TS2307 import '/js/db.js' —— 绝对路径浏览器里对，tsc 从磁盘根找找不到
+// 前 4 条和原来那 28 条同类（.value / .dataset / .onclick / 动态键那一堆）。
+// 第 5 条是另一类，但已核实两端运行时都对（手机 https://localhost/js/db.js；
+// 桌面走 app:// 协议，/js/ 不命中 VIEW_FILES 白名单时拼 ROOT → www/js/db.js）。
+// 改成 './db.js' 能消掉它，但那样 www/js 与 desktop/renderer 两份 sync-core.js
+// 就不再字节一致（当前 SHA256 同为 7B6490…），裁定不改。
+//
+// ⚠️ 曾经短暂写成 37，又降回来了 —— 记一笔，因为这次差点把噪音合法化。
+//    右栏多面板（4aff6e0，桌面端那侧提的）往 app.js 加了 116 行，带进来 4 条噪音：
+//      app.js(3671|13394)   showPsycheLedger(m) 少传 host —— 签名是 (m, host)
+//      app.js(13408|13423)  (e && e.detail) —— Event 上没有 detail
+//    当时的默认反应是「抬基线」。桌面端那边说「先让我看一眼是不是我引的」——
+//    是对的：那 4 条加 JSDoc（@param {any} [host] 和 /** @type {CustomEvent} */）
+//    就全消了，一条不剩，运行时行为一个字没变。
+//    教训：噪音涨了先分清「它引的、能修」和「历史包袱、修不动」，别直接抬基线 ——
+//    抬一次，下一次再涨 4 条就没人看得出哪 4 条是新的了。
+const BASELINE = 33;
 
 function run(cmd, args, opts) {
   try {
@@ -51,7 +73,9 @@ const need = ['app.js', 'api.js', 'db.js', 'persona.js', 'presets.js', 'charcard
   'cliche.js', 'deflavor.js', 'psyche.js', 'director.js',
   // ⚠️ 新模块必须进这个清单（v0.5.6）：少了它 ci-check 不会报，
   //    App 白屏了才知道 —— 这份列表是硬编码的，加文件的人得自己记得补。
-  'memaudit.js', 'mempick.js', 'innerthought.js', 'cadence.js', 'scenectx.js', 'reflect.js', 'theme.js'];
+  'memaudit.js', 'mempick.js', 'innerthought.js', 'cadence.js', 'scenectx.js', 'reflect.js', 'theme.js',
+  // v0.5.9.1：app.js 的同步段 import 它（连接页要用）。少了照样白屏，所以也得进这份清单。
+  'sync-core.js'];
 const miss = need.filter(f => !fs.existsSync(path.join(ROOT, 'www/js', f)));
 if (miss.length) { console.log('   ✗ 少了：' + miss.join(', ')); process.exit(1); }
 console.log('   ✓ ' + need.length + ' 个都在');

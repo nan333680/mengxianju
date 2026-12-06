@@ -112,14 +112,24 @@ function injectStyle() {
        ⚠️ 下面那条 width:100% 不能省：margin auto 在 flex 子项上会覆盖 stretch，
           只写 max-width 会缩到内容宽（设置页那边实测过 808/960 都变 684）。 */
     #view-bridge{
-      position: fixed; inset: 0; z-index: 300;
+      /* ⚠️ 顶上的 36px 是系统标题栏（desktop.css 末段），这一页不能盖住它 */
+      position: fixed; inset: 36px 0 0 0; z-index: 300;
       display: none; flex-direction: column;
       background: var(--bg, #12121a);
     }
     #view-bridge.on{ display: flex; }
+    /* 对齐：标题和下面的内容必须落在同一条左缘。
+       原来 head 直接 padding:10px 14px —— 2000 多宽的窗口里标题在 x=14、
+       内容在 (窗口−560)/2 = 736，视线要横跨 700 多 px 才把两者连起来，
+       这就是「丑」里唯一不需要审美判断的那条。现在 head 里再套一层 560 定宽。 */
     #view-bridge .mxj-bridge-head{
-      flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
-      padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.06);
+      flex: 0 0 auto;
+      border-bottom: 1px solid rgba(255,255,255,.07);
+    }
+    #view-bridge .mxj-bridge-head-in{
+      width: 100%; max-width: 560px; margin: 0 auto; box-sizing: border-box;
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 20px;   /* 左右 20 = 内容列的 padding，两条左缘才对得上 */
     }
     #view-bridge .mxj-bridge-back{
       width: 32px; height: 32px; padding: 0; flex: 0 0 auto;
@@ -132,17 +142,26 @@ function injectStyle() {
     /* 整页内容：不再是一张卡片，所以没有边框也没有卡片底色 */
     #mxj-http-panel.mxj-bridge-body{
       flex: 1 1 auto; min-height: 0; overflow-y: auto;
-      width: 100%; max-width: 560px; margin: 0 auto;
+      width: 100%; max-width: 560px; margin: 0 auto; box-sizing: border-box;
       padding: 20px 20px 40px;
-      font-size: 13px; line-height: 1.7;
+      font-size: 13px; line-height: 1.5;   /* 1.7 → 1.5：三块加起来才 4 屏，不用那么松 */
     }
-    #mxj-http-panel .mxj-hp-block{ margin-bottom: 22px; }
+    /* 卡片化：三块原来只有 22px 空白隔开，读起来是一坨连续文字。
+       层级靠「每块一个标题」建立，不靠字号堆叠 —— 一个区域只有一件事最显眼。 */
+    #mxj-http-panel .mxj-hp-block{
+      margin-bottom: 16px;   /* 8 的倍数 */
+      padding: 16px 16px 8px;
+      border: 1px solid rgba(255,255,255,.07);
+      border-radius: 10px;
+      background: rgba(255,255,255,.035);
+    }
+    #mxj-http-panel .mxj-hp-block:last-child{ margin-bottom: 0; }
     #mxj-http-panel .mxj-hp-h{
-      font-weight: 600; font-size: 13.5px; margin-bottom: 10px;
+      font-weight: 600; font-size: 13.5px; margin-bottom: 8px;
       color: var(--fg, #e6e6ee);
     }
-    #mxj-http-panel .mxj-hp-h i{ font-style: normal; color: var(--fg3, #7a7a8c); margin-right: 7px; }
-    #mxj-http-panel .mxj-hp-row{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+    #mxj-http-panel .mxj-hp-h i{ font-style: normal; color: var(--fg3, #7a7a8c); margin-right: 8px; }
+    #mxj-http-panel .mxj-hp-row{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
     #mxj-http-panel code{
       background: rgba(0,0,0,.35); padding: 2px 6px; border-radius: 5px;
       font-size: 12px; word-break: break-all;
@@ -153,7 +172,7 @@ function injectStyle() {
       color: var(--fg, #e6e6ee); font: inherit; font-size: 12.5px;
     }
     #mxj-http-panel .mxj-hp-btn:active{ opacity: .7; }
-    #mxj-http-panel .mxj-hp-hint{ margin-top: 8px; font-size: 11.5px; color: var(--fg3, #7a7a8c); }
+    #mxj-http-panel .mxj-hp-hint{ margin-top: 8px; font-size: 11.5px; line-height: 1.45; color: var(--fg3, #7a7a8c); }
     #mxj-http-panel .mxj-num{
       width: 64px; padding: 3px 6px; border-radius: 6px; text-align: center;
       border: 1px solid var(--line, #2a2a33); background: var(--bg3, #23232c);
@@ -742,10 +761,10 @@ function mountBridge() {
   const el = document.createElement('div')
   el.id = 'view-bridge'
   el.innerHTML =
-    '<div class="mxj-bridge-head">' +
+    '<div class="mxj-bridge-head"><div class="mxj-bridge-head-in">' +
     '<button class="mxj-bridge-back" id="mxj-bridge-back" title="返回">←</button>' +
     '<div class="mxj-bridge-t">本机桥</div>' +
-    '</div>'
+    '</div></div>'
   document.body.appendChild(el)
   const back = document.getElementById('mxj-bridge-back')
   if (back) back.onclick = () => closeBridge()
@@ -783,6 +802,46 @@ function closeBridge() {
   el.classList.remove('on')
   document.body.classList.remove('mxj-bridge-on')
   document.removeEventListener('keydown', onBridgeKey, true)
+}
+
+// ── 右栏菜单的「连接」项改名（R13 ④）────────────────────
+/**
+ * 用户原话：「我提到过的，这个『本地接口』单独做一个设置入口」。
+ * 功能早就在了 —— 一项单独入口，点开就是本机桥；差的是名字：
+ * 菜单上写着「连接与电脑配对」，扫一眼认不出这就是本地接口。
+ *
+ * 文案在 www/js/i18n 里（手机端共用同一份），所以只在桌面端【渲染之后】改 DOM，
+ * 不碰 i18n 表：手机端一个字都不能变。
+ * ⚠️ app.js 的 renderDrawerMenu 每次都重建 innerHTML，所以必须跟着重画走。
+ *    用 childList 观察，改文本【用 nodeValue】—— 赋 textContent 会换掉文本节点，
+ *    那是 childList 变化，观察器会自己触发自己。nodeValue 只是 characterData。
+ */
+let _menuObs = null
+
+function setNodeText(el, txt) {
+  if (!el) return
+  const t = el.firstChild
+  if (t && t.nodeType === 3) { if (t.nodeValue !== txt) t.nodeValue = txt }
+  else if (el.textContent !== txt) el.textContent = txt
+}
+
+function patchDrawerConnect() {
+  const it = document.querySelector('#drawer-menu [data-wb-drawer="connect"]')
+  if (!it) return
+  const spans = it.querySelectorAll(':scope > span')
+  setNodeText(spans[1], '本地接口')
+  setNodeText(it.querySelector('.di-sub'), '给 agent 用 · 与手机配对')
+}
+
+function watchDrawerMenu() {
+  if (_menuObs) return
+  const box = document.getElementById('drawer-menu')
+  if (!box) return
+  // 菜单可能在 paintSettings 里被重建（新启动丢菜单那个 bug 的兜底），
+  // 重建会换掉 #drawer-menu 本身 —— 那时 id 还在，但这个节点已经不归我们观察了。
+  _menuObs = new MutationObserver(() => patchDrawerConnect())
+  _menuObs.observe(box, { childList: true })
+  patchDrawerConnect()
 }
 
 function mountResizers() {
@@ -969,6 +1028,9 @@ async function tick() {
   // C8：页面隐藏时完全跳过 —— 不读 kv、不重绘。
   // 恢复靠下面的 visibilitychange 立刻补一次，不是干等下一个周期。
   if (document.hidden) { schedule(); return }
+  // 菜单是 app.js 画的、还可能被 paintSettings 重建 —— 每次轮询都试一次挂观察，
+  // 有观察器了就是空转（watchDrawerMenu 第一行 return）。
+  watchDrawerMenu()
   try {
     const cid = await kv.get('lastCharId', null)
     const wide = window.innerWidth >= RAIL_MIN_W
@@ -1042,6 +1104,8 @@ window.__mxjPose = {
   resetColw: () => { _colw = { left: COLW_DEF.left, right: COLW_DEF.right }; colwApply() },
   // R4 面板：测试要用【生产函数本身】，不能另写一份去测自己
   setRailView, paintRail, PANELS,
+  // R13 ④：入口改名。测试要验「渲染之后菜单上确实是这四个字」
+  patchDrawerConnect, watchDrawerMenu,
   rail: () => ({ view: _railView, ctx: _railContext }),
 }
 

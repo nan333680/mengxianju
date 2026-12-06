@@ -110,9 +110,15 @@ async function main() {
   const base = await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');const c=getComputedStyle(e);return {minH:c.minHeight,h:c.height,clientH:e.clientHeight}})())")
   const b = JSON.parse(base)
   t('getComputedStyle(#input).minHeight !== 85px', b.minH !== '85px', b.minH)
-  t('下限回到 42（和 app.js 的 inputMinPx 同源）', b.minH === '42px', b.minH)
+  // style.css 的 min-height 仍是 42（手机端用）；桌面端 JS 不再依赖它 ——
+  // 现在写在 style.height 上（1 行 43），min-height 42 只是个不会触发的兜底。
+  t('style.css 的 min-height 仍是 42（桌面端已改由 style.height 精确控制）', b.minH === '42px', b.minH)
 
   console.log('=== 2. 切到 1 行档：框真的变矮 ===')
+  // 先清空：--hidden 的测试库是跨运行复用的，上一轮 §4 打进去的 8 行字会留在草稿里，
+  // 被启动时的 restoreDraft 填回来 —— 不清的话「空框不出滚动条」那条量的是有字的框。
+  await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})())")
+  await sleep(400)
   // 用右栏的公开入口展开设置面板（#btn-settings 在 --hidden 下不一定挂得上，
   // setRailView 是桌面端自己的唯一入口，等价于用户点 ⚙）。
   const opened = await evaluate("(async()=>{const p=window.__mxjPose;if(!p||!p.setRailView)return 'nopose';await p.setRailView('settings');return 'ok'})()")
@@ -131,7 +137,9 @@ async function main() {
   const one = await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');const c=getComputedStyle(e);const before=e.scrollTop;e.scrollTop=e.scrollHeight;const at=e.scrollTop;e.scrollTop=before;return {clientH:e.clientHeight,cssH:c.height,minH:c.minHeight,scrollH:e.scrollHeight,oy:c.overflowY,overflow:e.scrollHeight>e.clientHeight+1,canScroll:at>0}})())")
   const o = JSON.parse(one)
   t('I1：1 行档空框 clientHeight < 50', o.clientH < 50, 'clientH=' + o.clientH)
-  t('I1：不是 85 那一档', o.clientH < 60 && o.minH !== '85px', 'minH=' + o.minH)
+  // 这条是用户报的那条：「没打字的情况下，设为一行，输入框右边不该有那条进度条」。
+  // 以前 min-height 42 比一行文字(43)矮 1px，空框也溢出 → 滚动条常驻。
+  t('I1：1 行档空框不出滚动条', !o.overflow, 'scrollH=' + o.scrollH + ' clientH=' + o.clientH)
 
   console.log('=== 3. I2：1 行档打 5 行字，框不长大且能滚 ===')
   const typed = await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');e.focus();e.value=['一','二','三','四','五'].join('\\n');e.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})())")
@@ -141,13 +149,19 @@ async function main() {
   t('I2：打 5 行后 clientHeight 仍 < 50（没被下限顶回去）', o2.clientH < 50, 'clientH=' + o2.clientH)
   t('I2：内容超出并且能滚到底', o2.overflow && o2.canScroll, 'overflow=' + o2.overflow + ' canScroll=' + o2.canScroll)
 
-  console.log('=== 4. I3：切回 3 行档，打满约 120（回归，防删过头）===')
+  console.log('=== 4. I3：切回 3 行档，打满应为 85（回归，防删过头）===')
   await evaluate("JSON.stringify((()=>{const s=document.getElementById('s-input-h');const b=[...s.querySelectorAll('button')].find(x=>x.textContent.trim().replace(/\\s/g,'')==='3行');if(!b)return 'nobtn';b.click();return 'ok'})())")
   await sleep(700)
   await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');e.value=Array.from({length:8},(_,i)=>'第'+(i+1)+'行').join('\\n');e.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})())")
   await sleep(600)
-  const o3 = JSON.parse(await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');return {clientH:e.clientHeight,scrollH:e.scrollHeight}})())"))
-  t('I3：3 行档打满 ≈ 120（110..125）', o3.clientH >= 110 && o3.clientH <= 125, 'clientH=' + o3.clientH)
+  const o3 = JSON.parse(await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');return {clientH:e.clientHeight,scrollH:e.scrollHeight,cssH:e.style.height}})())"))
+  // 85 = 3×21 + 22（行高 21、padding 20、border 2）—— 这是【推出来的目标值】。
+  // 上一版这里写 120，那只是「删掉 min-height:85 之后量到的现状」，
+  // 拿它当验收标准等于把 bug 合法化（见 docs/判据三问.md 第四问）。
+  const diag = JSON.parse(await evaluate("JSON.stringify((()=>{const e=document.getElementById('input');const c=getComputedStyle(e);return {lh:c.lineHeight,fs:c.fontSize,pt:c.paddingTop,pb:c.paddingBottom,bt:c.borderTopWidth,bb:c.borderBottomWidth,sh:e.scrollHeight,maxpx:getComputedStyle(e.parentElement).getPropertyValue('--input-max')}})())"))
+  console.log('  DIAG', JSON.stringify(diag))
+  t('I3：3 行档打满 = 85（style.height）', Math.round(parseFloat(o3.cssH)) === 85, 'style.height=' + o3.cssH)
+  t('I3：3 行档 clientHeight ≈ 83（85 减两条 1px 边框）', o3.clientH >= 81 && o3.clientH <= 85, 'clientH=' + o3.clientH)
 }
 
 function cleanup() {

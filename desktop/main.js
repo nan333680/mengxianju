@@ -716,6 +716,22 @@ const VIEW_URL = '/js/' + VIEW_FILE
 // renderer/ 下可以被页面 import 的模块白名单。只认这几个文件名，不做目录遍历。
 const VIEW_FILES = ['desktop-view.js', 'sync-core.js']
 
+/**
+ * 给 <html> 打一个 class="mxj-desktop"。
+ *
+ * www/ 是手机和桌面共用的源码树，而有些改动必须只落在桌面（例：输入框「N 行」
+ * 的像素算式，手机端一个像素都不能动）。嗅探 UA 不行 —— 安卓 WebView 和桌面
+ * Chromium 的 UA 几乎一样。这句话是我们自己在服务端改写时写进去的，最可靠。
+ * ⚠️ 不能注入内联 <script>：CSP 是 script-src 'self'，内联脚本会被直接拦掉。
+ */
+function injectDesktopFlag(html) {
+  if (html.indexOf('mxj-desktop') >= 0) return html
+  return html.replace(/<html([^>]*)>/i, (m, attrs) => {
+    if (/class\s*=/i.test(attrs)) return m.replace(/class\s*=\s*"([^"]*)"/i, 'class="$1 mxj-desktop"')
+    return '<html' + attrs + ' class="mxj-desktop">'
+  })
+}
+
 /** 在 index.html 的 </body> 前插一个模块脚本。幂等：已经有了就不重复插。 */
 function injectViewScript(html) {
   if (html.indexOf(VIEW_URL) >= 0) return html
@@ -1010,7 +1026,7 @@ if (!app.requestSingleInstanceLock()) {
       //    只适合做测试探针；这里是页面自带的，reload / 重进角色都还在。
       if (!PROBE && rel === '/index.html') {
         try {
-          const html = injectViewScript(fs.readFileSync(filePath, 'utf8'))
+          const html = injectViewScript(injectDesktopFlag(fs.readFileSync(filePath, 'utf8')))
           return new Response(html, {
             status: 200,
             headers: {
@@ -1044,6 +1060,15 @@ if (!app.requestSingleInstanceLock()) {
 
     const win = new BrowserWindow({
       show: false,
+      // 顶上那条白：Windows 原生标题栏，Electron 默认画的，应用的深色主题管不到它。
+      // titleBarStyle:'hidden' + titleBarOverlay 打开 Window Controls Overlay：
+      // 最小化/最大化/关闭仍然【由系统画】（不自己实现、也不用维护一套按钮），
+      // 只是把底色和符号色换成深色。
+      // ⚠️ 只写 titleBarStyle:'hidden' 而不写 overlay，那三个按钮会直接消失。
+      // 顶栏高度必须和 desktop.css 里的 --mxj-titlebar 一致（36px），
+      // 否则内容会被系统按钮压住，或者白留一条空。
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#12121a', symbolColor: '#e6e6ee', height: 36 },
       // 默认尺寸要放得下三栏（desktop.css 的断点是 900px 的 innerWidth，
       // 窗口宽还要减掉约 14px 边框）。1000x700 是手机布局时代的默认值，
       // 桌面端第一次启动如果用它，用户看到的是单列。

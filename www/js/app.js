@@ -12427,21 +12427,62 @@ function autoGrow(el) {
   el.style.height = Math.min(el.scrollHeight, inputMaxPx()) + 'px';
 }
 
-/** 当前设置下的输入框像素上限（3 行 ≈ 120px，就是老版本的默认观感）。 */
+/**
+ * 这一份 www/ 同时跑在手机和桌面：桌面端由 main.js 改写 index.html 时
+ * 往 <html> 上加 class="mxj-desktop"。凡是「桌面要改、手机一个像素都不能动」的地方
+ * 都用它分流 —— 不嗅探 UA（安卓 WebView 和桌面 Chromium 的 UA 几乎一样）。
+ */
+function isDesktopShell() {
+  return !!(document.documentElement && document.documentElement.classList.contains('mxj-desktop'));
+}
+
+/**
+ * 输入框的一行有多高、以及上下固定的那点开销（内边距 + 边框）。
+ *
+ * ⚠️ 不要再写「每行 40px」。那是把【用户可调参数】和【真实行高】解耦了：
+ * 设 1 行给 40、3 行给 120、8 行给 320，而一行文字真高只有 21（line-height:1.4 × 15px），
+ * 于是「N 行」这三个字从来对不上实际行数 —— 1 行档 40px 实际只有 0.98 行，
+ * 空框的 scrollHeight 比 clientHeight 大一丁点，滚动条就冒出来了（用户截图里那条）。
+ * 现在按 getComputedStyle 现量，行高跟着字号设置一起变，用户把字号调大也仍然对得上。
+ */
+function inputMetrics(el) {
+  if (!el) return { line: 21, box: 22 };
+  const cs = getComputedStyle(el);
+  const line = parseFloat(cs.lineHeight) || 21;
+  const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  // 边框按【style.css 里写的 1px × 上下两侧 = 2】算，不取 getComputedStyle 的读回值。
+  // 150% 缩放下 Chromium 把 1px 渲染成 1 物理像素，读回 0.666667 —— 拿它算会得到
+  // 3 行 = 84.33 → 84，比「3 行」少 1px，文字就差那一点。写 1px 才是设计意图。
+  return { line, box: pad + 2 };
+}
+
+/**
+ * 当前设置下输入框的像素上限 = 行数 × 真实行高 + 固定开销。
+ *
+ * 桌面端：1 行 43 / 3 行 85 / 8 行 190（21 是行高，22 = padding 20 + border 2）。
+ * 手机端仍然返回 rows × 40 —— 那边一行的高度、字号缩放都和桌面不同，
+ * 这次只修桌面端报的问题，手机端一个像素都不动。
+ */
 function inputMaxPx() {
   const n = Number(S.inputMaxH);
-  return (Number.isFinite(n) && n > 0 ? n : 3) * 40;
+  const rows = (Number.isFinite(n) && n > 0 ? n : 3);
+  if (!isDesktopShell()) return rows * 40;
+  const m = inputMetrics($('input'));
+  return Math.round(rows * m.line + m.box);
 }
 
 /**
  * 输入框的最小高度。
  *
- * ⚠️ 写死 42，不要写「有内容就 46」——试过一版，结果【一行文本的框永远回不到 42】：
+ * 桌面端 = 一行文字的高度（21 + 20 + 2 = 43）：空框就该是一行，不多不少。
+ * ⚠️ 不要写「有内容就 46」——试过一版，结果【一行文本的框永远回不到一行】：
  * 实测 min(46, …) 把一行的高度也抬到 46，而一行自己只有 41，看起来就是「没打字的框变胖了」。
- * 一行的高度本来就由 scrollHeight 自己决定（41 内容 + 边框 = 43，和空框一样）。
+ * 手机端仍是老值 42。
  */
 function inputMinPx() {
-  return 42;
+  if (!isDesktopShell()) return 42;
+  const m = inputMetrics($('input'));
+  return Math.round(m.line + m.box);
 }
 
 /**
@@ -12520,9 +12561,16 @@ function syncInput() {
   if (!el) return;
   const box = el.parentElement;
   if (box) box.style.setProperty('--input-max', inputMaxPx() + 'px');
-  const full = el.scrollHeight > inputMaxPx() + 1;   // 已经顶到上限 → 让它能滚
+  // 桌面端：scrollHeight 不含边框（它是内容 + padding），而 height 在 border-box 下含边框。
+  // 直接把 scrollHeight 赋给 height，等于每次都少 2px —— 1 行档的滚动条就是这么来的。
+  // 所以先补上 border，再和上限比：need 才是「装下这些字真正需要多高」。
+  const m = isDesktopShell() ? inputMetrics(el) : null;
+  const need = el.scrollHeight + (m ? m.box : 0);
+  const full = m ? need > inputMaxPx() : el.scrollHeight > inputMaxPx() + 1;   // 已经顶到上限 → 让它能滚
   el.style.height = '';
-  el.style.height = Math.max(inputMinPx(), Math.min(el.scrollHeight, inputMaxPx())) + 'px';
+  el.style.height = (m
+    ? Math.max(inputMinPx(), Math.min(el.scrollHeight + m.box, inputMaxPx()))
+    : Math.max(inputMinPx(), Math.min(el.scrollHeight, inputMaxPx()))) + 'px';
   el.style.overflowY = full ? 'auto' : 'hidden';
   // 字数只在「回车换行」且真有内容时出现（v1.21.50：连整行的显隐一起管）。
   // 空着必须【整行藏掉】—— 它现在是独立一行，留着就是一条空白（用户看到的那一截）。

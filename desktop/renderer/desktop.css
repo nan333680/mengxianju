@@ -8,7 +8,7 @@
  *
  * 注入方式：main.js 用 webContents.insertCSS()，不碰 www/ 一个字节。
  * ⚠️ 注入的样式表排在 style.css 【之前】—— 同特异性下 style.css 会赢，
- *    所以凡是和 style.css 抢同名属性的规则都必须 !important（见 #input 那段）。
+ *    所以凡是和 style.css 抢同名属性的规则都必须 !important（见 #view-drawer 那段）。
  *
  * 背景：18 个 .view 都是 body 的直接子元素，靠 position:fixed + transform 滑入滑出
  * （_renderView 在 app.js:1514 只切 active/behind/stay 三个 class）。
@@ -86,11 +86,12 @@
   /* R4 起「‹ 此刻」删掉了 —— 有了面板条，「回此刻」就是点第一个图标，
      比「返回上一级」更直接。再留一个按钮就是同一个动作两个入口，
      和之前砍掉的 ✕ 是同一类错误。 */
-  /* 抽屉里「连接」那一项在桌面上没有对象（它是手机配电脑用的）。
-     只按属性标 class，不按位置删 —— 菜单项的顺序还会变，删位置迟早错位。
-     ⚠️ 用 class + !important 而不是内联 style：#drawer-menu 的 innerHTML
-        每次重绘都重建，内联样式盖不住 app.js 后续可能加的显示逻辑。 */
-  #drawer-menu [data-wb-drawer="connect"].mxj-drop{ display:none !important; }
+  /* 抽屉里的「连接」：R12 时在桌面上藏掉了（理由是「在电脑上点进去是一座孤岛」）。
+     R13 起【不再藏】—— 桌面端的连接不是「连别人」（那是手机做的事），
+     是「让别人连我 + 让 agent 连我」，所以它有了真正的去处：#view-bridge 本机桥。
+     ⚠️ 隐藏逻辑（原先这里是一条 .mxj-drop{display:none} 加上 desktop-view.js 里
+        的 observeDrawerMenu 打类）已经整段删除，不是改成 display:block ——
+        留着「藏 + 显示」两套规则，下次又会有人问到底哪条在生效。 */
 
   /* 左栏 240px：卡片里那两个控件都收掉。
      ⚠️ .badge「编辑」是【假按钮】—— 它不带 data-edit（app.js:15400），
@@ -108,23 +109,48 @@
     display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
 
-  /* 输入框 3 行（判据 A3）。index.html:104 是 <textarea id="input" rows="1">。
-     算式必须按 border-box 算，不能拿总高除以行高：
-       3 行 = 3 × 21（15px × line-height 1.4）
-       + padding 20（10 上下）
-       + border   2
-       = 85px
-     66 是「63 + 3」的误算，只够 2 行。
-     --input-max 默认 120 → (120−22)/21 = 4.67 行，85 放得下。
-     ⚠️ 85 是【下限】不是目标：(85−22)/21 = 3.00 行，零余量。
-        字号或 line-height 一变，A3 立刻掉。那时按 (3×新行高 + 22) 重算，
-        不建议现在抬到 88 —— 可视高每 1px 都在吃 A1 的余量。 */
-  /* ⚠️ 必须 !important：insertCSS 的样式表排在 style.css 【之前】，同特异性下
-     style.css:253 的 min-height:42px 会赢。改 52px 时没发现这一点，所以从没生效过。
-     和本文件里 #view-drawer 的 width/max-width/margin 是同一个原因。
-     JS 那边 autoGrow() 设的是 inline height（min 42 / max --input-max），
-     与 min-height 不冲突：实际高度 = max(85, autoGrow 的高度)。 */
-  #input{ min-height:85px !important; }
+  /* 输入框高度交还给「写字台」设置（0.0.10-21）。
+     这里曾经有一句 #input{ min-height:85px !important }，连同上面那段算式
+     （3 行 = 3×21 + padding 20 + border 2 = 85）一起删掉了。
+
+     为什么删：它把一个【用户可调的参数】写成了下限。设置的「输入框行数」改的就是它，
+     而 app.js 里 inputMaxPx() 从 S.inputMaxH 现算（1 行 = 40 / 3 行 = 120），
+     inputMinPx() 是 42，style.css:253 也有 min-height:42px —— 三处同源。
+     唯独这句 85 是第四个数，和谁都不一致：空框 scrollHeight 约 43，永远小于 85，
+     所以【任何档位空框都是 85px】。用户设成 1 行没反应，看到的就是它。
+
+     实测（1 行档）：inline style.height = 42px、overflowY = auto（JS 全对），
+     computed height 却是 85px —— 同一个元素上两个矛盾的数，就是全部症状。
+     删掉之后下限回到 42，和 JS 同源。
+
+     ⚠️ 一条判据把用户可调的参数钉死，它测的就不是用户要的东西 ——
+        「判据 A3：输入框固定 3 行」因此作废，别再拿它当验收标准。
+
+     ⚠️ !important 那个坑没有消失，只是搬了家：insertCSS 的样式表排在 style.css
+        【之前】，同特异性下 style.css 会赢 —— 凡和 style.css 抢同名属性的规则仍要
+        !important。现在的例子见上面 #view-drawer 的 width/max-width/margin（:59-64）
+        和它下面 :68 的说明。 */
+
+  /* ── 设置页版心（0.0.10-21）────────────────────────────
+     和聊天正文同一条线（上面 #view-chat #messages 的 max-width:808px），
+     切页时内容宽度不变。理由只有这一条 ——
+
+     ⚠️ 「满宽不可读」实测不成立，别拿它背书：满宽 1386 / 808 / 960 三档，
+        设置页的说明文字都是 33 行、页面总高都是 2365px，一行没多折
+        （说明文字本来就 1-3 行）。60-80 字符是西文口径，中文换算约 30-40 字。
+
+     ⚠️ width:100% 不能省。#view-settings 是 display:flex; flex-direction:column，
+        main 是 flex:1 1 0%。只写 max-width + margin-inline:auto 时，margin auto
+        在 flex 子项上会覆盖 stretch，把 main 缩到【内容宽】——
+        实测 808 和 960 都收成 684，看起来像「改宽度没用」。
+
+     ⚠️ 标题要跟着居中。限宽后 main 左缘 29.7 → 318.7，而顶栏的 ← 停在 12、
+        标题停在 60，脱节 306.7px。← 不跟正文是对的（它是功能入口不是内容，
+        见本文件下面「顶栏左侧不跟正文居中」那段），但标题属于内容。
+        「相对窗口还是相对版心居中」不用纠结：窗口中心 693，
+        版心中心 (1386−808)/2 + 808/2 也是 693，重合。 */
+  #view-settings main{ width:100%; max-width:808px; margin-inline:auto; }
+  #view-settings .topbar .title{ justify-content:center; }
 
   /* ── 气泡：交还给 style.css（0.0.10-14）────────────────────
      这里曾经有一段「去气泡改行式」（判据 K1 / K3），把 .bub 的

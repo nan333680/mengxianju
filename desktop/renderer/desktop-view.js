@@ -104,13 +104,44 @@ function injectStyle() {
     }
     #${RAIL_ID} .mxj-foot{ flex: 0 0 auto; padding: 10px 16px 16px; font-size: 11px; color: var(--fg3, #7a7a8c); }
     #${RAIL_ID} .mxj-empty{ padding: 28px 0; text-align: center; color: var(--fg3, #7a7a8c); }
-    /* 设置页里的「本地接口」面板 */
-    #mxj-http-panel{
-      margin: 18px 14px 28px; padding: 14px; border-radius: 12px;
-      border: 1px solid var(--line, #2a2a33); background: rgba(255,255,255,.02);
+    /* ── 本机桥（R13）───────────────────────────────────
+       全屏浮层，不参与 .view 的页面栈（.view 的显隐归 app.js 的 _renderView）。
+       定宽 560：二维码 160 放得下、Key 24 字符不折、网卡地址两三个也够。
+       它原来在满宽设置页里被拉成 1318px 一条横幅 —— 那才是它难看的原因，
+       不是「埋得深」（代码一直在最上面，main.insertBefore(…, firstChild)）。
+       ⚠️ 下面那条 width:100% 不能省：margin auto 在 flex 子项上会覆盖 stretch，
+          只写 max-width 会缩到内容宽（设置页那边实测过 808/960 都变 684）。 */
+    #view-bridge{
+      position: fixed; inset: 0; z-index: 300;
+      display: none; flex-direction: column;
+      background: var(--bg, #12121a);
+    }
+    #view-bridge.on{ display: flex; }
+    #view-bridge .mxj-bridge-head{
+      flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+      padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.06);
+    }
+    #view-bridge .mxj-bridge-back{
+      width: 32px; height: 32px; padding: 0; flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: center;
+      border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+      color: var(--fg, #e6e6ee); font-size: 17px; line-height: 1;
+    }
+    #view-bridge .mxj-bridge-back:hover{ background: rgba(255,255,255,.07); }
+    #view-bridge .mxj-bridge-t{ font-size: 14px; font-weight: 600; color: var(--fg, #e6e6ee); }
+    /* 整页内容：不再是一张卡片，所以没有边框也没有卡片底色 */
+    #mxj-http-panel.mxj-bridge-body{
+      flex: 1 1 auto; min-height: 0; overflow-y: auto;
+      width: 100%; max-width: 560px; margin: 0 auto;
+      padding: 20px 20px 40px;
       font-size: 13px; line-height: 1.7;
     }
-    #mxj-http-panel .mxj-hp-title{ font-weight: 600; margin-bottom: 8px; font-size: 14px; }
+    #mxj-http-panel .mxj-hp-block{ margin-bottom: 22px; }
+    #mxj-http-panel .mxj-hp-h{
+      font-weight: 600; font-size: 13.5px; margin-bottom: 10px;
+      color: var(--fg, #e6e6ee);
+    }
+    #mxj-http-panel .mxj-hp-h i{ font-style: normal; color: var(--fg3, #7a7a8c); margin-right: 7px; }
     #mxj-http-panel .mxj-hp-row{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
     #mxj-http-panel code{
       background: rgba(0,0,0,.35); padding: 2px 6px; border-radius: 5px;
@@ -513,12 +544,29 @@ async function paintNow(host, token) {
 // 设置面板不重画：把 app.js 那个 #drawer-menu 搬进来。
 // 重画等于复制一份菜单，绑定、文案、connect 过滤全要再来一遍，迟早漂移。
 function paintSettings(host) {
-  const menu = document.getElementById('drawer-menu')
+  let menu = document.getElementById('drawer-menu')
+  if (!menu) {
+    // ── 兜底（修的是 0.0.10-20 就有的旧 bug，不是 R13 引入的）──────────
+    // 启动时如果右栏恢复的是「设置」，#drawer-menu 会被搬进这个面板；
+    // 之后 #view-drawer 失活的那条路径把面板整个清掉，菜单就跟着没了 ——
+    // 而且再也不会回来，这里永远停在「设置还没准备好」。实测：新起一个实例
+    // （localStorage 空、右栏默认回设置）就必现；旧代码同样必现。
+    // 重建一个空壳，让 app.js 按 id 找得到它并重新填内容。
+    const park = document.getElementById('mxj-menu-park')
+    if (park) {
+      menu = document.createElement('div')
+      menu.id = 'drawer-menu'
+      menu.className = 'drawer-menu'
+      park.appendChild(menu)
+    }
+  }
   if (!menu) {
     host.innerHTML = '<div class="mxj-empty">设置还没准备好</div>'
     return
   }
   host.appendChild(menu)
+  // 空壳要补一次渲染 —— app.js 的 renderDrawerMenu 按 id 找，谁调都行。
+  if (!menu.children.length) window.dispatchEvent(new CustomEvent('mxj:render-menu'))
 }
 
 // 检查器面板：内容和取数都在 app.js（turnInjOf 是纯函数，只吃完整消息对象，
@@ -591,6 +639,7 @@ function mountBar() {
 function paintRail() {
   const body = document.querySelector('#' + RAIL_ID + ' .mxj-body')
   if (!body) return
+
   const token = ++_paintToken
   const pan = PANELS.find((x) => x.key === _railView) || PANELS[0]
 
@@ -676,21 +725,64 @@ function setRailView(key, ctx) {
   }
 }
 
-// connect 那项是「和电脑配对」，在电脑上点进去是一座孤岛。
-// ⚠️ 按 data-wb-drawer 属性选，不按位置排 —— app.js:5576 那项上下还会挪。
-// ⚠️ 用 observer 而不是在打开抽屉那一处挂：renderDrawerMenu 有三个调用点
-//    （app.js:5627 开抽屉 / :19932 启动 / :23775 切语言后），漏一个就冒回来。
-function observeDrawerMenu() {
-  const menu = document.getElementById('drawer-menu')
-  if (!menu) return
-  const drop = () => {
-    const it = menu.querySelector('[data-wb-drawer="connect"]')
-    if (!it || it.classList.contains('mxj-drop')) return
-    it.classList.add('mxj-drop')
-    console.log(TAG + ' drawer: connect hidden')
+// ── 本机桥（R13）────────────────────────────────────────
+// connect 那项不再隐藏了（原先这里叫 observeDrawerMenu，给菜单项打 .mxj-drop 藏掉它）。
+// 藏起来的理由是「在电脑上点进去是一座孤岛」；现在它通向本机桥，孤岛变成了目的地。
+// 接力点在 app.js 的那次点击：发一个可取消的 mxj:open-bridge 事件，
+// 桌面端接了就把手机那页拦下来 —— 手机上没人接，照原样进 #view-connect。
+//
+// ⚠️ 不做成 .view：.view 的显隐归 app.js 的 _renderView 管（它会 toggle 所有 .view），
+//    插进去会被下一次页面切换顺手清掉。这一页自己管开关。
+// ⚠️ 也不放进右栏：二维码要 160px、Key 24 字符、网卡地址两三个 —— 320px 放不下。
+//    实测它在满宽的设置页里会被拉成 1318px 一条横幅。这一页给它 560 的定宽列。
+let _bridgeOpen = false
+
+function mountBridge() {
+  if (document.getElementById('view-bridge')) return
+  const el = document.createElement('div')
+  el.id = 'view-bridge'
+  el.innerHTML =
+    '<div class="mxj-bridge-head">' +
+    '<button class="mxj-bridge-back" id="mxj-bridge-back" title="返回">←</button>' +
+    '<div class="mxj-bridge-t">本机桥</div>' +
+    '</div>'
+  document.body.appendChild(el)
+  const back = document.getElementById('mxj-bridge-back')
+  if (back) back.onclick = () => closeBridge()
+}
+
+// Esc 只在开着的时候监听。
+// 常驻会带来两个问题：关着的时候也吃掉 Esc；和 app.js 里自己管 Esc 的弹层抢
+// （worldbook 条目编辑 app.js:7231、分段选择器 app.js:4224）。
+function onBridgeKey(e) {
+  if (!_bridgeOpen) return
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopPropagation()
+  closeBridge()
+}
+
+async function openBridge() {
+  const el = document.getElementById('view-bridge')
+  if (!el) return
+  _bridgeOpen = true
+  el.classList.add('on')
+  document.body.classList.add('mxj-bridge-on')
+  document.addEventListener('keydown', onBridgeKey, true)
+  await ensureHttpPanel()
+  // 每次打开都重取一次状态：端口可能变过、配对可能过期。
+  if (document.getElementById('mxj-http-panel') && window.mxjBridge) {
+    try { renderHttpPanel(await window.mxjBridge.http.status()) } catch (e) {}
   }
-  new MutationObserver(drop).observe(menu, { childList: true })
-  drop()
+}
+
+function closeBridge() {
+  const el = document.getElementById('view-bridge')
+  if (!el) return
+  _bridgeOpen = false
+  el.classList.remove('on')
+  document.body.classList.remove('mxj-bridge-on')
+  document.removeEventListener('keydown', onBridgeKey, true)
 }
 
 function mountResizers() {
@@ -754,7 +846,16 @@ function mountResizers() {
       else if (_railView === 'settings') setRailView('now')
     }).observe(_dw, { attributes: true, attributeFilter: ['class'] })
   }
-  observeDrawerMenu()
+  mountBridge()
+  // app.js 点「连接」时发这个（可取消）。preventDefault 必须在同步段里调，
+  // 所以这里先取消、后面再 await —— 顺序反了 app.js 就已经走过去弹手机那页了。
+  window.addEventListener('mxj:open-bridge', (e) => {
+    // 窄窗口 = 回到手机布局，本机桥是桌面端自建的页，不接管 ——
+    // 让 app.js 走原来的 #view-connect（和上面 :594「窄屏不接管」同一条规矩）。
+    if (window.innerWidth < RAIL_MIN_W) return
+    if (e && e.cancelable) e.preventDefault()
+    openBridge()
+  })
 
   // 关窗前补写一次。Chromium 的 localStorage 提交有延迟（实测拖完 7 秒后强杀仍然会丢），
   // 而用户拖完栏宽经常是【立刻】关窗口 —— 那条路径必须是安全的。
@@ -896,8 +997,8 @@ async function tick() {
         emit('pose-changed', { charId: cid, text: t })
       }
     }
-    // 设置页激活时确保「本地接口」面板在（设置页可能被 app.js 重绘过）
-    if (viewName() === 'view-settings') ensureHttpPanel().catch(() => {})
+    // R13：本地接口面板不再挂在设置页里（搬去 #view-bridge），这里不再触发。
+    // 它的挂载点由 openBridge() 主动调 ensureHttpPanel() 负责。
 
     // 单聊名字规则：对比 #chat-name，变了才重写那条 <style>。
     // 不需要额外挂事件 —— 切角色、改名、切回来都走这一条路。
@@ -1111,23 +1212,37 @@ function renderHttpPanel(st) {
   if (!box) return
   const on = !!(st && st.running)
   const key = (st && st.key) || ''
+  // R13：三块按【谁连谁】排，不按功能排 ——
+  // ① 让 agent 连我（本机回环）② 让手机连我（局域网）③ 连不上时怎么查。
+  // 原来这三样是一张卡片里横着排的，在满宽设置页里被拉成 1318px 一条横幅。
   box.innerHTML =
-    '<div class="mxj-hp-title">本地接口（给 AI agent 用）</div>' +
-    '<div class="mxj-hp-row">状态：' + (on ? '<b style="color:#7ed957">已启用</b>' : '未启用') + '</div>' +
-    (on ? '<div class="mxj-hp-row">地址：<code>http://127.0.0.1:' + st.port + '/mxj/</code></div>' : '') +
-    (on ? '<div class="mxj-hp-row">Key：<code id="mxj-hp-key">' + key + '</code></div>' : '') +
-    '<div class="mxj-hp-row"><button class="mxj-hp-btn" id="mxj-hp-toggle">' + (on ? '停用' : '启用') + '</button>' +
-    (on ? '<button class="mxj-hp-btn" id="mxj-hp-regen">重新生成 Key</button><button class="mxj-hp-btn" id="mxj-hp-copy">复制 Key</button>' : '') +
+    '<div class="mxj-hp-block">' +
+      '<div class="mxj-hp-h"><i>①</i>给 AI agent 用</div>' +
+      '<div class="mxj-hp-row">状态：' + (on ? '<b style="color:#7ed957">已启用</b>' : '未启用') + '</div>' +
+      (on ? '<div class="mxj-hp-row">地址：<code>http://127.0.0.1:' + st.port + '/mxj/</code></div>' : '') +
+      (on ? '<div class="mxj-hp-row">Key：<code id="mxj-hp-key">' + key + '</code></div>' : '') +
+      '<div class="mxj-hp-row"><button class="mxj-hp-btn" id="mxj-hp-toggle">' + (on ? '停用' : '启用') + '</button>' +
+      (on ? '<button class="mxj-hp-btn" id="mxj-hp-regen">重新生成 Key</button><button class="mxj-hp-btn" id="mxj-hp-copy">复制 Key</button>' : '') +
+      '</div>' +
+      '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>' +
+      '<div class="mxj-hp-row" id="mxj-gen-usage">今天已用 — 次</div>' +
+      '<div class="mxj-hp-row" id="mxj-gen-limit">每小时 <input class="mxj-num" id="mxj-limit-hour" type="number" min="1" max="999"> 次 · 每天 <input class="mxj-num" id="mxj-limit-day" type="number" min="1" max="9999"> 次</div>' +
     '</div>' +
-    '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>' +
-    '<div class="mxj-hp-row" id="mxj-gen-usage">今天已用 — 次</div>' +
-    '<div class="mxj-hp-row" id="mxj-gen-limit">每小时 <input class="mxj-num" id="mxj-limit-hour" type="number" min="1" max="999"> 次 · 每天 <input class="mxj-num" id="mxj-limit-day" type="number" min="1" max="9999"> 次</div>' +
-    (on ? '<div class="mxj-hp-row" style="margin-top:12px">' +
-      '<button class="mxj-hp-btn" id="mxj-sync-pair">生成同步配对链接</button>' +
-      '<button class="mxj-hp-btn" id="mxj-sync-unpair">解除配对</button>' +
-      '</div>' : '') +
-    (on ? '<div class="mxj-hp-row" id="mxj-sync-status">配对状态：读取中…</div>' : '') +
-    (on ? '<div id="mxj-sync-out"></div>' : '')
+    '<div class="mxj-hp-block">' +
+      '<div class="mxj-hp-h"><i>②</i>给手机用</div>' +
+      (on
+        ? '<div class="mxj-hp-row">' +
+          '<button class="mxj-hp-btn" id="mxj-sync-pair">生成同步配对链接</button>' +
+          '<button class="mxj-hp-btn" id="mxj-sync-unpair">解除配对</button>' +
+          '</div>' +
+          '<div class="mxj-hp-row" id="mxj-sync-status">配对状态：读取中…</div>' +
+          '<div id="mxj-sync-out"></div>'
+        : '<div class="mxj-hp-hint">先在上面启用本地接口 —— 手机是从这个端口过来的，没它连不上。</div>') +
+    '</div>' +
+    '<div class="mxj-hp-block">' +
+      '<div class="mxj-hp-h"><i>③</i>连不上时</div>' +
+      '<div class="mxj-hp-hint" id="mxj-bridge-trouble">生成配对链接后，这里会列出这台机器的其他网卡地址和防火墙提示。</div>' +
+    '</div>';
 
   const tog = document.getElementById('mxj-hp-toggle')
   if (tog) tog.onclick = async () => {
@@ -1213,10 +1328,16 @@ function renderHttpPanel(st) {
           '<div class="mxj-hp-row" style="margin-top:10px">手机扫码（' + Math.round(r.ttlSec / 60) + ' 分钟内有效，用一次作废）：</div>' +
           (r.qr ? '<div class="mxj-hp-row"><img id="mxj-sync-qr" alt="配对二维码" src="' + r.qr + '"></div>' : '') +
           '<div class="mxj-hp-row"><code id="mxj-sync-url">' + (r.primary || '(没有局域网地址)') + '</code>' +
-          '<button class="mxj-hp-btn" id="mxj-sync-copy">复制链接</button></div>' +
-          (others.length ? '<div class="mxj-hp-hint">其他网卡（首选地址连不上时换这个）：' +
-            others.map((u) => u.ip + (u.virt ? '(虚拟)' : '')).join('、') + '</div>' : '') +
-          '<div class="mxj-hp-hint">⚠️ ' + r.firewallHint + '</div>'
+          '<button class="mxj-hp-btn" id="mxj-sync-copy">复制链接</button></div>'
+        // R13：网卡列表和防火墙提示挪到 ③「连不上时」那一块 ——
+        // 它们不是配对流程的一部分，是「扫码也连不上」时才要看的排查信息。
+        const tr = document.getElementById('mxj-bridge-trouble')
+        if (tr) tr.innerHTML =
+          (others.length
+            ? '其他网卡（首选地址连不上时换这个）：' +
+              others.map((u) => '<code>' + u.ip + '</code>' + (u.virt ? '(虚拟)' : '')).join('、') + '<br>'
+            : '') +
+          '⚠️ ' + r.firewallHint
         const c2 = document.getElementById('mxj-sync-copy')
         if (c2) c2.onclick = async () => {
           try { await navigator.clipboard.writeText(r.primary) } catch (e) {
@@ -1256,16 +1377,18 @@ function renderHttpPanel(st) {
   }
 }
 
+// R13：挂载点从 #view-settings 换成 #view-bridge。
+// ⚠️ 不要指望「切到某一页就自动挂」—— #view-bridge 不是 .view（见 mountBridge 的注释），
+//    viewName() 永远返回不了它，所以由 openBridge() 主动调，不靠页面切换。
 async function ensureHttpPanel() {
-  const host = document.getElementById('view-settings')
+  const host = document.getElementById('view-bridge')
   if (!host || !window.mxjBridge) return
   if (document.getElementById('mxj-http-panel')) return
-  const main = host.querySelector('main') || host
   const box = document.createElement('section')
   box.id = 'mxj-http-panel'
-  // 放【最上面】：它是唯一能把应用变成「可被 agent 调用」的开关，
-  // 塞在十几个设置分组的最底部等于藏起来。
-  main.insertBefore(box, main.firstChild)
+  box.className = 'mxj-bridge-body'
+  // 放在顶栏之后、整页的最上面：它是这一页的全部内容。
+  host.appendChild(box)
   renderHttpPanel(await window.mxjBridge.http.status())
 }
 

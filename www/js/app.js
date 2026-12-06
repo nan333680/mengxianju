@@ -5627,7 +5627,15 @@ function renderDrawerMenu() {
       // 只是显示哪个 view 不同。
       else if (k === 'mine') { bindSettings(); showView('mine'); }
       // 连接（R5）：只渲染入口，不触发任何网络
-      else if (k === 'connect') { renderConnect(); showView('connect'); }
+      // R13：桌面端把这一项接管成「本机桥」（让别人连我 + 让 agent 连我）。
+      // 和上面 inj/psyledger 同一个模式：发一个【可取消】的事件，谁接谁 preventDefault。
+      // 手机端没有监听者 —— defaultPrevented 恒为 false，走的是和改造前一模一样的两步。
+      else if (k === 'connect') {
+        const ev = new CustomEvent('mxj:open-bridge', { cancelable: true });
+        window.dispatchEvent(ev);
+        if (ev.defaultPrevented) return;
+        renderConnect(); showView('connect');
+      }
       else if (k === 'about') { renderAbout(); showView('about'); }
       // 阅读模式（v0.5.1.5）：同一项进出，菜单上直接写现在是哪个状态
       else if (k === 'read') { showView('chat'); await setReading(!_reading); }
@@ -5637,6 +5645,11 @@ function renderDrawerMenu() {
     };
   });
 }
+
+// 桌面端右栏的「设置」面板在极端情况下会拿到一个空的 #drawer-menu（见
+// desktop-view.js 的 paintSettings 兜底注释）。它发这个事件让这里补画一次 ——
+// 手机端没有发送方，这个监听永远不触发。
+window.addEventListener('mxj:render-menu', () => { renderDrawerMenu() });
 
 function openDrawer() {
   // 拉抽屉 = 他要去看别的了（v0.5.1.7）：自动串联先停，

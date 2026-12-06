@@ -334,10 +334,17 @@
      所以打开「新建角色」之后左栏和聊天之间那条竖线还在。
      ⚠️ 不能误伤「阅读模式」和「写一场戏」：它们是【模式切换不是页面跳转】，
         那两个状态下 .active 仍然是 #view-chat，所以 :not(#view-chat) 不会命中它们。 */
-  /* ⚠️ R12：必须再排掉 #view-drawer。常驻态下右栏就是设置面板，
-     它是 .active —— 不排掉的话箭头和手柄会被这条一起藏掉，
-     表现为「常驻了之后再也收不回栏」，而这看起来像是搬进标题栏搬丢了。 */
-  body:has(.view.active:not(#view-chat):not(#view-drawer)) .mxj-h,
+  /* ⚠️ R12：.mxj-tg（折叠箭头）必须排掉 #view-drawer —— 常驻态下右栏就是设置面板，
+     它是 .active，不排掉的话箭头会被这条一起藏掉，表现为「常驻了之后再也收不回栏」。
+
+     ⚠️ 但 .mxj-h 不能一起排（R1 修，用户第 6 条）。它们是两个需求：
+       .mxj-tg 藏掉的后果 = 收不回栏（所以 drawer 态必须留着）
+       .mxj-h  藏掉的后果 = 拖不动栏宽（drawer 态藏掉正好，反正在看设置）
+     绑在一条规则里的后果就是：点「设置」时两条栏缝上各冒一条 1px 竖线
+     （那条线是 .mxj-h::after，见上面 :265），而另外三个面板不会 —— 因为它们的
+     .active 不是 #view-drawer，被 :not 排不掉。
+     实测（1400×900，五个状态）：chat block / drawer block（错）/ mine none / settings none / worldbook none。 */
+  body:has(.view.active:not(#view-chat)) .mxj-h{ display:none !important; }
   body:has(.view.active:not(#view-chat):not(#view-drawer)) .mxj-tg{ display:none !important; }
 
   /* 收起的一侧不显示手柄 —— 否则能拖一个 0 宽的栏 */
@@ -534,6 +541,16 @@ body{
   margin-top:36px !important;
   height:calc(100% - 36px) !important;
 }
-@media (max-width: 899px){
-  body > .view{ top:36px !important; }
+/* ⚠️ 无条件 —— 这一条我上一版只写在 <900 里，是错的：
+   .view 是 position:fixed; inset:0（style.css:60），从【窗口】y=0 起算，
+   body 的 margin-top 推不动它。所以 ≥900 的全屏页（我的设置、世界书、关于…）
+   左上角返回键的头 26px 落在系统标题栏 + 36px 拖拽区里 —— 点了没反应。
+   用户第 1、4 条报的就是这个（「不止我的设置，其他全屏页的返回箭头都点不动」）。
+   修法：所有全屏页都让出 36px。
+   三栏（chat/chars/drawer）例外：≥900 时它们是 grid item（position:relative + inset:auto），
+   不吃窗口坐标，top 要改回 auto，否则连 body 的 margin 一起变成下移 72px。
+   ⚠️ 这两条必须写在 @media(min-width:900) 块【之后】，同特异性靠出现顺序取胜。 */
+body > .view{ top: 36px !important; }
+@media (min-width: 900px){
+  #view-chat, #view-chars, #view-drawer{ top: auto !important; }
 }

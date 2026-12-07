@@ -333,25 +333,51 @@ function extractEntries(book, mctx) {
     // ST 的 position 数字 → 我们的档位。4=atDepth、1=after、其余（0/2/3/5/6/7）都是 front ——
     // AN / EM / outlet 我们执行不了，塌成 front 但原值记进 origPos。
     const ePosNum = Number.isFinite(Number(e.position)) ? Number(e.position) : -1;
-    const posFromNum = (n) => (n === 4 ? 'atdepth' : n === 1 ? 'tail' : 'front');
-    // 档位：优先我们自己导出的那一层（extensions.mengxianju.pos），
-    // 其次 ST 的 extensions.position，再其次条目上直接写的 pos（手写的数组形态常常是平铺的），
-    // 最后才是 ST 顶层那个数字 position —— ⚠️ 这一步原来漏了：
-    // v0.5.9.3 一开始只写了 e.pos（我们的内部名），而 ST 文件里叫 e.position，
-    // 于是「深度插入」那条整档掉成 front，被 e2e-stworldbook 当场抓住。
-    const mkPos = mk.pos
-      || (extPosNum >= 0 ? posFromNum(extPosNum) : '')
-      || e.pos
-      || (ePosNum >= 0 ? posFromNum(ePosNum) : '')
-      || '';
+    // ⚠️ 缺省必须返回 undefined，不能返回 'front' 也不能返回 ''——
+    //    返回 'front' 它永远 truthy；返回 '' 则会被 pick 当成有效值（pick 只滤 undefined/null），
+    //    两种都会把后面的 e.pos 和 ST 数字 position 挡住。这条踩过一次：
+    //    改成 '' 之后 stworldbook 和 wbentryio 一起红了 7 条，全是 pos 掉成 front。
+    const posFromNum = (n) => (n < 0 ? undefined : n === 4 ? 'atdepth' : n === 1 ? 'tail' : 'front');
     // 2/3/5/6/7 导出时只能塌成 before。原值留着：往返不丢信息（只是不执行）。
     const origPosNum = (extPosNum >= 2 && extPosNum !== 4) ? extPosNum
       : (ePosNum >= 2 && ePosNum !== 4 ? ePosNum : undefined);
-    // ⚠️ e.origPos 是【条目导出】那条路写的（内部形状，没有 extensions 那层）——
-    //    和 wholeWords 同一个坑：只认 mk.* 和数字 position，条目路径就把它丢了。
-    const origPos = Number.isFinite(Number(mk.origPos)) ? Number(mk.origPos)
-      : (Number.isFinite(Number(e.origPos)) ? Number(e.origPos) : origPosNum);
-    const title = String(e.comment || e.name || mk.title || e.title || '').trim();
+
+    // ── 字段来源表（v0.5.9.4 机制 A）──
+    // 15 个业务字段各自的来源链原来散在下面十几处，漏一个来源就是一次静默丢数据 ——
+    // 已经栽过两次（wholeWords、origPos），而 caseSensitive / useRegex 写全了是运气。
+    // 现在收成一张表：加字段必须在这里加一行，少一格是看得见的。
+    //
+    // 来源三层，按优先级排：
+    //   mk.*  = extensions.mengxianju（我们自己导出的，完整往返该走这条）
+    //   ext.* = extensions 顶层（SillyTavern 读的那层，平级的另一个键）
+    //   e.*   = 条目顶层（外部格式；【条目导出】写的内部形状也在这儿）
+    const SRC = {
+      title:         [() => mk.title,         () => e.comment, () => e.name, () => e.title],
+      pos:           [() => mk.pos,           () => posFromNum(extPosNum), () => e.pos, () => posFromNum(ePosNum)],
+      depth:         [() => mk.depth,         () => ext.depth, () => e.depth],
+      prob:          [() => mk.prob,          () => ext.probability, () => e.probability, () => e.prob],
+      logic:         [() => mk.logic,         () => ext.selectiveLogic, () => e.selectiveLogic, () => e.selective_logic, () => e.logic],
+      caseSensitive: [() => mk.caseSensitive, () => ext.case_sensitive, () => e.caseSensitive, () => e.case_sensitive],
+      wholeWords:    [() => mk.wholeWords,    () => ext.match_whole_words, () => e.wholeWords, () => e.matchWholeWords, () => e.match_whole_words],
+      useRegex:      [() => mk.useRegex,      () => ext.use_regex, () => e.useRegex, () => e.use_regex],
+      selective:     [() => mk.selective,     () => ext.selective, () => e.selective],
+      // 顶层 order 优先：条目导出写的就是内部 shape，insertion_order 只是给别人看的
+      order:         [() => e.order,          () => ext.insertion_order, () => e.insertion_order],
+      // ⚠️ 链尾的 origPosNum 是「从数字 position 反推的原值」，施工单的版式漏了它 ——
+      //    漏了就等于「从 ST 文件导入（只有 position:2、没有 origPos）时原值丢失」。
+      origPos:       [() => mk.origPos,       () => e.origPos,   () => origPosNum],
+      excludeKeys:   [() => mk.excludeKeys,   () => e.excludeKeys, () => dc.act.excludeKeys],
+    };
+    const get = (k) => pick(...SRC[k].map((f) => f()));
+
+    // 档位：mk.pos → ST extensions.position → 条目平铺 pos → ST 顶层数字 position。
+    // ⚠️ 最后一级原来漏了：v0.5.9.3 一开始只写 e.pos（我们的内部名），
+    //    而 ST 文件里叫 e.position —— 「深度插入」那条整档掉成 front，被 stworldbook 抓住。
+    const mkPos = get('pos') || '';
+    const title = String(get('title') || '').trim();
+    const origRawP = get('origPos');
+    const origPos = (origRawP === undefined || origRawP === null || origRawP === '')
+      ? undefined : (Number.isFinite(Number(origRawP)) ? Number(origRawP) : undefined);
     // 「一直生效」不需要触发词。四个来源：我们自己导出的档位、顶层的 constant、
     // ST extensions 层的 constant、V3 的 @@activate 装饰器。
     const always = mkPos === 'always' || e.constant === true || ext.constant === true || dc.act.always === true;
@@ -369,7 +395,7 @@ function extractEntries(book, mctx) {
     // 深度：酒馆的 @D 深度就是它，默认 4（官方表单默认值）。0 = 紧贴最后一条。
     // ⚠️ v0.5.9.3：原来只从顶层 e.depth 取，而我们自己导出的深度在 extensions 里 ——
     //    atdepth 条目往返后深度会掉回默认 4。
-    const depthRaw = pick(mk.depth, ext.depth, e.depth);
+    const depthRaw = get('depth');
     const depthN = deep ? Math.max(0, Math.min(1000, Math.round(Number(depthRaw)) || 4)) : -1;
     // @@position 的值我们只认 before/after；别的（比如 at_depth）照样算"做不到"
     const decoPosBad = dc.act.position !== undefined && !decoPos;
@@ -383,7 +409,7 @@ function extractEntries(book, mctx) {
     //    现在有能力兑现了还标着，就等于把能用的条目锁在门外。
     // v0.5.9.3：加 mk.useRegex 和 ST extensions 层的 use_regex —— 我们自己导出的
     // 正则条目，往返后不能变成子串匹配（那会静默改变触发行为）。
-    const useRegex = pick(mk.useRegex, ext.use_regex, e.use_regex, e.useRegex) === true;
+    const useRegex = get('useRegex') === true;
     // ⚠️ V3 把 keysecondary 改名成 secondary_keys（v0.4.0 补）——
     //    只认老名字的话，V3 卡的二次筛选条件会被【当成没有】，
     //    于是"主键一命中就出现"，而不是"两个条件都满足才出现"。
@@ -405,11 +431,11 @@ function extractEntries(book, mctx) {
     const sec = secRaw.map(k => String(k == null ? '' : k).trim().slice(0, 64)).filter(Boolean).slice(0, 64);
     // selectiveLogic：0=AND_ANY（默认，任一二次键命中）1=NOT_ALL 2=NOT_ANY 3=AND_ALL
     // v0.5.9.3：加 mk.logic（内部名）和 ST extensions 层的 selectiveLogic
-    const logicRaw = Number(pick(mk.logic, ext.selectiveLogic, e.selectiveLogic, e.selective_logic, e.logic));
+    const logicRaw = Number(get('logic'));
     const logic = Number.isFinite(logicRaw) ? Math.max(0, Math.min(3, Math.round(logicRaw))) : 0;
     // 概率：ST 是 0~100，100 = 必触发。useProbability===false 时不看这个数。
     // v0.5.9.3：加 mk.prob（内部名）和 ST extensions 层的 probability / useProbability
-    const probRaw = Number(pick(mk.prob, ext.probability, e.probability, e.prob));
+    const probRaw = Number(get('prob'));
     const prob = (pick(ext.useProbability, e.useProbability) === false || !Number.isFinite(probRaw))
       ? 100 : Math.max(0, Math.min(100, Math.round(probRaw)));
     // ⚠️ 概率 0 = 永远不会触发。这几乎不可能是用户想要的，所以【不静默吞掉】，
@@ -419,14 +445,14 @@ function extractEntries(book, mctx) {
     // 所以它只对"纯英文数字"的触发词生效，中文一律还是子串匹配 —— 见 app.js hitKeys。
     // v0.5.9.3：加内部名和 ST extensions 层。这两条原来导出端写的是 case_sensitive:false
     // 硬编码，往返会把「大小写敏感」静默改成不敏感。
-    const caseSensitive = pick(mk.caseSensitive, ext.case_sensitive, e.caseSensitive, e.case_sensitive) === true;
+    const caseSensitive = get('caseSensitive') === true;
     // ⚠️ 这里原来漏了 e.wholeWords（我们自己的内部名）—— 和上一行 caseSensitive 不对称。
     //    后果很具体：条目导出（app.js:7583）写的是内部形状，整词匹配开关在那条路上直接丢了；
     //    而 e2e 只测了角色卡那条路（走 extensions.match_whole_words），拦不住。两条路都测才看得见。
-    const wholeWords = pick(mk.wholeWords, ext.match_whole_words, e.wholeWords, e.matchWholeWords, e.match_whole_words) === true;
+    const wholeWords = get('wholeWords') === true;
     // 插入顺序：酒馆用它决定同一轮里多条设定的先后。读得到就照做（原来是按库里的顺序）。
     // v0.5.9.3：顶层的 order 优先，其次 ST extensions 层，最后 insertion_order
-    const orderRaw = Number(pick(e.order, ext.insertion_order, e.insertion_order));
+    const orderRaw = Number(get('order'));
     const order = Number.isFinite(orderRaw) ? Math.max(-100000, Math.min(100000, Math.round(orderRaw))) : 100;
     // 装饰器里我们【做不到】的那些：把它们明说出来，别装作这张卡是干净的。
     // 只报"会影响生效时机"的 —— 那才是 needsReview 要防的事。
@@ -455,9 +481,9 @@ function extractEntries(book, mctx) {
     //    三种写法都是"这条关着"：本软件自己的 on:false、酒馆的 disable:true、V3 的 enabled:false。
     //    只认后两种的话，本软件自己导出的备份再导回来，【关掉的条理会自己打开】。
     // 排除词：装饰器里的、条目里的、我们导出写进 mengxianju 的 —— 三个来源
-    const exRaw = pick(mk.excludeKeys, e.excludeKeys, dc.act.excludeKeys);
+    const exRaw = get('excludeKeys');
     const exArr = Array.isArray(exRaw) ? exRaw.map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : [];
-    const selectiveOn = sec.length > 0 || pick(mk.selective, ext.selective, e.selective) === true;
+    const selectiveOn = sec.length > 0 || get('selective') === true;
     out.push({ title, keys, content,
                on: e.enabled !== false && e.disable !== true && e.on !== false && dc.act.off !== true, pos,
                ...(useRegex ? { useRegex: true } : {}),

@@ -225,9 +225,35 @@ export const msgs = {
   async list(charId, limit = 0, includeArchived = false) {
     const db = await openDB();
     const idx = db.transaction('messages').objectStore('messages').index('charId_ts');
-    let all = await req2p(idx.getAll(IDBKeyRange.bound([charId, -Infinity], [charId, Infinity])));
-    if (!includeArchived) all = all.filter(m => !m.archived);
-    return limit > 0 ? all.slice(-limit) : all;
+    const range = IDBKeyRange.bound([charId, -Infinity], [charId, Infinity]);
+    // ── 全量路径保持原样 ──
+    if (!(limit > 0)) {
+      let all = await req2p(idx.getAll(range));
+      if (!includeArchived) all = all.filter(m => !m.archived);
+      return all;
+    }
+    // ── 只要最后 N 条：反向游标，凑够就停（v0.5.9.4）──
+    // 原来不管要几条都先 getAll 全库再 slice(-limit)：3 万条白读 13MB，
+    // 十万条 42MB。而且「为拿最后 30 条读一遍全库」这件事本身就没有意义。
+    //
+    // ⚠️ 边界一：archived 在 messages 上【没有索引】，所以 includeArchived=false 时
+    //    反向游标要逐条跳过归档条目。归档比例低时是纯收益；最坏情况（几乎全归档）
+    //    仍要扫到底 —— 这是数据形态决定的，不是实现偷懒。
+    // ⚠️ 边界二：返回值必须是【时间正序】。30 多处调用方全都按正序假设写的，
+    //    反向读出来必须 reverse 回去，和原来的 slice(-limit) 对齐。
+    const out = [];
+    await new Promise((resolve, reject) => {
+      const req = idx.openCursor(range, 'prev');   // charId_ts 升序，prev = 最新的先出来
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur || out.length >= limit) return resolve(undefined);
+        const m = cur.value;
+        if (includeArchived || !m.archived) out.push(m);
+        cur.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    return out.reverse();
   },
   /**
    * 库里【所有】消息 id（不分角色，含已归档）。

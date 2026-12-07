@@ -22,6 +22,8 @@ await new Promise(r => server.listen(0,'127.0.0.1',r));
 const port = server.address().port;
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, timeout: 60000, args: ['--no-sandbox','--disable-dev-shm-usage','--disable-gpu'] });
 const page = await browser.newPage();
+// CI runner 是 en-US：这套读了界面文案（「还没有条目」那条提示），不钉语言会本地绿、线上红。
+await page.evaluateOnNewDocument(() => { Object.defineProperty(navigator, 'language', { get: () => 'zh-CN', configurable: true }); });
 await page.setViewport({ width: 393, height: 851, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
@@ -88,6 +90,74 @@ t('导入了 2 条', after.length === 2, JSON.stringify(after));
 t('标题正确', after.includes('隙间') && after.includes('蓝'));
 const listTxt = await page.evaluate(() => document.querySelector('#wbs-list').textContent);
 t('列表渲染出来了', listTxt.includes('隙间'), listTxt.slice(0,40));
+
+console.log('=== 2.5 导出 → 导入往返：15 个字段一个不少 ===');
+// 判据只靠数据，不靠界面：直接调 buildCardV2 拿导出产物，再喂回 entriesFromList。
+// 这样测的是真正的「导出→导入」双向链路，也不依赖浏览器里能不能拿到下载文件。
+const rt = await page.evaluate(async () => {
+  const { buildCardV2, entriesFromList } = await import('/js/charcard.js');
+  const before = [{
+    id: 'rt1', title: '隙间', keys: ['隙间', '空间裂隙'], content: '隙间是紫开的空间裂隙。', on: true,
+    pos: 'atdepth', depth: 2, secondary: ['紫'], logic: 3, selective: true,
+    prob: 60, caseSensitive: true, wholeWords: true, order: 55, useRegex: true, excludeKeys: ['境界'],
+  }];
+  const card = buildCardV2({ name: '往返测试' }, before);
+  const exported = card.data.character_book.entries[0];
+  const back = entriesFromList(card.data.character_book.entries)[0] || {};
+  return { exported, back, exportKeys: Object.keys(exported) };
+});
+console.log('   导出后的条目键: ' + JSON.stringify(rt.exportKeys));
+console.log('   导回来的条目:   ' + JSON.stringify(rt.back));
+const B = {
+  title: '隙间', keys: ['隙间', '空间裂隙'], content: '隙间是紫开的空间裂隙。', on: true,
+  pos: 'atdepth', depth: 2, secondary: ['紫'], logic: 3, selective: true,
+  prob: 60, caseSensitive: true, wholeWords: true, order: 55, useRegex: true, excludeKeys: ['境界'],
+};
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+for (const k of Object.keys(B)) {
+  const got = rt.back[k];
+  t('往返保住 ' + k, eq(got, B[k]), '来 ' + JSON.stringify(B[k]) + ' / 回 ' + JSON.stringify(got));
+}
+// 机制 B：样本覆盖度。上面那轮只证明「样本里的键都回来了」，
+// 证明不了「样本本身是全的」—— 样本少写一个键，那轮照样全绿。
+// out.push 是条件写入（wholeWords/prob/order 等不满足条件就不写），
+// 所以拿【产出键数】和【样本键数】对一遍，少一个就红。
+t('样本覆盖全部业务键（角色卡路径）', Object.keys(rt.back).length === Object.keys(B).length,
+  '产出 ' + Object.keys(rt.back).length + ' / 样本 ' + Object.keys(B).length);
+
+console.log('=== 2.6 条目导出 → 导入往返：15 个字段一个不少 ===');
+// ⚠️ 这条路和上面 2.5【不是同一条】：角色卡导出走 buildCardV2（写外部名 + extensions），
+//    条目导出（app.js:7583）写的是【内部形状】—— JSON.stringify 出来的就是库里的条目，
+//    字段名是 secondary / logic / prob / wholeWords / excludeKeys 这一套。
+//    只测角色卡那条路，条目这条路就会在零覆盖下烂掉。
+const rtE = await page.evaluate(async () => {
+  const { entriesFromList } = await import('/js/charcard.js');
+  const inner = [{
+    title: '条目甲', keys: ['甲'], content: '内容甲', on: true,
+    pos: 'atdepth', depth: 3, secondary: ['乙'], logic: 2, selective: true,
+    prob: 40, caseSensitive: true, wholeWords: true, order: 77, useRegex: true, excludeKeys: ['丙'],
+    // ST 的 8 档里 2/3/5/6/7（AN 前后 / EM 前后 / outlet）我们执行不了，
+    // 导入时把原值记在 origPos —— 往返不能丢，否则「曾经是什么档」这条信息就没了。
+    origPos: 2,
+  }];
+  // 与 app.js:7583 同一个形状
+  const payload = JSON.parse(JSON.stringify({ version: 1, kind: 'worldbook-entries', exportedAt: 1, name: 'x', entries: inner }));
+  const back = entriesFromList(payload.entries)[0] || {};
+  return { back, exportedKeys: Object.keys(payload.entries[0]) };
+});
+console.log('   条目导出的键: ' + JSON.stringify(rtE.exportedKeys));
+console.log('   导进来的条目: ' + JSON.stringify(rtE.back));
+const BE = {
+  title: '条目甲', keys: ['甲'], content: '内容甲', on: true,
+  pos: 'atdepth', depth: 3, secondary: ['乙'], logic: 2, selective: true,
+  prob: 40, caseSensitive: true, wholeWords: true, order: 77, useRegex: true, excludeKeys: ['丙'],
+  origPos: 2,
+};
+for (const k of Object.keys(BE)) {
+  t('条目往返保住 ' + k, eq(rtE.back[k], BE[k]), '来 ' + JSON.stringify(BE[k]) + ' / 回 ' + JSON.stringify(rtE.back[k]));
+}
+t('样本覆盖全部业务键（条目路径）', Object.keys(rtE.back).length === Object.keys(BE).length,
+  '产出 ' + Object.keys(rtE.back).length + ' / 样本 ' + Object.keys(BE).length);
 
 console.log('=== 3. 重复导入会跳过，不灌副本 ===');
 const inp2 = await page.$('#wbs-import-file');

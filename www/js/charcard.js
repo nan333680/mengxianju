@@ -316,23 +316,61 @@ function extractEntries(book, mctx) {
       keys = [...new Set(keys.concat(more))].slice(0, 64);
     }
     // 标题：先认 SillyTavern 的 comment / name，再认我们自己导出的那份（v1.21.51）
-    const mk = (e.extensions && e.extensions.mengxianju) || {};
+    //
+    // ⚠️ v0.5.9.3：extensions 顶层（ST 读的那层）和我们自己的 extensions.mengxianju
+    //    是【平级】的两个键，不是一个对象。原来只看 mengxianju，于是 ST 标准位里的
+    //    position / depth / probability / case_sensitive 一个都读不到 ——
+    //    导出端把字段写进去了，这边读不出来，等于白写。
+    const ext = (e.extensions && typeof e.extensions === 'object') ? e.extensions : {};
+    const mk = (ext.mengxianju && typeof ext.mengxianju === 'object') ? ext.mengxianju : {};
+    // 统一取值：先我们自己的 mk.*，再 ST 的 extensions 层，最后条目顶层。
+    // mk.* 排第一是因为它才是我们自己完整往返该走的路；extensions 那层是给别的软件看的。
+    const pick = (...vs) => vs.find((v) => v !== undefined && v !== null);
+    // ST 的 world_info_position 有 8 档：
+    //   0 before / 1 after / 2 ANTop / 3 ANBottom / 4 atDepth / 5 EMTop / 6 EMBottom / 7 outlet
+    // 我们只有 front / tail / atdepth / always 四档，2/3/5/6/7 没有对应概念。
+    const extPosNum = Number.isFinite(Number(ext.position)) ? Number(ext.position) : -1;
+    // ST 的 position 数字 → 我们的档位。4=atDepth、1=after、其余（0/2/3/5/6/7）都是 front ——
+    // AN / EM / outlet 我们执行不了，塌成 front 但原值记进 origPos。
+    const ePosNum = Number.isFinite(Number(e.position)) ? Number(e.position) : -1;
+    const posFromNum = (n) => (n === 4 ? 'atdepth' : n === 1 ? 'tail' : 'front');
     // 档位：优先我们自己导出的那一层（extensions.mengxianju.pos），
-    // 但也认条目上直接写的 pos —— 手写的世界书文件/数组形态常常就是平铺的。
-    const mkPos = mk.pos || e.pos || '';
+    // 其次 ST 的 extensions.position，再其次条目上直接写的 pos（手写的数组形态常常是平铺的），
+    // 最后才是 ST 顶层那个数字 position —— ⚠️ 这一步原来漏了：
+    // v0.5.9.3 一开始只写了 e.pos（我们的内部名），而 ST 文件里叫 e.position，
+    // 于是「深度插入」那条整档掉成 front，被 e2e-stworldbook 当场抓住。
+    const mkPos = mk.pos
+      || (extPosNum >= 0 ? posFromNum(extPosNum) : '')
+      || e.pos
+      || (ePosNum >= 0 ? posFromNum(ePosNum) : '')
+      || '';
+    // 2/3/5/6/7 导出时只能塌成 before。原值留着：往返不丢信息（只是不执行）。
+    const origPosNum = (extPosNum >= 2 && extPosNum !== 4) ? extPosNum
+      : (ePosNum >= 2 && ePosNum !== 4 ? ePosNum : undefined);
+    // ⚠️ e.origPos 是【条目导出】那条路写的（内部形状，没有 extensions 那层）——
+    //    和 wholeWords 同一个坑：只认 mk.* 和数字 position，条目路径就把它丢了。
+    const origPos = Number.isFinite(Number(mk.origPos)) ? Number(mk.origPos)
+      : (Number.isFinite(Number(e.origPos)) ? Number(e.origPos) : origPosNum);
     const title = String(e.comment || e.name || mk.title || e.title || '').trim();
-    // 「一直生效」不需要触发词。三个来源：我们自己导出的档位、ST 的 constant: true、
-    // V3 的 @@activate 装饰器。
-    const always = mkPos === 'always' || e.constant === true || dc.act.always === true;
+    // 「一直生效」不需要触发词。四个来源：我们自己导出的档位、顶层的 constant、
+    // ST extensions 层的 constant、V3 的 @@activate 装饰器。
+    const always = mkPos === 'always' || e.constant === true || ext.constant === true || dc.act.always === true;
     // @@position：规范里的 before_char / after_char 恰好对上我们的 front / tail，
     // 能对上就照做 —— 这是少数几个我们真能兑现的装饰器。
     const decoPos = (dc.act.position === 'before_char' || dc.act.position === 'before') ? 'front'
       : (dc.act.position === 'after_char' || dc.act.position === 'after') ? 'tail' : '';
     // position：0/1 = 角色卡前/后；2/3 = Author's Note 前/后（本软件没有 AN，一并当 front）；
     //           4 = 按对话深度插入（v0.4.2.1 起【真的照做】，见下面 pos='atdepth'）
-    const deep = Number(e.position) === 4;
+    // ⚠️ mkPos 里可能已经是数字 4（来自顶层 e.pos），所以两种形态都要认。
+    //    v0.5.9.3 之前这里只写 Number(e.position) === 4，而 CCv2/V3 的 position 是字符串
+    //    （'before_char' | 'after_char'），Number 出来是 NaN —— 我们自己导出的 atdepth
+    //    条目根本没有分支接它，整档掉成 front。
+    const deep = mkPos === 'atdepth' || Number(mkPos) === 4;
     // 深度：酒馆的 @D 深度就是它，默认 4（官方表单默认值）。0 = 紧贴最后一条。
-    const depthN = deep ? Math.max(0, Math.min(1000, Math.round(Number(e.depth)) || 4)) : -1;
+    // ⚠️ v0.5.9.3：原来只从顶层 e.depth 取，而我们自己导出的深度在 extensions 里 ——
+    //    atdepth 条目往返后深度会掉回默认 4。
+    const depthRaw = pick(mk.depth, ext.depth, e.depth);
+    const depthN = deep ? Math.max(0, Math.min(1000, Math.round(Number(depthRaw)) || 4)) : -1;
     // @@position 的值我们只认 before/after；别的（比如 at_depth）照样算"做不到"
     const decoPosBad = dc.act.position !== undefined && !decoPos;
     const pos = always ? 'always'
@@ -343,7 +381,9 @@ function extractEntries(book, mctx) {
     // ⚠️ use_regex 从 v0.4.0 起【真的照做】（hitKeys 里按正则匹配），
     //    所以它不再是一条"读不懂"。原来它在这里被标成待确认 —— 那是当时的实话，
     //    现在有能力兑现了还标着，就等于把能用的条目锁在门外。
-    const useRegex = e.use_regex === true || e.useRegex === true;
+    // v0.5.9.3：加 mk.useRegex 和 ST extensions 层的 use_regex —— 我们自己导出的
+    // 正则条目，往返后不能变成子串匹配（那会静默改变触发行为）。
+    const useRegex = pick(mk.useRegex, ext.use_regex, e.use_regex, e.useRegex) === true;
     // ⚠️ V3 把 keysecondary 改名成 secondary_keys（v0.4.0 补）——
     //    只认老名字的话，V3 卡的二次筛选条件会被【当成没有】，
     //    于是"主键一命中就出现"，而不是"两个条件都满足才出现"。
@@ -353,27 +393,40 @@ function extractEntries(book, mctx) {
     //    原来它们一律标 needsReview、于是【不注入】—— 一份从酒馆搬来的世界书，
     //    凡是用了这三种设置的条目全部静默躺尸，用户看到的是"导进来了，但她不知道"。
     //    有能力兑现还标着待确认，就是把能用的东西锁在门外（这条规矩 v0.4.0 已经写过一次）。
-    const secRaw = Array.isArray(e.secondary_keys) ? e.secondary_keys
-      : (Array.isArray(e.keysecondary) ? e.keysecondary
-        : (typeof e.keysecondary === 'string' ? splitK(e.keysecondary)
-          : (typeof e.secondary_keys === 'string' ? splitK(e.secondary_keys) : [])));
+    // ⚠️ v0.5.9.3：e.secondary 是我们【内部】的名字（条目导出写的就是内部形状），
+    //    原来只认外部名 secondary_keys / keysecondary —— 名字对不上，整个二次筛选就丢了。
+    const secRaw = Array.isArray(mk.secondary) ? mk.secondary
+      : (Array.isArray(ext.secondary_keys) ? ext.secondary_keys
+        : (Array.isArray(e.secondary) ? e.secondary
+          : (Array.isArray(e.secondary_keys) ? e.secondary_keys
+            : (Array.isArray(e.keysecondary) ? e.keysecondary
+              : (typeof e.keysecondary === 'string' ? splitK(e.keysecondary)
+                : (typeof e.secondary_keys === 'string' ? splitK(e.secondary_keys) : []))))));
     const sec = secRaw.map(k => String(k == null ? '' : k).trim().slice(0, 64)).filter(Boolean).slice(0, 64);
     // selectiveLogic：0=AND_ANY（默认，任一二次键命中）1=NOT_ALL 2=NOT_ANY 3=AND_ALL
-    const logicRaw = Number(e.selectiveLogic != null ? e.selectiveLogic : e.selective_logic);
+    // v0.5.9.3：加 mk.logic（内部名）和 ST extensions 层的 selectiveLogic
+    const logicRaw = Number(pick(mk.logic, ext.selectiveLogic, e.selectiveLogic, e.selective_logic, e.logic));
     const logic = Number.isFinite(logicRaw) ? Math.max(0, Math.min(3, Math.round(logicRaw))) : 0;
     // 概率：ST 是 0~100，100 = 必触发。useProbability===false 时不看这个数。
-    const probRaw = Number(e.probability);
-    const prob = (e.useProbability === false || !Number.isFinite(probRaw))
+    // v0.5.9.3：加 mk.prob（内部名）和 ST extensions 层的 probability / useProbability
+    const probRaw = Number(pick(mk.prob, ext.probability, e.probability, e.prob));
+    const prob = (pick(ext.useProbability, e.useProbability) === false || !Number.isFinite(probRaw))
       ? 100 : Math.max(0, Math.min(100, Math.round(probRaw)));
     // ⚠️ 概率 0 = 永远不会触发。这几乎不可能是用户想要的，所以【不静默吞掉】，
     //    标成待确认让他自己看见（真要关掉一条应该用「已关闭」）。
     if (prob === 0) why.push('概率是 0%（永远不会触发）');
     // 大小写 / 整词匹配：两条都是酒馆的字段。整词匹配对中日文有害（官方文档明确警告），
     // 所以它只对"纯英文数字"的触发词生效，中文一律还是子串匹配 —— 见 app.js hitKeys。
-    const caseSensitive = e.caseSensitive === true || e.case_sensitive === true;
-    const wholeWords = e.matchWholeWords === true || e.match_whole_words === true;
+    // v0.5.9.3：加内部名和 ST extensions 层。这两条原来导出端写的是 case_sensitive:false
+    // 硬编码，往返会把「大小写敏感」静默改成不敏感。
+    const caseSensitive = pick(mk.caseSensitive, ext.case_sensitive, e.caseSensitive, e.case_sensitive) === true;
+    // ⚠️ 这里原来漏了 e.wholeWords（我们自己的内部名）—— 和上一行 caseSensitive 不对称。
+    //    后果很具体：条目导出（app.js:7583）写的是内部形状，整词匹配开关在那条路上直接丢了；
+    //    而 e2e 只测了角色卡那条路（走 extensions.match_whole_words），拦不住。两条路都测才看得见。
+    const wholeWords = pick(mk.wholeWords, ext.match_whole_words, e.wholeWords, e.matchWholeWords, e.match_whole_words) === true;
     // 插入顺序：酒馆用它决定同一轮里多条设定的先后。读得到就照做（原来是按库里的顺序）。
-    const orderRaw = Number(e.order != null ? e.order : e.insertion_order);
+    // v0.5.9.3：顶层的 order 优先，其次 ST extensions 层，最后 insertion_order
+    const orderRaw = Number(pick(e.order, ext.insertion_order, e.insertion_order));
     const order = Number.isFinite(orderRaw) ? Math.max(-100000, Math.min(100000, Math.round(orderRaw))) : 100;
     // 装饰器里我们【做不到】的那些：把它们明说出来，别装作这张卡是干净的。
     // 只报"会影响生效时机"的 —— 那才是 needsReview 要防的事。
@@ -401,18 +454,24 @@ function extractEntries(book, mctx) {
     // ⚠️ on:false 也要认（v0.4.0 统一判据时漏掉的，被 e2e-stworldbook 抓回来）。
     //    三种写法都是"这条关着"：本软件自己的 on:false、酒馆的 disable:true、V3 的 enabled:false。
     //    只认后两种的话，本软件自己导出的备份再导回来，【关掉的条理会自己打开】。
+    // 排除词：装饰器里的、条目里的、我们导出写进 mengxianju 的 —— 三个来源
+    const exRaw = pick(mk.excludeKeys, e.excludeKeys, dc.act.excludeKeys);
+    const exArr = Array.isArray(exRaw) ? exRaw.map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : [];
+    const selectiveOn = sec.length > 0 || pick(mk.selective, ext.selective, e.selective) === true;
     out.push({ title, keys, content,
                on: e.enabled !== false && e.disable !== true && e.on !== false && dc.act.off !== true, pos,
                ...(useRegex ? { useRegex: true } : {}),
                // 排除词能兑现（匹配时看到它就跳过），所以单独带出来
-               ...(dc.act.excludeKeys && dc.act.excludeKeys.length ? { excludeKeys: dc.act.excludeKeys } : {}),
+               ...(exArr.length ? { excludeKeys: exArr } : {}),
                // ---- v0.4.2.1：酒馆那几档"生效时机"字段，落库并真的执行 ----
-               ...(sec.length || e.selective === true ? { secondary: sec, logic, selective: true } : {}),
+               ...(selectiveOn ? { secondary: sec, logic, selective: true } : {}),
                ...(prob < 100 ? { prob } : {}),
                ...(caseSensitive ? { caseSensitive: true } : {}),
                ...(wholeWords ? { wholeWords: true } : {}),
                ...(order !== 100 ? { order } : {}),
                ...(deep ? { depth: depthN } : {}),
+               // ST 的 8 档里 2/3/5/6/7 我们执行不了，但原值要留着 —— 往返不丢信息
+               ...(Number.isFinite(origPos) ? { origPos } : {}),
                ...(why.length ? { needsReview: true, reviewWhy: why.join('、') } : {}) });
   }
   return out;
@@ -733,6 +792,9 @@ export function buildCardV2(char, entries, opts) {
   // ⚠️ v1.21.51：「一直生效」那一档【没有触发词】，按老判据会被整个滤掉 ——
   //    导出卡片时那几条常驻设定就这么无声无息地没了（导回来当然也没有）。
   //    判据改成「有内容，且有触发词或者本身就是常驻」。
+  //    ⚠️ v0.5.9.3：上面只修了「进不进卡」这一半。另一半 ——「进卡之后别人认不认」——
+  //    当时没修：常驻条目只写了 extensions.mengxianju.pos，标准字段 constant 一个没写，
+  //    所以别的软件读这张卡时那几条照样不是常驻。这回一起补上了（见下面 entries 那段）。
   const list = Array.isArray(entries)
     ? entries.filter(e => e && e.content && ((e.keys || []).length || e.pos === 'always'))
     : [];
@@ -788,17 +850,61 @@ export function buildCardV2(char, entries, opts) {
   if (list.length) {
     data.character_book = {
       name: data.name + ' 的世界书',
-      entries: list.map((e, i) => ({
-        // ⚠️ keys 可能是空的（常驻档）——原来直接 e.keys.map 会抛
-        keys: (e.keys || []).map(String),
-        content: String(e.content),
-        enabled: e.on !== false,
-        insertion_order: i,
-        case_sensitive: false,
-        // HACK v1.21.51：标题和档位是我们自己的字段，挂在标准扩展位里。
-        // 别的软件读卡时会忽略它，我们导回来则完整还原（和 params 一个套路）。
-        extensions: { mengxianju: { title: e.title || '', pos: e.pos || 'front' } },
-      })),
+      // ⚠️ v0.5.9.3：这一段原来每条只写 6 个键（keys/content/enabled/insertion_order/
+      //    case_sensitive/extensions.mengxianju），而导入端能产出 15 个业务键。
+      //    净丢 10 个，其中 insertion_order 写死下标、case_sensitive 写死 false 更糟 ——
+      //    那不是「回默认值」，是「变成一个错的固定值」。
+      //    用户拿导出当备份、恢复时字段回不来，而且没有任何提示。
+      //
+      //    为什么要写两个位置（别合并）：
+      //      · 顶层 position 按 chara_card_v2 只认 'before_char' | 'after_char' 字符串
+      //        —— 写数字 4 会被当成 after；
+      //      · 真正的档位/深度/概率，ST 自己的约定是塞在 extensions 里
+      //        （convertCharacterBook：position = entry.extensions?.position ?? ...）。
+      //    两处都写，严格按规范解析的工具读顶层，ST 和我们自己读 extensions。
+      entries: list.map((e, i) => {
+        const atDepth = e.pos === 'atdepth';
+        const tail = e.pos === 'tail';
+        const hasSec = Array.isArray(e.secondary) && e.secondary.length > 0;
+        return {
+          // ---- 顶层：规范字段 ----
+          keys: (e.keys || []).map(String),
+          content: String(e.content),
+          enabled: e.on !== false,
+          insertion_order: Number.isFinite(e.order) ? e.order : i,
+          comment: String(e.title || ''),
+          position: (tail || atDepth) ? 'after_char' : 'before_char',
+          ...(e.pos === 'always' ? { constant: true } : {}),
+          ...(hasSec
+            ? { secondary_keys: e.secondary.map(String), selective: true }
+            : (e.selective === true ? { selective: true } : {})),
+          // ---- extensions：ST 读的那层 + 我们自己的 mengxianju，两层平级 ----
+          extensions: {
+            position: atDepth ? 4 : (tail ? 1 : 0),
+            ...(atDepth && Number.isFinite(e.depth) ? { depth: e.depth } : {}),
+            ...(Number.isFinite(e.prob) ? { probability: e.prob, useProbability: true } : {}),
+            ...(Number.isFinite(e.logic) ? { selectiveLogic: e.logic } : {}),
+            ...(e.caseSensitive === true ? { case_sensitive: true } : {}),
+            ...(e.wholeWords === true ? { match_whole_words: true } : {}),
+            ...(e.useRegex === true ? { use_regex: true } : {}),
+            mengxianju: {
+              title: e.title || '',
+              pos: e.pos || 'front',
+              ...(atDepth && Number.isFinite(e.depth) ? { depth: e.depth } : {}),
+              ...(e.useRegex === true ? { useRegex: true } : {}),
+              ...(e.wholeWords === true ? { wholeWords: true } : {}),
+              ...(e.prob !== undefined ? { prob: e.prob } : {}),
+              ...(e.logic !== undefined ? { logic: e.logic } : {}),
+              ...(e.caseSensitive === true ? { caseSensitive: true } : {}),
+              ...(Array.isArray(e.excludeKeys) && e.excludeKeys.length ? { excludeKeys: e.excludeKeys.map(String) } : {}),
+              // ST 的 world_info_position 有 8 档，我们只有 4 档 —— 2/3/5/6/7 是
+              // AN 前后 / EM 前后 / outlet，本软件没有对应概念，导出只能塌成 before。
+              // 把原值留着，往返不丢信息（只是不执行），将来补了概念还能认回来。
+              ...(Number.isFinite(e.origPos) ? { origPos: e.origPos } : {}),
+            },
+          },
+        };
+      }),
     };
   }
   return isV3

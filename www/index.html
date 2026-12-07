@@ -518,6 +518,8 @@
         <div class="fold-inner">
         <div class="field"><span data-i18n-en="Reply length (what she actually says)">回复长度（只管说出口的话）</span>
           <select id="e-verbosity">
+            <!-- v0.5.9.4 三态：空串 = 跟随全局（不写键）。和上面的描写档位、详细程度同构。 -->
+            <option value="" data-i18n-en="Follow global">跟随全局</option>
             <option value="veryShort" data-i18n-en="Very short">很短</option>
             <option value="short" data-i18n-en="Short">短</option>
             <option value="medium" data-i18n-en="Medium">中等</option>
@@ -1373,9 +1375,11 @@
      ⚠️ 位置很讲究：必须排在 #view-drawer（:1361）【之后】。
         所有 .view 的 z-index 都是 2，谁盖谁完全由 DOM 顺序决定 ——
         从抽屉压进这一页时抽屉会停在 behind，排它前面就会被抽屉盖住。
-     ⚠️ 现在只做「入口 + 状态 + 粘贴框」：真正的同步（POST 快照 / 收 merged /
-        applyDelta 写回）依赖 www/js/sync-core.js，那个还没迁进 www/（见 R4 单的
-        限制条件）。所以保存按钮【不假装能同步】，只把链接记下来并如实说明。 -->
+     同步已经接好了（v0.5.9.2 起）：www/js/sync-core.js 在，连接页能真同步 ——
+        POST 快照 / 收 merged / applyDelta 写回全在这条路上，契约见 docs/跨端约定.md §八。
+        两条凭证：一次性配对码（?t=）和 30 天的长期 key（X-MXJ-Sync-Key 头）；
+        超限会按 400/100/20 减量重发，并且【把「本次只同步了最近 N 条」一直显示在页面上】，
+        直到完整同步一次才清掉 —— 那是「还没传完」的意思，别让它看起来像同步完了。 -->
 <div id="view-connect" class="view" data-i18n-nodes>
   <header class="topbar">
     <button class="icon-btn" id="btn-connect-back">←</button>

@@ -5831,23 +5831,41 @@ async function connSyncNow() {
   };
   // 桌面端上限 32MB 字节。留 8MB 余量给 charset、其他字段和估算误差。
   const UPLOAD_CAP = 24 * 1024 * 1024;
+  // 全量快照的【条数】上限（v0.5.9.4）：超过就压根不读全库，直接进减量分支。
+  // 依据是实测的峰值：3 万条时 getAll 占 13.3MB、峰值约 72MB，256MB 堆下不会炸；
+  // 按 10 万条线性推是 97MB / 峰值 240MB，会撞 256MB 堆。卡在 3 万是留一倍余量。
+  const FULL_SNAPSHOT_MAX = 30000;
 
   try {
     // 动态 import：sync-core 与 db.js 是同一套逻辑，两端跑同一个文件（§八 最后一条）
     const S = await import('./sync-core.js');
 
-    // 先取全量 —— M（总共多少条）只有这一步知道。减量拿到的快照不会告诉你原来有多少。
-    let local = await S.snapshot({});
-    const total = countMsgs(local);
+    // ⚠️ v0.5.9.4：先拿【轻量总量】，再决定要不要读全库。
+    //    原来的顺序是「snapshot({}) 全读进来 → countMsgs 数条数 → approxBytes 估大小」——
+    //    估值发生在读完【之后】，OOM 保护等于没有：十万条时 snapshot 自己就先撑爆了，
+    //    根本走不到 if (approxBytes > CAP) 那一行。
+    //    allIds() 只取 key 不取记录（十万条也只是几十万个短字符串），它的长度【就是】总数，
+    //    所以原来「为了拿一个 M 把全库读一遍」的事也一并省掉了。
+    const allIdList = await msgs.allIds().catch(() => null);
+    const total = allIdList ? allIdList.length : 0;
+    let local = null;
     let sent = total;
     let partial = false;
     let res, data;
-    // 先估一下：太大就别发全量，直接进减量分支（发出去也只会换来 413，还可能先 OOM）
-    if (approxBytes(local) > UPLOAD_CAP) {
+
+    if (total > FULL_SNAPSHOT_MAX) {
+      // 条数已经过线：直接进减量分支，连 snapshot({}) 都不调
       res = { status: 413 };
       data = null;
     } else {
-      ({ res, data } = await post(local));
+      local = await S.snapshot({});
+      // 条数没过线但内容太大（超长消息）：仍然按字节估一道
+      if (approxBytes(local) > UPLOAD_CAP) {
+        res = { status: 413 };
+        data = null;
+      } else {
+        ({ res, data } = await post(local));
+      }
     }
 
     // 413：body 超过桌面端上限。门3 修好之后 token 不再被消耗，所以这里能真重试。
@@ -13657,7 +13675,11 @@ async function openCharEdit(id, presetKey) {
   $('e-v-ctx').textContent = P.contextRounds;
   $('e-delay').value = P.typingDelay;
   $('e-v-delay').textContent = Number(P.typingDelay).toFixed(1) + 'x';
-  $('e-verbosity').value = P.verbosity;
+  // ⚠️ v0.5.9.4：这里原来写的是 P.verbosity（生效值 = 角色值 or 全局值）。
+  //    配上保存时「无条件写」就成了一个静默陷阱：用户从没设过这个角色的回复长度，
+  //    只是打开编辑页看了一眼再点保存，全局值就被固化到角色身上 —— 之后改全局，它不动。
+  //    现在读角色【自己】的键：没有就留空 = 跟随全局。
+  $('e-verbosity').value = (c && c.verbosity) || '';
   if ($('e-epic-chain')) $('e-epic-chain').value = String(Number(P.epicChain) || 0);
   $('e-split').checked = !!P.splitMessages;
   $('e-hesit').checked = !!P.hesitation;
@@ -13807,7 +13829,9 @@ async function openCharEdit(id, presetKey) {
       pov: $('e-pov').dataset.v || '',
       desc: editDesc === 'global' ? '' : editDesc,
       drive: editDrive === 'global' ? '' : editDrive,
-      verbosity: $('e-verbosity').value,
+      // 三态：空 = 跟随全局，【不写这个键】（和下面 descLevel / detailDrive 同一个规矩）。
+      // 空 = 跟随全局，判断「像哪一档」时得用实际生效值，不然永远是自定义
+      verbosity: $('e-verbosity').value || P.verbosity,
       split: !!$('e-split').checked,
       think: $('e-think').dataset.v === 'true',
       kao: Number($('e-kao-freq').dataset.v),
@@ -13868,7 +13892,8 @@ async function saveCharEdit() {
     reasoningEffort: $('e-reasoning').dataset.v || S.reasoningEffort,
     kaomojiFreq: Number($('e-kao-freq').dataset.v ?? S.kaomojiFreq),
     emojiFreq: Number($('e-emoji').dataset.v ?? S.emojiFreq),
-    verbosity: $('e-verbosity').value,
+    // 三态：空 = 跟随全局，【不写这个键】（和下面 descLevel / detailDrive 同一个规矩）。
+    ...(($('e-verbosity').value || '') === '' ? {} : { verbosity: $('e-verbosity').value }),
     epicChain: Number($('e-epic-chain').value) || 0,
     splitMessages: $('e-split').checked,
     // ⚠️ 三态（v1.21.36 修，复审 #3）：选「跟随全局」就【不写这个键】，
@@ -19858,7 +19883,12 @@ function bindSettings() {
   const setVerbosity = async () => {
     const nv = $('s-verbosity').value || 'medium';
     if (nv === S.verbosity) return;
-    const diff = allChars.filter(c => c && c.verbosity !== undefined && c.verbosity !== nv);
+    // ⚠️ 判据是「有没有这个键」，不是「值等不等」（v0.5.9.4）。
+    //    原来多了一个 c.verbosity !== nv：值恰好等于新全局值的角色被排除在 diff 外 ——
+    //    弹窗不数它，点「是」也不删它的键。于是它继续挂着自己那份 verbosity，
+    //    下次改全局照样不动，就是下面注释说的那种「假跟随」。
+    //    键在 = 不跟随，哪怕值碰巧一样。
+    const diff = allChars.filter(c => c && c.verbosity !== undefined);
     let wipe = false;
     if (diff.length) {
       wipe = await confirmBox('回复长度',
@@ -23627,7 +23657,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.3';
+const WEB_VERSION_FALLBACK = '0.5.9.4';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

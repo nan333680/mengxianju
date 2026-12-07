@@ -844,6 +844,33 @@ function watchDrawerMenu() {
   patchDrawerConnect()
 }
 
+// ── 关于页的「检查更新」换成诚实占位（R1 补充）──────────────
+/**
+ * 桌面端没有接 electron-updater，而 www 的「检查更新」查的是 GitHub Releases 上的
+ * 安卓包（updater.js:99 的 isAndroidVersion 还会主动拒掉 desktop- 前缀的 release）。
+ * 结果是：桌面用户点它会被告知「有新版本」，下下来的是个装不上的 apk。
+ *
+ * 现在 preload 注入了 App.getInfo，版本号显示是对的（0.0.10-xx），
+ * 但 checkUpdate 拿它去和 apk 的 0.5.9.x 比 —— semver 上 0.0.10-24 < 0.5.9.4，
+ * 照样会报「有新版」。所以这条链路整个换成占位说明，不修一半。
+ *
+ * ⚠️ 为什么不用 MutationObserver：renderAbout()（app.js:23834）只改 #about-repo 的
+ *    textContent 再调 bindCheckUpdate()，不重写 #view-about；而 bindCheckUpdate()
+ *    第一句就是 if (!btn || btn.dataset.bound) return，只绑一次。所以设一次就够。
+ * ⚠️ 但必须删掉 data-i18n-en：index.html:1281 那个按钮带 data-i18n-en="Check for updates"，
+ *    用户切界面语言时 applyI18n() 会扫 [data-i18n-en] 把文案换回去。删了这个属性，
+ *    applyI18n 的两条扫法都不命中它。
+ */
+function patchAboutCheck() {
+  const btn = document.getElementById('btn-about-check')
+  if (!btn || btn.dataset.mxjPatched) return
+  btn.dataset.mxjPatched = '1'
+  btn.removeAttribute('data-i18n-en')
+  btn.disabled = true
+  btn.textContent = '桌面版请手动下载新版'
+  btn.title = '桌面端没有接更新器：这里的检查更新只会比对安卓版发布包'
+}
+
 function mountResizers() {
   if (document.getElementById('mxj-h-left')) return
   for (const side of ['left', 'right']) {
@@ -1031,6 +1058,7 @@ async function tick() {
   // 菜单是 app.js 画的、还可能被 paintSettings 重建 —— 每次轮询都试一次挂观察，
   // 有观察器了就是空转（watchDrawerMenu 第一行 return）。
   watchDrawerMenu()
+  patchAboutCheck()
   try {
     const cid = await kv.get('lastCharId', null)
     const wide = window.innerWidth >= RAIL_MIN_W
@@ -1105,7 +1133,7 @@ window.__mxjPose = {
   // R4 面板：测试要用【生产函数本身】，不能另写一份去测自己
   setRailView, paintRail, PANELS,
   // R13 ④：入口改名。测试要验「渲染之后菜单上确实是这四个字」
-  patchDrawerConnect, watchDrawerMenu,
+  patchDrawerConnect, watchDrawerMenu, patchAboutCheck,
   rail: () => ({ view: _railView, ctx: _railContext }),
 }
 

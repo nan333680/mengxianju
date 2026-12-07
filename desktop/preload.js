@@ -36,3 +36,39 @@ contextBridge.exposeInMainWorld('mxjBridge', {
     info: () => ipcRenderer.invoke('app:info')
   }
 })
+
+// ── 冒充 Capacitor 的 App 插件（R1 补充）────────────────────────
+//
+// 为什么需要：www/js/app.js 的 capPlugin() 只认 window.Capacitor.Plugins[name]。
+// 桌面端没有 Capacitor，于是 renderAppVersion() / currentAppVersion() / diagAppInfo()
+// 三处全都落到 WEB_VERSION_FALLBACK（那是安卓的版本号），关于页和诊断页显示的
+// 是「0.5.9.x」，而桌面端实际是 0.0.10-xx —— 两个版本号系统混在一起。
+//
+// ⚠️ 只提供 App.getInfo，其它插件一律不给。
+//    www 里有三处【不经过 isNative()、直接探测插件名】的地方：
+//      embedding.js:33  Plugins.LocalEmbed
+//      nativeproactive.js:14  Plugins.LocalProactive
+//      app.js:5707  Plugins.BarcodeScanner
+//    我们的 Plugins 里没有这三个名字 → 它们拿到 null，行为和「Capacitor 不存在」完全一致。
+//
+// ⚠️ isNativePlatform 必须返回 false。
+//    返回 true 会让 isNative() 变真，7 处 isNative() && FS && SH 会去调不存在的原生插件。
+//    返回 false 时这些分支照旧走网页回退，和现在一模一样。
+contextBridge.exposeInMainWorld('Capacitor', {
+  isNativePlatform: () => false,
+  getPlatform: () => 'web',
+  Plugins: {
+    App: {
+      getInfo: async () => {
+        try {
+          const i = await ipcRenderer.invoke('app:info')
+          return { version: String((i && i.version) || ''), build: '', appId: 'com.aicompanion.desktop', name: '梦弦居' }
+        } catch {
+          return { version: '', build: '', appId: 'com.aicompanion.desktop', name: '梦弦居' }
+        }
+      }
+      // 故意不给 addListener：app.js:23618 的 bindBackButton 有 !App.addListener 守卫，
+      // 没有就静默跳过 —— 桌面端本来就不该响应「安卓物理返回键」。
+    }
+  }
+})

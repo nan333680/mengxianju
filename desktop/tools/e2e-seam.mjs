@@ -237,6 +237,45 @@ async function main() {
 
   console.log('=== 2. 几何：三层位置（S6 / S7 / S8）===')
   t('S6 手柄从 36px 起画（= body.marginTop）', Math.abs(s.top - s.bodyMt) < 0.6, 'top=' + s.top + ' bodyMt=' + s.bodyMt)
+  // ── S16 竖线不许从顶栏中间穿过去（0.0.10-35）──────────────
+  // 34 版让竖线常显之后，原来"顶上有点不齐"变成了看得见的台阶：
+  // 三条顶栏底边实测 83.3 / 96.7 / 116.7，竖线从 36 画起就会切过去。
+  // ⚠️ 修法只动线不动热区，所以这条和 S6 必须【同时】成立：
+  //    S6 管"顶栏那段还能拖"，S16 管"那段没有线"。删了 S6 就会有人用缩短热区来过 S16。
+  const s16 = JSON.parse(await evaluate("JSON.stringify((()=>{" +
+    "const L=document.getElementById('mxj-h-left'),R=document.getElementById('mxj-h-right');" +
+    "const aTop=(el)=>parseFloat(getComputedStyle(el,'::after').top)||0;" +
+    "const b=(s)=>{const e=document.querySelector(s);return e?e.getBoundingClientRect().bottom:0};" +
+    "const LR=L.getBoundingClientRect(),RR=R.getBoundingClientRect();" +
+    "const charsB=b('#view-chars header'),chatB=b('#view-chat header')," +
+    " poseB=b('#mxj-pose .mxj-head')||b('#mxj-pose .mxj-bar');" +
+    "return {lineTopL:LR.top+aTop(L),lineTopR:RR.top+aTop(R),handleTopL:LR.top," +
+    " charsB,chatB,poseB,varTopL:L.style.getPropertyValue('--mxj-hair-top'),varTopR:R.style.getPropertyValue('--mxj-hair-top')}})())"))
+  console.log('  DIAG ' + JSON.stringify(s16))
+  const wantL = Math.max(s16.charsB, s16.chatB)
+  const wantR = Math.max(s16.chatB, s16.poseB)
+  t('S16 左缝的线从两侧顶栏都结束之后才开始', s16.lineTopL >= wantL - 1,
+    '线起 ' + s16.lineTopL + '，顶栏底 ' + s16.charsB + '/' + s16.chatB)
+  t('S16 右缝的线从两侧顶栏都结束之后才开始', s16.lineTopR >= wantR - 1,
+    '线起 ' + s16.lineTopR + '，顶栏底 ' + s16.chatB + '/' + s16.poseB)
+  t('S16 顶栏那一段仍然能拖（热区没跟着缩短）', Math.abs(s16.handleTopL - s.bodyMt) < 0.6,
+    '热区起 ' + s16.handleTopL + '，body.marginTop ' + s.bodyMt)
+  t('S16 起点是量出来的不是写死的（--mxj-hair-top 有值且左右可以不同）',
+    /px$/.test(String(s16.varTopL).trim()) && /px$/.test(String(s16.varTopR).trim()),
+    'L=' + s16.varTopL + ' R=' + s16.varTopR)
+  // 反例：把起点设回 0（= 34 版的行为），同一条判据必须红。
+  // 没有这一条，上面两条绿只说明"现在的数是大的"，说明不了"判据分得清大小"。
+  await evaluate("document.getElementById('mxj-h-left').style.setProperty('--mxj-hair-top','0px');" +
+    "document.getElementById('mxj-h-right').style.setProperty('--mxj-hair-top','0px');'ok'")
+  const s16bad = JSON.parse(await evaluate("JSON.stringify((()=>{" +
+    "const L=document.getElementById('mxj-h-left'),R=document.getElementById('mxj-h-right');" +
+    "const aTop=(el)=>parseFloat(getComputedStyle(el,'::after').top)||0;" +
+    "return {lineTopL:L.getBoundingClientRect().top+aTop(L),lineTopR:R.getBoundingClientRect().top+aTop(R)}})())"))
+  t('S16 反例：起点设回 0（34 版行为）时同一条判据必须红',
+    s16bad.lineTopL < wantL - 1 && s16bad.lineTopR < wantR - 1,
+    '线起 ' + s16bad.lineTopL + ' / ' + s16bad.lineTopR)
+  await evaluate("document.getElementById('mxj-h-left').style.setProperty('--mxj-hair-top','" + String(s16.varTopL).trim() + "');" +
+    "document.getElementById('mxj-h-right').style.setProperty('--mxj-hair-top','" + String(s16.varTopR).trim() + "');'ok'")
   t('S6 手柄高 = 视口高 − 36', Math.abs(s.h - (s.ih - s.bodyMt)) < 1.2, 'h=' + s.h + ' 期望=' + (s.ih - s.bodyMt))
   t('S7 热区宽 15px', Math.abs(s.w - 15) < 0.6, 'w=' + s.w)
   t('S8 紫条宽 9px', Math.abs(parseFloat(s.beforeW) - 9) < 0.6, 'beforeW=' + s.beforeW)

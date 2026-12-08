@@ -311,9 +311,11 @@
      两边对比度一样，不是"深色能看见、浅色看不见"。
      ⚠️ .dragging 那半边不能省 —— 拖动中鼠标很容易离开这 15px，
         只写 :hover 的话，拖到一半线会闪没（判据 W3）。 */
+  /* 强度提成变量：一是让验收脚本能出「6/9/12 三档同屏」的对比图（不靠改代码出图），
+     二是用户以后想调这一条不必再找人。默认 6%，见上面那段为什么取 6%。 */
   .mxj-h::after{
-    content:''; position:absolute; top:0; bottom:0; left:7px; width:1px;
-    background:color-mix(in srgb, var(--fg, #e8eaf2) 6%, transparent);
+    content:''; position:absolute; top:var(--mxj-hair-top, 0); bottom:0; left:7px; width:1px;
+    background:var(--mxj-hairline, color-mix(in srgb, var(--fg, #e8eaf2) 6%, transparent));
     transition:background-color .12s;
   }
   .mxj-h:hover::after, .mxj-h.dragging::after{ background:var(--line, #2a2a33); }

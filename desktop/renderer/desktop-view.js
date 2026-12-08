@@ -1056,6 +1056,45 @@ function mountResizers() {
     }).catch(() => { /* 读不到 kv 就什么也不做，比点错人好 */ })
   })
 
+  // ── 竖线的起点（0.0.10-35）─────────────────────────────────
+  // 34 版让竖线常显之后，一个原本看不见的问题变明显了：三条顶栏的高度不等
+  // （实测底边 83.3 / 96.7 / 116.7，量法见下），竖线从 36 一直画到底，
+  // 会从三栏顶栏中间穿过去，在缝上和三条横线接成错位的台阶。
+  // 修法只动【线】，不动热区：.mxj-h 仍是 top:36，顶栏那段照样能拖。
+  // 为什么不写死一个数：三条底边各不相同，写死任何一条都会在另外两条上留台阶。
+  function syncHairTop() {
+    const bottomOf = (sel) => {
+      const e = document.querySelector(sel)
+      if (!e) return 0
+      // 用 rect 不用 offsetTop：这几个顶栏的 offsetParent 链不在同一层，
+      // 累加 offsetTop 会把右栏那条算成相对 #mxj-pose 的局部坐标。
+      // body 本身不滚动（三栏各自滚），所以 rect.bottom 是稳的。
+      return e.getBoundingClientRect().bottom
+    }
+    const bodyTop = parseFloat(getComputedStyle(document.body).marginTop) || 0
+    const charsB = bottomOf('#view-chars header')
+    const chatB = bottomOf('#view-chat header')
+    const poseB = bottomOf('#mxj-pose .mxj-head') || bottomOf('#mxj-pose .mxj-bar')
+    // 一条缝两侧各有一段顶栏，线要等【两边都结束】才敢开始，否则切到高的那一边。
+    const L = Math.max(charsB, chatB) - bodyTop
+    const R = Math.max(chatB, poseB) - bodyTop
+    const lh = document.getElementById('mxj-h-left')
+    const rh = document.getElementById('mxj-h-right')
+    if (lh) lh.style.setProperty('--mxj-hair-top', Math.max(0, Math.round(L)) + 'px')
+    if (rh) rh.style.setProperty('--mxj-hair-top', Math.max(0, Math.round(R)) + 'px')
+  }
+  syncHairTop()
+  // 顶栏高度由内容撑开（字号、窗口宽度都会改它），首帧不一定量得到，
+  // 所以再补两次；resize 时也重算。
+  setTimeout(syncHairTop, 300)
+  setTimeout(syncHairTop, 1200)
+  window.addEventListener('resize', syncHairTop)
+  window.addEventListener('load', syncHairTop)
+  console.log(TAG + ' hair-top ' + JSON.stringify({
+    left: document.getElementById('mxj-h-left').style.getPropertyValue('--mxj-hair-top'),
+    right: document.getElementById('mxj-h-right').style.getPropertyValue('--mxj-hair-top')
+  }))
+
   console.log(TAG + ' resizers mounted ' + JSON.stringify(_colw))
   // 窗口太窄的时候三栏会显得挤 —— 这是窗口问题不是排版问题，所以只提示不干预。
   // 绝不自动改用户窗口大小：那是替他做决定，而且他可能是有意的。

@@ -2125,7 +2125,17 @@ async function selectChar(id) {
   //    只在取不到时扫一次整表（几十个角色，代价可忽略），正常路径一行都不多跑。
   if (!curChar) {
     const hit = (await chars.all()).find((c) => String(c.id) === String(id));
-    if (hit) { curChar = hit; id = hit.id; curCharId = id; }
+    if (hit) {
+      curChar = hit;
+      id = hit.id;
+      curCharId = id;
+      // ⚠️ 上面那句 _shownMore.delete(id) 在兜底【之前】，用的是字符串 id；
+      //    这里 id 换成了库里的数字原值，得按新 id 再删一次，否则删的是另一个键。
+      //    后果不重（「点开过更早的消息」这个内存状态切回来时没被重置，下次进来
+      //    还是全量重绘，慢一点、不丢数据），但它和前面那句是同一件事，
+      //    留着一个永远删不掉的键比删两次更让人困惑。
+      if (id) _shownMore.delete(id);
+    }
   }
   if (!curChar) { await ensureChar(); return; }
   await kv.set('lastCharId', id);   // 记下来，下次打开还回到她这儿

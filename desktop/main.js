@@ -824,9 +824,20 @@ function pickDataDir() {
   //    2026-12 就这么误判过两次：--hidden + --data-dir 指向真实数据目录，读出来是
   //    seed 的「沈青梧 10 条」，差点当成用户的库去下结论。识别方法是看
   //    window.mxjBridge.app.info() 的 dataDir ——它才是这次真正用的那个目录。
-  if (IS_TEST) {
+  // ⚠️ 0.0.10-37：--debug-port 也必须走这一条。
+  //    CDP 端口等于把整个应用交出去（Runtime.evaluate 能读全部聊天记录、发消息、删角色），
+  //    而它以前【不算测试模式】：只传 --debug-port 时 MODE 还是 default，于是拿真实库跑。
+  //    证据就在用户的数据目录里：Documents\梦弦居\数据\DevToolsActivePort 写着 9222，
+  //    日期 2026-12-07 22:14 —— 那次就是端口开在真实数据上。
+  //    现在：带了 --debug-port 又没显式给 --data-dir，一律进临时目录。
+  //    ⚠️ 注意顺序：这条仍然排在 --data-dir 之前，所以带了 --data-dir 的照旧用那一个
+  //       （截图脚本就是这么用的：--debug-port + --data-dir=真实库副本）。
+  //       不能简单地写成 DEBUG_PORT 就 IS_TEST —— 那会让 --data-dir 失效，
+  //       读到的变成 tmp 里 seed 的假数据（下面那段注释记的就是这个坑）。
+  if (IS_TEST || (DEBUG_PORT && !dataDirArg())) {
     const dir = path.join(os.tmpdir(), 'mengxianju-desktop-probe')
     try { fs.mkdirSync(dir, { recursive: true }) } catch {}
+    if (DEBUG_PORT && !IS_TEST) log('[safe] 带了 --debug-port 但没给 --data-dir → 强制临时目录，不碰真实库')
     return { dir, fallback: null, source: 'headless' }
   }
 

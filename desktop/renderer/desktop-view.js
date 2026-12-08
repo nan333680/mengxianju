@@ -996,11 +996,25 @@ function mountResizers() {
     const crossed = (_lastW < RAIL_MIN_W) !== (w < RAIL_MIN_W)
     _lastW = w
     if (!crossed || w < RAIL_MIN_W) return
+    // ⚠️ 收窄：只认 view-chars。
+    //    原来写的是「active 不是 view-chat 就动手」，而右栏设置面板的 active 是
+    //    view-drawer —— 桌面端常驻右栏时这是常态，于是「开着设置 + 切过角色 + 窗口
+    //    跨 900」会走到这里，用错的高亮点错卡，把 lastCharId 改回启动时那个人。
+    //    实测（0.0.10-24）：点海涅 → 开设置 → 缩 800 → 拉 1400 → 聊天从海涅跳回古明地恋。
+    //    这条逻辑存在的理由只有一个：<900 时角色列表是全屏页，拉宽回三栏要退出它。
+    //    view-drawer 在窄窗口下是浮层、拉宽就是右栏，没有「切回去」的需求 —— 碰它
+    //    等于抢用户的操作（点完卡 resetTo('chat')，人被从设置面板踢回聊天页）。
     const act = document.querySelector('.view.active')
-    if (!act || act.id === 'view-chat') return
-    const cur = document.querySelector('#view-chars .char-card.on')
-    console.log(TAG + ' 跨边界：active=' + act.id + ' 卡=' + (cur ? cur.dataset.id : 'none'))
-    if (cur) cur.click()
+    if (!act || act.id !== 'view-chars') return
+    // ⚠️ 读真源（kv 的 lastCharId），不读 .char-card.on：
+    //    .on 是 renderCharList 算出来的渲染产物，selectChar 从不更新它。
+    //    拿渲染产物当查询依据 = 赌「进这个视图前一定重渲染过」——今天靠三条入口
+    //    都先 renderCharList 撑着，将来谁加一条不重渲染的 showView('chars') 就会咬。
+    currentCid().then((cid) => {
+      const cur = cid ? document.querySelector('#view-chars .char-card[data-id="' + cid + '"]') : null
+      console.log(TAG + ' 跨边界：active=' + act.id + ' cid=' + cid + ' 卡=' + (cur ? 'yes' : 'none'))
+      if (cur) cur.click()
+    }).catch(() => { /* 读不到 kv 就什么也不做，比点错人好 */ })
   })
 
   console.log(TAG + ' resizers mounted ' + JSON.stringify(_colw))

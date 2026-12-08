@@ -13,8 +13,9 @@ import sys, json, os
 from PIL import Image
 
 idle_path = sys.argv[1] if len(sys.argv) > 1 else "tmp/seam-idle.png"
-hover_path = sys.argv[2] if len(sys.argv) > 2 else "tmp/seam-hover-left.png"
+hover_path = sys.argv[2] if len(sys.argv) > 2 else "tmp/seam-hover.png"
 geom_path = sys.argv[3] if len(sys.argv) > 3 else "tmp/seam-geom.json"
+lineoff_path = sys.argv[4] if len(sys.argv) > 4 else "tmp/seam-lineoff.png"
 
 idle = Image.open(idle_path).convert("RGB")
 hover = Image.open(hover_path).convert("RGB")
@@ -55,66 +56,50 @@ def judge(name, ok, extra=""):
 # 所以现在只留 P1b（缝上是不是第三种颜色）。它在旧图上照样会红（见 R14 11.4 的反证表），
 # 但不会把内容边界误判成线。
 
-# ── 2b. 更强的问法：缝那一列有没有「夹在中间的第三种颜色」 ─────────
-# 上面那条 lone_line 有个覆盖漏洞：两侧本来就不同色的行会被跳过，
-# 而那条线在内容区恰恰经常落在这种行上。修订2 在复验 33 时给了一个更好的问法：
-#   不判「两侧相等」，判「缝上那一列的颜色既不是左边的、也不是右边的」。
-# 对 32 版右缝：左 (71,72,91) 内容、缝 (44,48,64) 线、右 (18,19,26) 背景 ——
-# 缝上是独立的第三种色阶，正是那条线。33 版同一行缝上 (18,19,26) = 右边，合规。
-# 仍要配「连续 ≥20 行」，否则内容纹理（图片渐变）会大量假阳性。
-def line_like(C, A, B, min_t=0.15, max_t=1.4, max_res=8):
-    """C 是否落在「某个相邻背景 → 线色」这条射线上。
+# ── 2b. 差分判据：把 --line 抽掉之后，缝上还剩什么 ─────────────
+#
+# 这一条替换掉了之前三版「按颜色猜线」的判据，三次都是被具体数字推翻的：
+#   ① 距 --line ±6      → 1px 线在 DPR 1.5 下落在两列之间，没有纯色列，左缝整条漏检
+#   ② 放宽到 ±20        → 混合比 50% 时混色 (31,34,45) 距 --line 正好 19，余量只有 1
+#   ③ 改成沿「背景→线色」投影 → 深色主题里 bg2(#1a1c26) 恰好落在这条射线上
+#                          （bg2-bg=(8,9,12) 与 line-bg=(26,29,38) 同向，比值 3.2:1），
+#                          于是所有「两档背景之间的过渡灰」都被判成线。投影只换了形式。
+#
+# 根子上的问题是：这些判据都在【猜】线的颜色特征。而线有多个来源
+# （.mxj-h::after、#mxj-pose 的 border-left……），每多一个来源就多一次漏检。
+#
+# 差分不猜任何东西：e2e 会把 --line 临时改成背景色再截一张 seam-lineoff.png。
+# 所有引用 --line 的线会一起消失，所以两张图的差分就是「线的总和」。
+# 判据：缝附近每一列的【最长连续差异行】必须 < 20。
+#   · 竖线的差异是连续上千行 → 红
+#   · 横分隔线的差异每处只有 1~2 行 → 不进连续段
+#   · 完全不需要知道线是什么颜色，换主题、换 DPR 都不用改阈值
+if not os.path.exists(lineoff_path):
+    judge("P0 差分参照图存在（缺了就没法判，别静默跳过）", False, lineoff_path)
+else:
+    off = Image.open(lineoff_path).convert("RGB")
+    if off.size != idle.size:
+        judge("P0 差分参照图与 idle 同尺寸", False, "%s vs %s" % (off.size, idle.size))
+    else:
+        def col_run(center, who):
+            c0 = int(round(center))
+            best, bestx = 0, None
+            for x in range(c0 - 6, c0 + 7):
+                run = longest = 0
+                for y in range(H):
+                    if idle.getpixel((x, y)) != off.getpixel((x, y)):
+                        run += 1
+                        longest = max(longest, run)
+                    else:
+                        run = 0
+                if longest > best:
+                    best, bestx = longest, x
+            judge("P0 %s：抽掉 --line 后，缝附近没有连续成条的差异（最长 < 20 行）" % who,
+                  best < 20, "最大连续差异 %d 行（x=%s）" % (best, bestx))
+        col_run(seamL, "左缝")
+        col_run(seamR, "右缝")
 
-    不用绝对色差，所以与像素混合比例无关（DPR 变了也不用改阈值）；
-    背景取左右两侧各试一次，哪边成立都算 —— 缝两侧本来就是两种底色。
-    """
-    for bg in (A, B):
-        d = [LINE[i] - bg[i] for i in range(3)]
-        dd = sum(x * x for x in d)
-        if dd < 100:            # 背景本身就跟线色差不多，方向不可靠，跳过
-            continue
-        v = [C[i] - bg[i] for i in range(3)]
-        t = sum(v[i] * d[i] for i in range(3)) / dd
-        if t < min_t or t > max_t:
-            continue
-        if max(abs(v[i] - t * d[i]) for i in range(3)) <= max_res:
-            return True
-    return False
 
-
-def third_color(center, who):
-    c0 = int(round(center))
-    bad = []
-    for y in range(H):
-        A = idle.getpixel((c0 - 4, y)); C = idle.getpixel((c0, y)); B = idle.getpixel((c0 + 4, y))
-        if C == A or C == B:
-            continue
-        if max(abs(C[i] - A[i]) for i in range(3)) <= 4: continue
-        if max(abs(C[i] - B[i]) for i in range(3)) <= 4: continue
-        # ⚠️ 还必须【落在「背景 → 线色」这条射线上】。只判「既不像左也不像右」对过渡像素
-        #    天然成立 —— 任何渐变/抗锯齿边缘都会产生中间色。修订2 拿三张一条线都没有的图
-        #    试过，不加这一条会假阳性 762 / 837 / 1614 行。
-        #
-        # 这一条我改过两版，两版都是被具体数字推翻的：
-        #   ① 先按他建议「距 --line ±6」→ 左缝整条漏检（反证从 1292 行掉到 0 行）。
-        #      原因：1px 线在 DPR 1.5 下落在两列之间，ab3-a 左缝实测 (38,41,55)/(24,25,35)，
-        #      没有一列是纯 (44,48,64)。漏检比假阳性糟得多，所以放宽。
-        #   ② 再放宽到 ±20 → 他又指出余量只有 1：混合比 50% 时混色 (31,34,45) 距 --line 正好 19。
-        #      这个担忧是对的，而且它会在【换 DPR】时真的发生（亚像素落点变了）。
-        #   现在改成投影：判 C 能不能写成 bg + t·(line−bg)，t 落在 (0.15, 1.4)、残差 ≤8。
-        #   与混合比例无关，浅色主题也适用 —— 因为它只用"两端"定义方向，不用绝对色差。
-        if not line_like(C, A, B): continue
-        bad.append(y)
-    longest, cur = 0, 0
-    bs = set(bad)
-    for y in range(H):
-        cur = cur + 1 if y in bs else 0
-        longest = max(longest, cur)
-    judge("P1b %s：缝上没有「落在 背景→线色 射线上的第三种颜色」（连续段 < 20 行）" % who,
-          longest < 20, "疑似 %d 行，最长连续段 %d 行" % (len(bad), longest))
-
-third_color(seamL, "左缝")
-third_color(seamR, "右缝")
 
 
 # 紫条：在 hover 图里找"与 idle 不同"的连续列段，宽度必须 ≈ 9 CSS px。

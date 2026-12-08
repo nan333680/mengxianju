@@ -2181,7 +2181,13 @@ async function selectChar(id) {
     // querySelectorAll 回来的是 Element，dataset 在 HTMLElement 上 —— 这里窄一下，
     // 比在 tsc 里加一行 baseline 欠账干净（基线是给别人看的，不该被这种小事污染）。
     if (!(c instanceof HTMLElement)) return;
-    c.classList.toggle('on', c.dataset.id === curCharId);
+    // ⚠️ 两侧都 String()（0.0.10-29）：dataset.id 恒为字符串，而 curCharId 是 id 原值。
+    //    导入备份时角色是【整条原样入库】的（见 :6227 那条注释），文件里的 id 可能
+    //    是数字 —— 那时 '123' === 123 恒 false，toggle('on', false) 会把**所有卡**的
+    //    高亮一起清掉，比原来的「高亮不跟着走」更显眼。
+    //    渲染路径（:15911）用的是同类型比较 c.id === curCharId，两处判断同一件事、
+    //    写法不一致本身就是隐患 —— 统一成字符串比。
+    c.classList.toggle('on', String(c.dataset.id) === String(curCharId));
   });
 }
 

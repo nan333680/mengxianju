@@ -354,8 +354,13 @@
      （那条线是 .mxj-h::after，见上面 :265），而另外三个面板不会 —— 因为它们的
      .active 不是 #view-drawer，被 :not 排不掉。
      实测（1400×900，五个状态）：chat block / drawer block（错）/ mine none / settings none / worldbook none。 */
-  body:has(.view.active:not(#view-chat)) .mxj-h{ display:none !important; }
-  body:has(.view.active:not(#view-chat):not(#view-drawer)) .mxj-tg{ display:none !important; }
+  /* ⚠️ #view-chars 也要排掉（0.0.10-27）：≥900 时它是 grid-column:1 的【常驻左栏】，
+     不是全屏页。原来它被这条命中 → 用户在「角色列表」页时两条拖拽手柄和折叠箭头
+     一起消失，栏宽拖不动、右栏收不回。实测（1400、active=view-chars）：
+     #mxj-h-left/right = none、#mxj-tg-right = none。
+     ⚠️ 窄窗口不受影响：.mxj-h 和 .mxj-tg 本来就只在 ≥900 才 display。 */
+  body:has(.view.active:not(#view-chat):not(#view-chars)) .mxj-h{ display:none !important; }
+  body:has(.view.active:not(#view-chat):not(#view-chars):not(#view-drawer)) .mxj-tg{ display:none !important; }
 
   /* 收起的一侧不显示手柄 —— 否则能拖一个 0 宽的栏 */
   body.mxj-l-collapsed #mxj-h-left,

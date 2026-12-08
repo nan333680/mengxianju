@@ -1,14 +1,18 @@
-# seam-pixels.py —— 栏缝的屏幕像素判定（R14 / B 方案）
+# seam-pixels.py —— 栏缝的屏幕像素判定（0.0.10-34 / R17 判据 1）
 #
-# 为什么要有这个：`desktop/tools/e2e-seam.mjs` 里那 30 多条全是 getComputedStyle 读数，
-# 它们能证明"opacity 是 0"，但证明不了"屏幕上真的没有那条线"。
-# ⚠️ 更惨的一次教训：0.0.10-32 交付时**右缝还亮着一条线**（来自 #mxj-pose 的 border-left，
-#    不是 ::after）。那条判据只读了 #mxj-h-left，右缝从头到尾没被验过 —— 全绿等于没测。
-#    所以这个脚本对【两条缝】分别判定，坐标从 e2e 落盘的 tmp/seam-geom.json 读。
+# 为什么要有这个：desktop/tools/e2e-seam.mjs 里那些断言全是 getComputedStyle 读数，
+# 能证明"背景色算出来是 6% fg"，证明不了"屏幕上真的有那一列像素"。
+# 0.0.10-32 就是这么漏的：右缝还亮着 #mxj-pose 的 border-left，判据只读了 #mxj-h-left。
 #
-# 用法：python tools/seam-pixels.py [idle.png] [hover.png] [geom.json]
-#   默认读 tmp/seam-idle.png / tmp/seam-hover-left.png / tmp/seam-geom.json
-#   需要 Pillow，不进 CI（这台机器上 DSH 自带的 python 够用）。
+# ⚠️ 0.0.10-34 换了判据方向，这是第三版：
+#   · 第一版（B 方案时期）：抽掉 --line，两图差分必须【没有】连续成条的差异。
+#     它证明的是"平时没有线"—— 而 B 方案本身在 docs/R17 被判为修过头（用户报的是线太显眼，
+#     不是不该有边界）。判据跟着规格走，规格改了它就该改，不能留着当护身符。
+#   · 第二版（本文）：「缝上有一列比两侧底色亮 ≥ 3」+ 负样本必须红。
+#     每次判定都带一张【把线铺成透明】的参照图，同一个函数跑两遍，
+#     一遍绿一遍红 —— 这才叫"这条判据能失败"。
+#
+# 用法：python tools/seam-pixels.py [idle.png] [hover.png] [geom.json] [lineoff.png]
 import sys, json, os
 from PIL import Image
 
@@ -25,13 +29,13 @@ if hover.size != idle.size:
 
 geom = json.load(open(geom_path, encoding="utf-8"))
 
-# 线的颜色：从 geom 里读（e2e 落盘的 --line）。读不到才退回深色主题的 #2c3040。
 def _hex2rgb(h):
     h = (h or "").strip().lstrip("#")
     if len(h) == 3: h = "".join(c * 2 for c in h)
     if len(h) != 6: return None
     try: return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
     except ValueError: return None
+
 LINE = _hex2rgb(geom.get("line")) or (44, 48, 64)
 print("线的颜色 --line = %s -> %s" % (geom.get("line") or "(缺，用默认)", LINE))
 dpr = float(geom.get("dpr") or 1.5)
@@ -44,63 +48,84 @@ def judge(name, ok, extra=""):
     print(("  OK   " if ok else "  FAIL ") + name + (("  -> " + extra) if extra else ""))
     if not ok: fails.append(name)
 
-# ⚠️ 这里本来有一条 P1：「两侧同色、中间异色」就算竖线。**已废弃**，原因见下。
-#
-# 它在种子数据上只报 1 行（假阳性），在【真实库】上却报了 89 行 / 最长连续 70 行 ——
-# 而同一张图里 P1b 只报 1 行。两者矛盾，说明红的是 P1 不是图。
-#
-# 问题在窗口宽度：P1 取 seam±3 共 6 个像素。内容区里这个窗口经常横跨「左栏背景 → 内容边界」，
-# 于是「中间几像素异色」其实是【内容】，而左右两端恰好都是背景色 —— 长得和竖线一模一样。
-# 修订2 说得对：在内容区，「两侧各 3 列颜色相等」这个判据根本不成立。
-#
-# 所以现在只留 P1b（缝上是不是第三种颜色）。它在旧图上照样会红（见 R14 11.4 的反证表），
-# 但不会把内容边界误判成线。
+# 只取竖线真正存在的那段 y：标题带（36 CSS px）以上不算，底部按钮区也不算。
+Y0 = int(round(36 * dpr)) + int(round(20 * dpr))
+Y1 = H - int(round(40 * dpr))
 
-# ── 2b. 差分判据：把 --line 抽掉之后，缝上还剩什么 ─────────────
-#
-# 这一条替换掉了之前三版「按颜色猜线」的判据，三次都是被具体数字推翻的：
-#   ① 距 --line ±6      → 1px 线在 DPR 1.5 下落在两列之间，没有纯色列，左缝整条漏检
-#   ② 放宽到 ±20        → 混合比 50% 时混色 (31,34,45) 距 --line 正好 19，余量只有 1
-#   ③ 改成沿「背景→线色」投影 → 深色主题里 bg2(#1a1c26) 恰好落在这条射线上
-#                          （bg2-bg=(8,9,12) 与 line-bg=(26,29,38) 同向，比值 3.2:1），
-#                          于是所有「两档背景之间的过渡灰」都被判成线。投影只换了形式。
-#
-# 根子上的问题是：这些判据都在【猜】线的颜色特征。而线有多个来源
-# （.mxj-h::after、#mxj-pose 的 border-left……），每多一个来源就多一次漏检。
-#
-# 差分不猜任何东西：e2e 会把 --line 临时改成背景色再截一张 seam-lineoff.png。
-# 所有引用 --line 的线会一起消失，所以两张图的差分就是「线的总和」。
-# 判据：缝附近每一列的【最长连续差异行】必须 < 20。
-#   · 竖线的差异是连续上千行 → 红
-#   · 横分隔线的差异每处只有 1~2 行 → 不进连续段
-#   · 完全不需要知道线是什么颜色，换主题、换 DPR 都不用改阈值
+def col_med(img, x, y0=Y0, y1=Y1, step=3):
+    """整列的 RGB 中位数。用中位数不用均值：这一列要穿过气泡、图片、文字，
+    均值会被任意一个亮点拖跑，中位数取的是"这条竖线上最常见的颜色"。"""
+    px = [img.getpixel((x, y)) for y in range(y0, y1, step)]
+    if not px: return None
+    return tuple(sorted(p[i] for p in px)[len(px) // 2] for i in range(3))
+
+def maxdiff(a, b):
+    return max(abs(a[i] - b[i]) for i in range(3))
+
+def boundary_delta(img, center, half_css=3, ref_lo=18, ref_hi=25):
+    """缝中心 ±half_css 内的列，与两侧 ref_lo..ref_hi CSS px 处的底色比，
+    返回最大的单通道差。这就是"边界看不看得见"的量化。"""
+    c = int(round(center))
+    refs = []
+    for dx in range(ref_lo, ref_hi + 1):
+        for s in (-1, 1):
+            x = c + s * int(round(dx * dpr))
+            if 0 <= x < W:
+                cm = col_med(img, x)
+                if cm: refs.append(cm)
+    if not refs: return None, None, None, None
+    ref = tuple(sorted(r[i] for r in refs)[len(refs) // 2] for i in range(3))
+    best, bestx, bestc = 0, c, None
+    for x in range(max(0, c - half_css), min(W, c + half_css + 1)):
+        cm = col_med(img, x)
+        if not cm: continue
+        d = maxdiff(cm, ref)
+        if d > best: best, bestx, bestc = d, x, cm
+    return best, bestx, ref, bestc
+
+# ── P0 边界存在（34 版的新规格）──────────────────────────────
+# 要求两件事同时成立：
+#   下界 3  —— 边界看得见（R17 判据 1 的阈值）
+#   上界    —— 明显淡于 --line，否则又回到"线太显眼"那个原始问题
+lineDelta = None
+for who, center in (("左缝", seamL), ("右缝", seamR)):
+    d, x, ref, cm = boundary_delta(idle, center)
+    if d is None:
+        judge("P0 %s：取样失败" % who, False); continue
+    if lineDelta is None:
+        lineDelta = maxdiff(LINE, ref)
+        print("  参考：--line 相对底色的最大通道差 = %d；底色 %s" % (lineDelta, ref))
+    judge("P0 %s：平时就有一条能测到的边界（最大通道差 ≥ 3）" % who, d >= 3,
+          "实测 %d（x=%d，线色 %s）" % (d, x, cm))
+    judge("P0 %s：这条边界明显淡于 --line（不回到原来那种显眼度）" % who,
+          lineDelta is None or d * 2 <= lineDelta + 2,
+          "实测 %d，--line 是 %d" % (d, lineDelta))
+
+# ── P0 反例：同一条判据在"把线铺成透明"的图上必须红 ─────────
+# 没有这一条，P0 就只是一个"看起来对"的数字。
 if not os.path.exists(lineoff_path):
-    judge("P0 差分参照图存在（缺了就没法判，别静默跳过）", False, lineoff_path)
+    judge("P0 反例图存在（缺了就没法证明判据能失败）", False, lineoff_path)
 else:
     off = Image.open(lineoff_path).convert("RGB")
     if off.size != idle.size:
-        judge("P0 差分参照图与 idle 同尺寸", False, "%s vs %s" % (off.size, idle.size))
+        judge("P0 反例图与 idle 同尺寸", False, "%s vs %s" % (off.size, idle.size))
     else:
-        def col_run(center, who):
-            c0 = int(round(center))
-            best, bestx = 0, None
-            for x in range(c0 - 6, c0 + 7):
-                run = longest = 0
-                for y in range(H):
-                    if idle.getpixel((x, y)) != off.getpixel((x, y)):
-                        run += 1
-                        longest = max(longest, run)
-                    else:
-                        run = 0
-                if longest > best:
-                    best, bestx = longest, x
-            judge("P0 %s：抽掉 --line 后，缝附近没有连续成条的差异（最长 < 20 行）" % who,
-                  best < 20, "最大连续差异 %d 行（x=%s）" % (best, bestx))
-        col_run(seamL, "左缝")
-        col_run(seamR, "右缝")
+        for who, center in (("左缝", seamL), ("右缝", seamR)):
+            d2, x2, _, _ = boundary_delta(off, center)
+            judge("P0 反例 %s：线铺成透明后同一条判据必须红（< 3）" % who, d2 is not None and d2 < 3,
+                  "实测 %d（x=%s）" % (d2, x2) if d2 is not None else "取样失败")
 
+# ── P4 两条缝一样 ──────────────────────────────────────────
+dL, _, _, _ = boundary_delta(idle, seamL)
+dR, _, _, _ = boundary_delta(idle, seamR)
+if dL is not None and dR is not None:
+    judge("P4 左右两缝的边界强度相同（不是一明一暗，32 版就是这个错）", abs(dL - dR) <= 2,
+          "左 %d / 右 %d" % (dL, dR))
 
-
+# ── P5 hover 之后边界更强 ───────────────────────────────────
+dH, _, _, _ = boundary_delta(hover, seamL)
+if dH is not None and dL is not None:
+    judge("P5 hover 后左缝的边界更强（线换成 --line）", dH > dL, "idle %d -> hover %d" % (dL, dH))
 
 # 紫条：在 hover 图里找"与 idle 不同"的连续列段，宽度必须 ≈ 9 CSS px。
 PROBE_Y = int(H / 2)
@@ -126,10 +151,10 @@ lo, hi = int(round(seamL)) - 4, int(round(seamL)) + 4
 diff_rows = [y for y in range(H)
              if any(idle.getpixel((x, y)) != hover.getpixel((x, y)) for x in range(lo, hi + 1))]
 if diff_rows:
-    judge("P2 左缝的差异行全部 ≥ 36 CSS px（紫条和线不戳进标题带）",
+    judge("P2 左缝 hover 新出现的像素全部 ≥ 36 CSS px（紫条不戳进标题带）",
           min(diff_rows) >= 36 * dpr, "最小差异行 %d，标题带高 %d" % (min(diff_rows), int(36 * dpr)))
 else:
-    judge("P2 左缝两张图有差异（否则 P1/P3 都在验一张没变化的图）", False, "差异行 0")
+    judge("P2 左缝两张图有差异（否则 P3 在验一张没变化的图）", False, "差异行 0")
 
 print()
 print(("%d failed" % len(fails)) if fails else "all passed")

@@ -267,7 +267,7 @@
      R13 之后这里拆成【三层】，别再把它们塞回一个元素：
        .mxj-h  本身 = 热区，15px，全透明，只负责收鼠标事件和 cursor
        ::before     = 紫条，固定 9px 居中，hover / .dragging 才铺色
-       ::after      = 1px 线，平时 opacity:0，hover / .dragging 才淡入（B 方案）
+       ::after      = 1px 线，平时 6% --fg 常显，hover / .dragging 变成 --line（34 版起）
 
      ⚠️ 为什么不能像原来那样把紫条写成 .mxj-h 的 background：
         那样【热区宽 = 紫条宽】。热区要从 9px 加宽到 15px 时紫条会跟着变宽，
@@ -295,15 +295,28 @@
   .mxj-h:hover::before, .mxj-h.dragging::before{
     background:color-mix(in srgb, var(--pri, #8b7cf6) 30%, transparent);
   }
-  /* B 方案：平时不画线，三栏无缝；鼠标进来或正在拖，线才淡入。
+  /* C 方案（0.0.10-34）：平时画一条【极淡】的线，鼠标进来或正在拖才变成 --line。
+     为什么从 B 方案（平时 opacity:0）改回来 —— docs/R17：
+       ① 主流不是"平时没有边界"：VS Code Dark Modern 同时给了色差
+          （sideBar #181818 / editor #1F1F1F）和一条 9% 白的分隔线
+          （editorGroup.border #FFFFFF17）；M3 Divider 也是常显 1dp。
+       ② 我把两件事混成了一个二选一：Linear 说的"线变淡、变少"是【分区边界】，
+          我们的"平时一根都没有"是【拖拽手柄】。主流是两件事同时做，不是二选一。
+       ③ 用户报的是"线太显眼"（--line 全亮常显），不是"不该有边界"。
+          33 版的修法是直接把边界删成零 —— 越修越远。
+     取 6%：.mxj-bar 的底边本来就用 rgba(255,255,255,.05)，用户没抱怨过它碍眼，
+     那是这个界面里【已经被接受过的强度】。用 --fg 而不是写死白色，浅色主题自动反过来。
+       深色：6%×(232,234,242) over (18,19,26) = (31,32,39)，与底色差 13
+       浅色：6%×(28,30,38)  over (245,246,250) = (232,233,237)，与底色差 13
+     两边对比度一样，不是"深色能看见、浅色看不见"。
      ⚠️ .dragging 那半边不能省 —— 拖动中鼠标很容易离开这 15px，
         只写 :hover 的话，拖到一半线会闪没（判据 W3）。 */
   .mxj-h::after{
     content:''; position:absolute; top:0; bottom:0; left:7px; width:1px;
-    background:var(--line, #2a2a33);
-    opacity:0; transition:opacity .12s;
+    background:color-mix(in srgb, var(--fg, #e8eaf2) 6%, transparent);
+    transition:background-color .12s;
   }
-  .mxj-h:hover::after, .mxj-h.dragging::after{ opacity:1; }
+  .mxj-h:hover::after, .mxj-h.dragging::after{ background:var(--line, #2a2a33); }
   #mxj-h-left { left: var(--mxj-left, 240px);  transform: translateX(-7.5px); }
   #mxj-h-right{ left: calc(100% - var(--mxj-right, 320px)); transform: translateX(-7.5px); }
 

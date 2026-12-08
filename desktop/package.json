@@ -1,6 +1,6 @@
 {
   "name": "mengxianju-desktop",
-  "version": "0.0.10-33",
+  "version": "0.0.10-34",
   "private": true,
   "description": "梦弦居 Windows 桌面端（Electron 壳）",
   "main": "main.js",

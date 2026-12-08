@@ -35,6 +35,36 @@ const t = (n, ok, ex = '') => {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// —— 极淡线的合成色（R17 判据 1 的 DOM 版）——
+// 为什么不直接比较 afterBg 和「期望的 rgba 字符串」：color-mix 在 Chromium 里
+// 算出来是 color(srgb r g b / a)，换个写法判据就假红。这里按【最终合成的像素】比。
+function parseColorVar(v) {
+  const s = String(v || '').trim()
+  const m6 = /^#([0-9a-f]{6})$/i.exec(s)
+  if (m6) {
+    const n = parseInt(m6[1], 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  const m3 = /^#([0-9a-f]{3})$/i.exec(s)
+  if (m3) return m3[1].split('').map((c) => parseInt(c + c, 16))
+  const mr = /rgba?\(([^)]+)\)/.exec(s)
+  if (mr) return mr[1].split(',').slice(0, 3).map((x) => parseFloat(x))
+  return null
+}
+function overlay(fg, bg, a) {
+  return [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a))
+}
+// 返回 {alpha, delta, rgb}：delta = 叠出来的颜色与底色的最大通道差
+function hairline(s) {
+  const fg = parseColorVar(s.fgVar), bg = parseColorVar(s.bgVar), line = parseColorVar(s.lineVar)
+  const a = s.afterAlpha
+  if (!fg || !bg || a === null || a === undefined) return { alpha: a, delta: null, rgb: null }
+  const rgb = overlay(fg, bg, a)
+  const delta = Math.max.apply(null, [0, 1, 2].map((i) => Math.abs(rgb[i] - bg[i])))
+  return { alpha: a, delta, rgb, lineDelta: line ? Math.max.apply(null, [0, 1, 2].map((i) => Math.abs(line[i] - bg[i]))) : null }
+}
+
+
 const env = Object.assign({}, process.env)
 delete env.ELECTRON_RUN_AS_NODE
 
@@ -117,7 +147,10 @@ const styleProbe = (side) => "JSON.stringify((()=>{" +
   "const m1=/\\/\\s*([0-9.]+)\\s*\\)/.exec(s);if(m1)return parseFloat(m1[1]);" +
   "const m2=/rgba?\\(([^)]+)\\)/.exec(s);if(!m2)return null;const p=m2[1].split(',');return p.length<4?1:parseFloat(p[3])};" +
   "return {" +
-  "  afterOpacity:ca.opacity, afterW:ca.width, afterLeft:ca.left, afterBg:ca.backgroundColor," +
+  "  afterOpacity:ca.opacity, afterW:ca.width, afterLeft:ca.left, afterBg:ca.backgroundColor, afterAlpha:alpha(ca.backgroundColor)," +
+  "  fgVar:getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()," +
+  "  lineVar:getComputedStyle(document.documentElement).getPropertyValue('--line').trim()," +
+  "  bgVar:getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()," +
   "  beforeW:cb.width, beforeLeft:cb.left, beforeBg:cb.backgroundColor, beforeAlpha:alpha(cb.backgroundColor)," +
   "  w:parseFloat(getComputedStyle(l).width), displayL:getComputedStyle(l).display, displayR:getComputedStyle(r).display," +
   "  top:rb.top, h:rb.height, bodyMt:parseFloat(getComputedStyle(document.body).marginTop), ih:innerHeight," +
@@ -184,7 +217,14 @@ async function main() {
   let s = JSON.parse(await evaluate(styleProbe('left')))
   if (s.err) throw new Error('手柄没建出来：' + s.err)
   console.log('  DIAG ' + JSON.stringify(s))
-  t('S1 冷启动 ::after opacity = 0', s.afterOpacity === '0', 'opacity=' + s.afterOpacity)
+  // ⚠️ 34 版把这条判据换了。原来是「opacity = 0」—— 那是 B 方案的规格，
+  //    而 B 方案本身在 docs/R17 里被判为「修过头」：用户报的是线太显眼，不是不该有边界。
+  //    新规格：平时【有一条线】，但要淡到不与正文争注意力；hover 才变成 --line。
+  //    所以这里测两件事同时成立：① 真的画了（alpha > 0）② 真的淡（合成差 ≤ --line 的一半）。
+  const ha = hairline(s)
+  t('S1 冷启动 ::after 确实画了（alpha > 0）', typeof ha.alpha === 'number' && ha.alpha > 0, 'bg=' + s.afterBg)
+  t('S1 冷启动 线的合成差 ≥ 3（边界看得见，R17 判据 1）', ha.delta !== null && ha.delta >= 3, 'delta=' + ha.delta)
+  t('S1 冷启动 线明显淡于 --line（不与正文争注意力）', ha.lineDelta !== null && ha.delta * 2 < ha.lineDelta, 'delta=' + ha.delta + ' lineDelta=' + ha.lineDelta)
   t('S2 冷启动 ::before 完全透明', s.beforeAlpha === 0, 'bg=' + s.beforeBg)
   // 把两条缝的中心和 DPR 落盘，给 tools/seam-pixels.py 用 —— 像素脚本没法自己
   // 从图里猜出右缝在哪（右缝平时没有紫条，图上没有任何标记）。
@@ -268,7 +308,9 @@ async function main() {
   //       历史命名没改，别被名字误导。
   await moveMouse(10, 400); await sleep(260)
   const rIdle = JSON.parse(await evaluate(styleProbe('right')))
-  t('S14 右缝平时 ::after opacity = 0', rIdle.afterOpacity === '0', 'opacity=' + rIdle.afterOpacity)
+  const rh = hairline(rIdle)
+  t('S14 右缝平时也是同一条极淡线（alpha 与左缝相等）', rh.alpha !== null && ha.alpha !== null && Math.abs(rh.alpha - ha.alpha) < 1e-6, 'L=' + ha.alpha + ' R=' + rh.alpha)
+  t('S14 右缝的合成差与左缝相等（不是一明一暗）', rh.delta !== null && ha.delta !== null && Math.abs(rh.delta - ha.delta) < 0.6, 'L=' + ha.delta + ' R=' + rh.delta)
   t('S14 右缝与左缝同构（热区 15 / 紫条 9 / 线 1 / 从 body.marginTop 起画）',
     Math.abs(rIdle.w - 15) < 0.6 && Math.abs(parseFloat(rIdle.beforeW) - 9) < 0.6 &&
     Math.abs(parseFloat(rIdle.afterW) - 1) < 0.6 && Math.abs(rIdle.top - rIdle.bodyMt) < 0.6,
@@ -280,15 +322,18 @@ async function main() {
   await sleep(120)
   await mouseDown(s.seamL, 400)
   await sleep(120)
-  // 拖到离缝 300px 的地方 —— 此时鼠标已经不在 15px 热区里了
-  for (const dx of [40, 120, 300]) await moveMouse(s.seamL - dx, 400, 1)
+  // 拖到离缝 300px 的地方 —— 此时鼠标已经不在 15px 热区里了。
+  // ⚠️ 方向必须往【右】：往左是缩小栏宽，34 版之前那次跑恰好在 34px 的最小宽度上，
+  //    再往左拖是撞墙，栏宽当然不变 —— 那条断言会假红（判据测的是"拖拽还能用"，
+  //    不是"栏宽可以无限缩小"）。改方向，判据才在测它说要测的东西。
+  for (const dx of [40, 120, 300]) await moveMouse(s.seamL + dx, 400, 1)
   await sleep(250)
   const drag = JSON.parse(await evaluate(styleProbe('left')))
   t('S5 拖动中鼠标离缝 300px，.dragging 还在', drag.dragging === true, 'dragging=' + drag.dragging)
-  t('S5 拖动中 ::after opacity 仍是 1（线没闪没）', drag.afterOpacity === '1', 'opacity=' + drag.afterOpacity)
+  t('S5 拖动中 ::after 变成 --line（线没闪没）', drag.afterOpacity === '1' && drag.afterBg !== s.afterBg, 'bg=' + drag.afterBg)
   const after = JSON.parse(await evaluate("JSON.stringify({w:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()})"))
   t('S5 栏宽真的跟着变了（拖拽仍然可用）', String(before.w) !== String(after.w), before.w + ' -> ' + after.w)
-  await mouseUp(s.seamL - 300, 400)
+  await mouseUp(s.seamL + 300, 400)
   await sleep(300)
   const rel = JSON.parse(await evaluate(styleProbe('left')))
   t('S5 松手后 .dragging 被摘掉', rel.dragging === false, 'dragging=' + rel.dragging)

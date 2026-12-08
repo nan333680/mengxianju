@@ -13,7 +13,7 @@
 //   tmp/seam-hover.png    鼠标停在左缝上
 //   tmp/seam-geom.json    两条缝的中心 / dpr / --line
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -21,6 +21,12 @@ const ROOT = path.resolve(import.meta.dirname, '..')
 const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
 const PORT = 9339
 const rootDir = mkdtempSync(path.join(tmpdir(), 'mxj-shot-'))
+// ⚠️ 输出目录必须是【仓库根】的 tmp/，不能用相对路径 'tmp'。
+//    相对路径跟着 cwd 走：在 desktop/ 下跑就落进 desktop/tmp/，
+//    而 tools/seam-pixels.py 读的是根目录的 tmp/ —— 于是判据验的是上一次的旧图，
+//    几何对不上（图 1920 宽、geom 却是 1400 宽那次的），还不会报错。
+const OUT = path.resolve(ROOT, '..', 'tmp')
+mkdirSync(OUT, { recursive: true })
 const env = Object.assign({}, process.env); delete env.ELECTRON_RUN_AS_NODE
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let proc = null, ws = null, msgId = 0
@@ -41,7 +47,7 @@ async function shot(name) {
   const r = await Promise.race([raw('Page.captureScreenshot', { format: 'png' }),
     new Promise((res) => setTimeout(() => res(null), 15000))])
   if (!r || !r.data) { console.log('  FAIL ' + name + '（截图超时）'); return null }
-  writeFileSync(path.join('tmp', name), Buffer.from(r.data, 'base64'))
+  writeFileSync(path.join(OUT, name), Buffer.from(r.data, 'base64'))
   console.log('  OK   ' + name)
   return true
 }
@@ -65,12 +71,23 @@ async function main() {
     " line:getComputedStyle(document.documentElement).getPropertyValue('--line').trim()}})())"))
   console.log('  几何 ' + JSON.stringify(g))
 
-  // 1) 抽掉 --line 的参照图
-  const bg = await ev("getComputedStyle(document.body).backgroundColor")
-  await ev("(function(){document.documentElement.style.setProperty('--line','" + bg + "');return 'ok'})()")
+  // 0) 平时的读数（34 版起平时就有线，所以"参照"必须单独取）
+  const readAfter = () => ev("JSON.stringify((()=>{const l=document.getElementById('mxj-h-left');" +
+    "const ca=getComputedStyle(l,'::after'), cb=getComputedStyle(l,'::before');" +
+    "const A=(s)=>{const m=/\\/\\s*([0-9.]+)\\s*\\)/.exec(s||'');if(m)return parseFloat(m[1]);" +
+    "const m2=/rgba?\\(([^)]+)\\)/.exec(s||'');if(!m2)return null;const p=m2[1].split(',');return p.length<4?1:parseFloat(p[3])};" +
+    "return {op:ca.opacity, afterBg:ca.backgroundColor, afterAlpha:A(ca.backgroundColor), bg:cb.backgroundColor, alpha:A(cb.backgroundColor)}})())")
+  await move(10, 400); await sleep(450)
+  const idleSt = JSON.parse(await readAfter())
+
+  // 1) 负样本：只把 .mxj-h::after 铺成透明，其余一切不动。
+  //    为什么不用抽 --line：34 版起线的颜色是 color-mix(--fg 6%)，跟 --line 无关了。
+  //    为什么不抽 --fg：那会把所有文字一起抽掉，图就不是"同一张图少一条线"了。
+  await ev("(function(){var s=document.createElement('style');s.id='mxj-seam-off';" +
+    "s.textContent='.mxj-h::after{background:transparent!important}';document.head.appendChild(s);return 'ok'})()")
   await sleep(500)
   const ok1 = await shot('seam-lineoff.png')
-  await ev("(function(){document.documentElement.style.removeProperty('--line');return 'ok'})()")
+  await ev("(function(){var e=document.getElementById('mxj-seam-off');if(e)e.remove();return 'ok'})()")
   await sleep(500)
 
   // 2) 正常态（鼠标不在缝上）
@@ -80,25 +97,19 @@ async function main() {
   // 3) hover 左缝
   await move(g.seamL - 20, 400); await sleep(150)
   await move(g.seamL, 400); await sleep(500)
-  const st = JSON.parse(await ev("JSON.stringify((()=>{const l=document.getElementById('mxj-h-left');" +
-    "const ca=getComputedStyle(l,'::after'), cb=getComputedStyle(l,'::before');" +
-    "const A=(s)=>{const m=/\\/\\s*([0-9.]+)\\s*\\)/.exec(s||'');if(m)return parseFloat(m[1]);" +
-    "const m2=/rgba?\\(([^)]+)\\)/.exec(s||'');if(!m2)return null;const p=m2[1].split(',');return p.length<4?1:parseFloat(p[3])};" +
-    "return {op:ca.opacity, bg:cb.backgroundColor, alpha:A(cb.backgroundColor)}})())"))
+  const st = JSON.parse(await readAfter())
   console.log('  hover 读数 ' + JSON.stringify(st))
-  t('H1 hover 左缝：::after opacity = 1', st.op === '1', 'opacity=' + st.op)
+  t('H1 hover 左缝：线的颜色换成 --line（与平时不同）', st.afterBg !== idleSt.afterBg, 'idle=' + idleSt.afterBg + ' hover=' + st.afterBg)
   t('H2 hover 左缝：紫条 alpha ≈ 0.3', st.alpha !== null && st.alpha > 0.24 && st.alpha < 0.36, 'alpha=' + st.alpha)
   const ok3 = await shot('seam-hover.png')
 
   // 移开后必须回隐 —— 这条只能在真窗口里验（--hidden 下 :hover 根本推不动）
   await move(300, 400); await sleep(450)
-  const back = JSON.parse(await ev("JSON.stringify((()=>{const l=document.getElementById('mxj-h-left');" +
-    "const ca=getComputedStyle(l,'::after'), cb=getComputedStyle(l,'::before');" +
-    "return {op:ca.opacity, bg:cb.backgroundColor}})())"))
-  t('H3 鼠标移开后 ::after opacity 回到 0', back.op === '0', 'opacity=' + back.op)
+  const back = JSON.parse(await readAfter())
+  t('H3 鼠标移开后线的颜色回到平时的极淡', back.afterBg === idleSt.afterBg, 'idle=' + idleSt.afterBg + ' back=' + back.afterBg)
   t('H4 鼠标移开后紫条回到透明', back.bg === 'rgba(0, 0, 0, 0)', back.bg)
 
-  writeFileSync('tmp/seam-geom.json', JSON.stringify(g, null, 1))
+  writeFileSync(path.join(OUT, 'seam-geom.json'), JSON.stringify(g, null, 1))
   console.log('  几何已落盘 tmp/seam-geom.json')
   if (!ok1 || !ok2 || !ok3) throw new Error('有截图没截到')
 }

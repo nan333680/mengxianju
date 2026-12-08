@@ -844,6 +844,45 @@ function watchDrawerMenu() {
   patchDrawerConnect()
 }
 
+// ── Esc 逐级返回（R1 ⑤）────────────────────────────────
+/**
+ * 从最上面一层往回退：关弹层 → 关本机桥 → 全屏页返回 → 右栏回「此刻」→ 什么都不做。
+ *
+ * 前两层已经有了，各自管各自：app.js:4235 分段选择器、app.js:7273 世界书条目编辑、
+ * 本机桥 onBridgeKey（:778）。它们互不知道对方存在 —— 再加第三、四层时一定会撞，
+ * 所以这里补的是「后面的层」，并且明确让出前两层。
+ *
+ * ⚠️ 捕获阶段 + 后注册先执行：onBridgeKey 也是捕获、比我先注册，所以它先跑；
+ *    它跑完桥已经关了，我这边 _bridgeOpen 是 false —— 不会重复关一次。
+ * ⚠️ 输入框里按 Esc 不退页面：打一半字手滑就退回上一级，字还在但页面没了。
+ * ⚠️ 有可见弹层时一律让出去：.modal 的关闭是各调用点自己的事（有的要写回状态）。
+ * ⚠️ 全屏页的返回键统一以 "-back" 结尾（btn-mine-back / btn-set-back / btn-wb-back…），
+ *    所以这里走用户路径（点那个按钮）而不是直接调 app.js 私有的 goBack() ——
+ *    后者不同的页面收尾逻辑不一样（回写、清状态）。
+ */
+function onEscStack(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  const ae = document.activeElement
+  if (ae && (ae.id === 'input' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return
+  if (document.querySelector('.modal:not(.hidden)')) return
+  if (_bridgeOpen) return
+  const act = document.querySelector('.view.active')
+  if (act && act.id !== 'view-chat' && act.id !== 'view-chars' && act.id !== 'view-drawer') {
+    // ⚠️ 只在【自己那一页的顶栏】里找返回键。
+    //    第一版写的是 act.querySelector('[id$="-back"]')，实测从「我的设置」按 Esc
+    //    跳进了 view-edit —— 因为 #view-mine 的子树里还住着别的页的返回键，
+    //    querySelector 按文档序取第一个，拿到的不是这一页的。
+    const bar = act.querySelector(':scope > .topbar')
+    const back = bar ? bar.querySelector('[id$="-back"]') : null
+    if (back) { e.preventDefault(); back.click(); return }
+  }
+  // 右栏不是「此刻」→ 回此刻。窄窗口下右栏是浮层、没有「此刻」这个概念，不碰。
+  if (window.innerWidth >= RAIL_MIN_W && _railView && _railView !== 'now') {
+    e.preventDefault()
+    setRailView('now')
+  }
+}
+
 // ── 关于页的「检查更新」换成诚实占位（R1 补充）──────────────
 /**
  * 桌面端没有接 electron-updater，而 www 的「检查更新」查的是 GitHub Releases 上的
@@ -1132,6 +1171,11 @@ function schedule() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { clearTimeout(_timer); tick() }
 })
+
+// Esc 统一栈：只在桌面端注册（手机端根本不加载这个文件）。
+// 捕获阶段，注册晚于本机桥那个捕获监听 → 后注册先执行 → 我先看到 _bridgeOpen，
+// 桥开着时我直接让出去（见 onEscStack 的注释）。
+document.addEventListener('keydown', onEscStack, true)
 
 // 测试入口。render / fmtAgo / parsePose 都是生产函数本身，不是测试复制品 ——
 // 直接喂 at 测出来的结论才算数。

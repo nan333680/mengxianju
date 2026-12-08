@@ -152,6 +152,16 @@
   #view-settings main{ width:100%; max-width:808px; margin-inline:auto; }
   #view-settings .topbar .title{ justify-content:center; }
 
+  /* 「我的设置」也收到 808 —— 它和全局设置是【同级页】（两页元素在同一个 DOM 里，
+     bindSettings 一次绑完），用户在两页之间切换时版心不该跳。
+     改前它是满宽 1370：同一个产品里四种宽度（聊天正文 808 / 全局设置 808 /
+     本机桥 560 / 我的设置 1370），每切一次页都要重新适应一次 ——
+     用户说的「空、单调」主要来自这里，不是配色。
+     ⚠️ 只做「收窄」这一半。修订2 提的另外两条（值不拉到最右、宽屏两栏）
+        是布局重构，不混在修 bug 里做。 */
+  #view-mine main{ width:100%; max-width:808px; margin-inline:auto; }
+  #view-mine .topbar .title{ justify-content:center; }
+
   /* ── 气泡：交还给 style.css（0.0.10-14）────────────────────
      这里曾经有一段「去气泡改行式」（判据 K1 / K3），把 .bub 的
      background / border / border-radius / padding 四样全用 !important 抹平。

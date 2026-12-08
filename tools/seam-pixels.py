@@ -61,6 +61,35 @@ def lone_line(center, who):
 lone_line(seamL, "左缝")
 lone_line(seamR, "右缝")
 
+# ── 2b. 更强的问法：缝那一列有没有「夹在中间的第三种颜色」 ─────────
+# 上面那条 lone_line 有个覆盖漏洞：两侧本来就不同色的行会被跳过，
+# 而那条线在内容区恰恰经常落在这种行上。修订2 在复验 33 时给了一个更好的问法：
+#   不判「两侧相等」，判「缝上那一列的颜色既不是左边的、也不是右边的」。
+# 对 32 版右缝：左 (71,72,91) 内容、缝 (44,48,64) 线、右 (18,19,26) 背景 ——
+# 缝上是独立的第三种色阶，正是那条线。33 版同一行缝上 (18,19,26) = 右边，合规。
+# 仍要配「连续 ≥20 行」，否则内容纹理（图片渐变）会大量假阳性。
+def third_color(center, who):
+    c0 = int(round(center))
+    bad = []
+    for y in range(H):
+        A = idle.getpixel((c0 - 4, y)); C = idle.getpixel((c0, y)); B = idle.getpixel((c0 + 4, y))
+        if C == A or C == B:
+            continue
+        if max(abs(C[i] - A[i]) for i in range(3)) <= 4: continue
+        if max(abs(C[i] - B[i]) for i in range(3)) <= 4: continue
+        bad.append(y)
+    longest, cur = 0, 0
+    bs = set(bad)
+    for y in range(H):
+        cur = cur + 1 if y in bs else 0
+        longest = max(longest, cur)
+    judge("P1b %s：缝上那一列不是「第三种颜色」（连续段 < 20 行）" % who,
+          longest < 20, "疑似 %d 行，最长连续段 %d 行" % (len(bad), longest))
+
+third_color(seamL, "左缝")
+third_color(seamR, "右缝")
+
+
 # 紫条：在 hover 图里找"与 idle 不同"的连续列段，宽度必须 ≈ 9 CSS px。
 PROBE_Y = int(H / 2)
 runs, cur = [], []

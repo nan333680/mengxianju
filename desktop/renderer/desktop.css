@@ -528,6 +528,17 @@
   #view-chat .topbar{ padding-top:0; padding-bottom:0; }
 }
 
+/* ⚠️ 窄窗口（手机布局）根本没有三栏，手柄和折叠箭头没有意义。
+   它们平时靠 desktop.css 里那段 @media(min-width:900px) 的 display 规则挡住，
+   但【元素是 renderer 挂上去的】：从宽窗口缩下来时它们还留在 DOM 里，
+   那段媒体查询一失效，就按默认 display（block）露出来 —— 实测 786 宽时
+   #mxj-h-left/right 和 #mxj-tg-right 全是 block，在手机布局上挂两条拖拽条。
+   改前这条被「全屏页藏手柄」那条顺手盖住了（active=chars 也命中），
+   把 #view-chars 从 :not 里排掉之后就得自己兜住。 */
+@media (max-width: 899px){
+  .mxj-h, .mxj-tg{ display:none !important; }
+}
+
 /* ══ 窗口标题栏：让出 36px（R13 ②）══════════════════════════
    用户原话：「窗口上面的白色，能不能优化，借鉴其他软件或 dsh 的，白边太突兀了」。
 

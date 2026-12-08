@@ -2172,6 +2172,17 @@ async function selectChar(id) {
   takeProactivePending().catch(() => { /* 补不上就算了，下一次进来还会看到 pending */ });
   // 顺手把存货补满（门槛在函数里：关系不够熟、存货够、群聊都不会发请求）。
   if (S.liveV2 !== false) prewriteProactive(id).catch(() => { /* 预写失败不影响任何东西 */ });
+  // 高亮跟着换人（v0.0.10-25）：卡上的 .on 只在 renderCharList 渲染时算一次（:15911），
+  // 而 selectChar 从头到尾没更新它 —— 桌面端左栏常驻时，点完卡高亮还停在启动那个人
+  // （用户报的「左边框选的是神绮，聊天框里是我选的恋恋」）。
+  // ⚠️ 不调 renderCharList：46 张卡全重绘太重，这里只需要切一个 class。
+  // ⚠️ #char-list 为空时（还没进过角色列表）forEach 空转，不会出错。
+  document.querySelectorAll('#char-list .char-card').forEach((c) => {
+    // querySelectorAll 回来的是 Element，dataset 在 HTMLElement 上 —— 这里窄一下，
+    // 比在 tsc 里加一行 baseline 欠账干净（基线是给别人看的，不该被这种小事污染）。
+    if (!(c instanceof HTMLElement)) return;
+    c.classList.toggle('on', c.dataset.id === curCharId);
+  });
 }
 
 // —— 上屏节奏（v2 §3）——

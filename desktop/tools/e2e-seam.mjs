@@ -103,8 +103,11 @@ async function mouseUp(x, y) {
   await raw('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
 }
 
-const STYLE_PROBE = "JSON.stringify((()=>{" +
-  "const l=document.getElementById('mxj-h-left'), r=document.getElementById('mxj-h-right');" +
+// ⚠️ 这里必须能指定【哪一条缝】。第一版硬编码 left，于是右缝从头到尾没被验过 ——
+//    0.0.10-32 交付时右缝还亮着一条 #mxj-pose 的 border-left，26 条判据全绿。
+//    判据覆盖不到的地方，全绿等于没测。
+const styleProbe = (side) => "JSON.stringify((()=>{" +
+  "const l=document.getElementById('mxj-h-" + side + "'), r=document.getElementById('mxj-h-" + (side === 'left' ? 'right' : 'left') + "');" +
   "if(!l||!r) return {err:'nohandle'};" +
   "const ca=getComputedStyle(l,'::after'), cb=getComputedStyle(l,'::before');" +
   "const rb=l.getBoundingClientRect();" +
@@ -119,13 +122,21 @@ const STYLE_PROBE = "JSON.stringify((()=>{" +
   "  w:parseFloat(getComputedStyle(l).width), displayL:getComputedStyle(l).display, displayR:getComputedStyle(r).display," +
   "  top:rb.top, h:rb.height, bodyMt:parseFloat(getComputedStyle(document.body).marginTop), ih:innerHeight," +
   "  seamL:rb.left+rb.width/2," +
+  "  seamR:(()=>{const q=r.getBoundingClientRect();return q.left+q.width/2})()," +
+  "  dpr:window.devicePixelRatio," +
   "  dragging:l.classList.contains('dragging')," +
   "  colwL:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()" +
   "}})())"
 
 async function shot(name) {
   try {
-    const r = await raw('Page.captureScreenshot', { format: 'png' })
+    // ⚠️ 必须带超时：连续第 3 次 `Page.captureScreenshot` 出现过永不返回的情况
+    //    （前两次正常，第三次把整个脚本挂死 4 分钟）。截图失败只是少一张证据，
+    //    不该让 30 多条判据一起停摆。
+    const r = await Promise.race([
+      raw('Page.captureScreenshot', { format: 'png' }),
+      new Promise((res) => setTimeout(() => res(null), 8000)),
+    ])
     if (!r || !r.data) return null
     const p = path.join(shotDir, name)
     writeFileSync(p, Buffer.from(r.data, 'base64'))
@@ -150,20 +161,28 @@ async function main() {
   const ok2 = await waitFor('#mxj-h-left', 20000)
   const ok3 = await waitFor('#view-drawer', 20000)
   if (!ok || !ok2 || !ok3) throw new Error('壳没搭起来 input=' + ok + ' handle=' + ok2 + ' drawer=' + ok3)
-  await sleep(600)
+  // ⚠️ 这里要多等：`#view-chat` 顶部那两条 setup banner（「还没填 API Key」
+  //    「这台手机还没成功备份过」）是异步收掉的。等 600ms 截的图和 1 秒后截的图
+  //    中栏内容差 1245 列 —— 那不是 hover 造成的，会被误读成"样式引起重排"。
+  await sleep(1800)
 
   // 先把鼠标放到远离任何缝的地方，保证初始态没有 :hover
   await moveMouse(10, 400)
   await sleep(300)
 
   console.log('=== 1. 冷启动：线就该是隐的（S1 / S2）===')
-  let s = JSON.parse(await evaluate(STYLE_PROBE))
+  let s = JSON.parse(await evaluate(styleProbe('left')))
   if (s.err) throw new Error('手柄没建出来：' + s.err)
   console.log('  DIAG ' + JSON.stringify(s))
   t('S1 冷启动 ::after opacity = 0', s.afterOpacity === '0', 'opacity=' + s.afterOpacity)
   t('S2 冷启动 ::before 完全透明', s.beforeAlpha === 0, 'bg=' + s.beforeBg)
   const idleShot = await shot('seam-idle.png')
   console.log('  截图 ' + (idleShot || '(失败，跳过)'))
+  // 把两条缝的中心和 DPR 落盘，给 tools/seam-pixels.py 用 —— 像素脚本没法自己
+  // 从图里猜出右缝在哪（右缝平时没有紫条，图上没有任何标记）。
+  writeFileSync(path.join(shotDir, 'seam-geom.json'),
+    JSON.stringify({ seamL: s.seamL, seamR: s.seamR, dpr: s.dpr, viewportW: s.iw || 1400 }, null, 1))
+  console.log('  几何 seamL=' + s.seamL.toFixed(1) + ' seamR=' + (s.seamR || 0).toFixed(1) + ' dpr=' + s.dpr)
 
   console.log('=== 2. 几何：三层位置（S6 / S7 / S8）===')
   t('S6 手柄从 36px 起画（= body.marginTop）', Math.abs(s.top - s.bodyMt) < 0.6, 'top=' + s.top + ' bodyMt=' + s.bodyMt)
@@ -176,18 +195,21 @@ async function main() {
     'beforeLeft=' + s.beforeLeft + ' afterLeft=' + s.afterLeft)
 
   console.log('=== 3. 鼠标移到缝上：线淡入、紫条出来（S3）===')
+  // 两次移动：接上 CDP 之后的【第一次】mouseMoved 有时不更新 hover 状态，
+  // 表现为 S3 读到 opacity=0，而紧接着的右缝却正常。先移到附近再压上去。
+  await moveMouse(s.seamL - 20, 400); await sleep(90)
   await moveMouse(s.seamL, 400)
-  await sleep(320)
-  s = JSON.parse(await evaluate(STYLE_PROBE))
+  await sleep(340)
+  s = JSON.parse(await evaluate(styleProbe('left')))
   t('S3 hover 后 ::after opacity = 1', s.afterOpacity === '1', 'opacity=' + s.afterOpacity)
   t('S3 hover 后紫条 alpha ≈ 0.3', s.beforeAlpha !== null && s.beforeAlpha > 0.24 && s.beforeAlpha < 0.36, 'alpha=' + s.beforeAlpha)
-  const hoverShot = await shot('seam-hover.png')
+  const hoverShot = await shot('seam-hover-left.png')
   console.log('  截图 ' + (hoverShot || '(失败，跳过)'))
 
   console.log('=== 4. 鼠标移开：线回到隐（S4）===')
   await moveMouse(300, 400)
   await sleep(320)
-  s = JSON.parse(await evaluate(STYLE_PROBE))
+  s = JSON.parse(await evaluate(styleProbe('left')))
   t('S4 移开后 ::after opacity 回到 0', s.afterOpacity === '0', 'opacity=' + s.afterOpacity)
   t('S4 移开后紫条回到全透明', s.beforeAlpha === 0, 'alpha=' + s.beforeAlpha)
 
@@ -229,6 +251,40 @@ async function main() {
   t('S13 热区 ±7px 底下没有「小」可交互控件（≤80px 的按钮/链接会被手柄抢走点击）',
     bad.length === 0, JSON.stringify(bad))
 
+  console.log('=== 5c. 第二条缝：右缝也得一样（S14）===')
+  // 0.0.10-32 漏的就是这里。右缝的线来自 #mxj-pose 的 border-left，
+  // 不是 .mxj-h-right::after —— 只读 ::after 永远发现不了它，26 条全绿也没用。
+  const bd = JSON.parse(await evaluate("JSON.stringify((()=>{" +
+    "const pose=document.getElementById('mxj-pose');const c=getComputedStyle(pose);" +
+    "return {w:c.borderLeftWidth, color:c.borderLeftColor, style:c.borderLeftStyle}" +
+    "})())"))
+  console.log('  DIAG ' + JSON.stringify(bd))
+  t('S14 #mxj-pose 的 border-left 在 ≥900 是透明的（它是右缝的第二条线）',
+    bd.color === 'rgba(0, 0, 0, 0)', 'color=' + bd.color)
+  t('S14 边框宽度还在（透明而非删掉，右栏内容不会因此宽 1px）',
+    parseFloat(bd.w) > 0 && bd.style === 'solid', 'w=' + bd.w + ' style=' + bd.style)
+
+  // 右缝的 ::after 行为必须和左缝完全一致。
+  // 注意：styleProbe 返回里的 seamL 字段对任何一侧都表示「那条缝的中心」，
+  //       历史命名没改，别被名字误导。
+  await moveMouse(10, 400); await sleep(260)
+  const rIdle = JSON.parse(await evaluate(styleProbe('right')))
+  await moveMouse(rIdle.seamL, 400); await sleep(340)
+  const rHover = JSON.parse(await evaluate(styleProbe('right')))
+  await moveMouse(300, 400); await sleep(320)
+  // ⚠️ 不截第三张（右键 hover）的图：连续第 3 次 Page.captureScreenshot 会永不返回，
+  //    而且卡住之后连鼠标 hover 状态都停在上一次，把后面几条断言一起带偏。
+  //    右缝的像素判定改用 seam-geom.json 里记下的 seamR 坐标 —— 它平时没有紫条，
+  //    图上本来也没有任何标记可以定位，坐标是唯一可靠的来源。
+  t('S14 右缝平时 ::after opacity = 0', rIdle.afterOpacity === '0', 'opacity=' + rIdle.afterOpacity)
+  t('S14 右缝 hover 时 ::after opacity = 1', rHover.afterOpacity === '1', 'opacity=' + rHover.afterOpacity)
+  t('S14 右缝 hover 时紫条 alpha ≈ 0.3', rHover.beforeAlpha !== null && rHover.beforeAlpha > 0.24 && rHover.beforeAlpha < 0.36,
+    'alpha=' + rHover.beforeAlpha)
+  t('S14 右缝与左缝同构（热区 15 / 紫条 9 / 线 1 / 从 body.marginTop 起画）',
+    Math.abs(rIdle.w - 15) < 0.6 && Math.abs(parseFloat(rIdle.beforeW) - 9) < 0.6 &&
+    Math.abs(parseFloat(rIdle.afterW) - 1) < 0.6 && Math.abs(rIdle.top - rIdle.bodyMt) < 0.6,
+    JSON.stringify({ w: rIdle.w, beforeW: rIdle.beforeW, afterW: rIdle.afterW, top: rIdle.top }))
+
   console.log('=== 6. 拖动中鼠标跑远，线不许闪没（S5）===')
   const before = JSON.parse(await evaluate("JSON.stringify({w:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()})"))
   await moveMouse(s.seamL, 400)
@@ -238,14 +294,14 @@ async function main() {
   // 拖到离缝 300px 的地方 —— 此时鼠标已经不在 15px 热区里了
   for (const dx of [40, 120, 300]) await moveMouse(s.seamL - dx, 400, 1)
   await sleep(250)
-  const drag = JSON.parse(await evaluate(STYLE_PROBE))
+  const drag = JSON.parse(await evaluate(styleProbe('left')))
   t('S5 拖动中鼠标离缝 300px，.dragging 还在', drag.dragging === true, 'dragging=' + drag.dragging)
   t('S5 拖动中 ::after opacity 仍是 1（线没闪没）', drag.afterOpacity === '1', 'opacity=' + drag.afterOpacity)
   const after = JSON.parse(await evaluate("JSON.stringify({w:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()})"))
   t('S5 栏宽真的跟着变了（拖拽仍然可用）', String(before.w) !== String(after.w), before.w + ' -> ' + after.w)
   await mouseUp(s.seamL - 300, 400)
   await sleep(300)
-  const rel = JSON.parse(await evaluate(STYLE_PROBE))
+  const rel = JSON.parse(await evaluate(styleProbe('left')))
   t('S5 松手后 .dragging 被摘掉', rel.dragging === false, 'dragging=' + rel.dragging)
 
   console.log('=== 7. 四个面板一致：聊天态 vs 设置态（S9）===')

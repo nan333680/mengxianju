@@ -307,6 +307,20 @@
   #mxj-h-left { left: var(--mxj-left, 240px);  transform: translateX(-7.5px); }
   #mxj-h-right{ left: calc(100% - var(--mxj-right, 320px)); transform: translateX(-7.5px); }
 
+  /* ── 右栏的左边框：B 方案下的【第二条竖线】────────────────────
+     #mxj-pose 是右栏（三栏的 grid-column:3）。desktop-view.js 的注入样式里写了
+     border-left:1px solid var(--line) —— 它和 .mxj-h-right::after 位置重合、颜色相同，
+     是同一个视觉特征的第二来源。B 方案只管住了 ::after，于是两条缝不对称：
+     左缝平时干净，右缝平时还有线。
+     （R14 第一版验收漏了这条：判据只测了左缝，见 docs/R14 第十一节。）
+     ⚠️ 用 border-left-color:transparent，不要用 border-left:0：
+        改宽度会让右栏内容区多 1px，而栏宽存的是整数，两个 DPR 下会错位。
+        透明只去掉颜色，占位不变。
+     ⚠️ !important 是对付注入样式的优先级/顺序：这条 border 写在 desktop-view.js
+        的 <style> 里，插在 desktop.css 之后，不加 !important 压不住。
+     ⚠️ 只写在 ≥900 这个 media 块里：窄窗口右栏是抽屉，抽屉左缘是要有分界的。 */
+  #mxj-pose{ border-left-color: transparent !important; }
+
   /* 拖动时跟手的数值提示（施工单要求：让用户看见自己在干什么） */
   /* 提示框必须【不透明】：半透明底色下面对着的正文会透上来，
      数字和正文叠在一起反而更难读 —— 而这个框存在的唯一目的就是让人读清数字。 */

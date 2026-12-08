@@ -1,18 +1,20 @@
 # seam-pixels.py —— 栏缝的屏幕像素判定（R14 / B 方案）
 #
-# 为什么要有这个：e2e-seam.mjs 里那 25 条全是 getComputedStyle 读数，
-# 它们能证明"opacity 是 0"，但不能证明"屏幕上真的没有那条线"。
-# 1px 的东西恰恰是 computed 读数骗人的重灾区（采样步长、抗锯齿、半像素都会藏住它）。
-# 所以这一条必须看像素。
+# 为什么要有这个：`desktop/tools/e2e-seam.mjs` 里那 30 多条全是 getComputedStyle 读数，
+# 它们能证明"opacity 是 0"，但证明不了"屏幕上真的没有那条线"。
+# ⚠️ 更惨的一次教训：0.0.10-32 交付时**右缝还亮着一条线**（来自 #mxj-pose 的 border-left，
+#    不是 ::after）。那条判据只读了 #mxj-h-left，右缝从头到尾没被验过 —— 全绿等于没测。
+#    所以这个脚本对【两条缝】分别判定，坐标从 e2e 落盘的 tmp/seam-geom.json 读。
 #
-# 用法：python tools/seam-pixels.py [idle.png] [hover.png]
-#   默认读 tmp/seam-idle.png 和 tmp/seam-hover.png（由 desktop/tools/e2e-seam.mjs 产出）
-#   需要 Pillow。这台机器上 DSH 自带的 python 就够，不进 CI。
-import sys, collections
+# 用法：python tools/seam-pixels.py [idle.png] [hover.png] [geom.json]
+#   默认读 tmp/seam-idle.png / tmp/seam-hover-left.png / tmp/seam-geom.json
+#   需要 Pillow，不进 CI（这台机器上 DSH 自带的 python 够用）。
+import sys, json, os
 from PIL import Image
 
 idle_path = sys.argv[1] if len(sys.argv) > 1 else "tmp/seam-idle.png"
-hover_path = sys.argv[2] if len(sys.argv) > 2 else "tmp/seam-hover.png"
+hover_path = sys.argv[2] if len(sys.argv) > 2 else "tmp/seam-hover-left.png"
+geom_path = sys.argv[3] if len(sys.argv) > 3 else "tmp/seam-geom.json"
 
 idle = Image.open(idle_path).convert("RGB")
 hover = Image.open(hover_path).convert("RGB")
@@ -20,73 +22,74 @@ W, H = idle.size
 if hover.size != idle.size:
     print("FAIL 两张图尺寸不同：%s vs %s" % (idle.size, hover.size)); sys.exit(1)
 
-scale = W / 1400.0            # --size=1400x900，DPR 1.5 => 2100x1353
-PROBE_Y = 600                 # 物理像素，落在内容区中部
+geom = json.load(open(geom_path, encoding="utf-8"))
+dpr = float(geom.get("dpr") or 1.5)
+seamL = float(geom["seamL"]) * dpr
+seamR = float(geom["seamR"]) * dpr
+print("画布 %dx%d  dpr=%.2f  左缝 x=%.1f  右缝 x=%.1f" % (W, H, dpr, seamL, seamR))
 
 fails = []
 def judge(name, ok, extra=""):
     print(("  OK   " if ok else "  FAIL ") + name + (("  -> " + extra) if extra else ""))
     if not ok: fails.append(name)
 
-# ── 1. 在 hover 图上找到紫条 ───────────────────────────────
-# 紫条是"与两侧背景都不同"的一段连续列；宽度必须 ≈ 9 CSS px。
-base = idle.getpixel((0, PROBE_Y))
-runs = []
-cur = []
+# 孤立竖线 = 同一行里「左右两侧同色、中间那几像素异色」。
+# 这是那条 1px 线的特征；两侧本来就不同色的行是结构交界（中栏顶栏带 vs 左栏背景），跳过。
+def lone_line(center, who):
+    lo, hi = int(round(center)) - 3, int(round(center)) + 3
+    bad = []
+    for y in range(H):
+        cl = idle.getpixel((lo, y)); cr = idle.getpixel((hi, y))
+        if cl != cr:
+            continue
+        if any(idle.getpixel((x, y)) != cl for x in range(lo + 1, hi)):
+            bad.append(y)
+    # ⚠️ 只看"有没有违规行"会假阳性：一条【横向】分隔线的端头正好落在缝附近时，
+    #    那一两行的中间像素是线的端色，两侧却是背景 —— 长得跟竖线一模一样。
+    #    真正的那条线是贯穿全高的，所以判的是【最长连续违规行段】≥ 20 行。
+    #    （反证：改之前的 tmp/ab3-a.png 是 143/1293 行违规，连续段远大于 20。）
+    longest = 0
+    cur = 0
+    for y in range(H):
+        if y in set(bad):
+            cur += 1; longest = max(longest, cur)
+        else:
+            cur = 0
+    judge("P1 %s：平时没有贯穿的孤立竖线（最长连续违规段 < 20 行）" % who,
+          longest < 20, "违规 %d 行，最长连续段 %d 行" % (len(bad), longest))
+
+lone_line(seamL, "左缝")
+lone_line(seamR, "右缝")
+
+# 紫条：在 hover 图里找"与 idle 不同"的连续列段，宽度必须 ≈ 9 CSS px。
+PROBE_Y = int(H / 2)
+runs, cur = [], []
 for x in range(W):
-    ph = hover.getpixel((x, PROBE_Y))
-    pi = idle.getpixel((x, PROBE_Y))
-    if ph != pi:
+    if hover.getpixel((x, PROBE_Y)) != idle.getpixel((x, PROBE_Y)):
         cur.append(x)
     elif cur:
         runs.append(cur); cur = []
 if cur: runs.append(cur)
-
-# 只关心"从背景色出发的孤立细段"，宽度 5~40 物理像素
 cands = [r for r in runs if 5 <= len(r) <= 40]
-if not cands:
-    print("FAIL 在 hover 图上找不到紫条（差异段：%s）" % ([(r[0], r[-1]) for r in runs[:6]],)); sys.exit(1)
-band = cands[0]
-bw = band[-1] - band[0] + 1
-center = (band[0] + band[-1]) / 2.0
-print("紫条物理列 %d..%d（宽 %d，中心 %.1f）" % (band[0], band[-1], bw, center))
-
-judge("P3 紫条物理宽 = 9 CSS px × DPR（含抗锯齿容差 ±2）",
-      abs(bw - 9 * scale) <= 2, "实测 %d，期望 %.1f" % (bw, 9 * scale))
-
-# ── 2. 冷启动时那条"孤立 1px 线"必须不存在 ────────────────
-#
-# ⚠️ 第一版这条写的是"紫条那 ±4px 全高只有 1 种颜色"，直接红了 —— 但红得没道理：
-#    这一带里天然有【横向】的分隔线、卡片边框、中栏顶栏带的色阶穿过，
-#    全区域当然不止一种颜色。判据写错了对象。
-#
-# 真正要判的是【孤立竖线】：某一行的左右两侧同色、中间那 1px 却异色。
-# 这才是那条线的特征（A 版里 x=351 是 (44,48,64)，两侧是 (18,19,26)）。
-# 两侧本来就不同色的行（中栏顶栏带 vs 左栏背景）是结构交界，跳过 —— 那是该有的分界。
-lo = int(center - 3)
-hi = int(center + 3)
-bad = []
-for y in range(H):
-    cl = idle.getpixel((lo, y)); cr = idle.getpixel((hi, y))
-    if cl != cr:
-        continue                      # 结构交界，跳过
-    mid = [idle.getpixel((x, y)) for x in range(lo + 1, hi)]
-    if any(c != cl for c in mid):
-        bad.append((y, cl, mid))
-judge("P1 冷启动：不存在「两侧同色、中间异色」的孤立竖线",
-      len(bad) == 0, "违规 %d 行，例：%s" % (len(bad), bad[:2]))
-
-# ── 3. hover 才出现的东西不许进 36px 标题带 ───────────────
-diff_rows = [y for y in range(H)
-             if any(idle.getpixel((x, y)) != hover.getpixel((x, y))
-                    for x in range(lo, hi + 1))]
-if diff_rows:
-    judge("P2 两张图的差异行全部 ≥ 36 CSS px（紫条和线不戳进标题带）",
-          min(diff_rows) >= 36 * scale,
-          "最小差异行 %d，36px 带宽 %d" % (min(diff_rows), int(36 * scale)))
+if cands:
+    band = min(cands, key=lambda r: abs((r[0] + r[-1]) / 2.0 - seamL))
+    bw = band[-1] - band[0] + 1
+    judge("P3 左缝紫条物理宽 = 9 CSS px × DPR（含抗锯齿容差 ±2）",
+          abs(bw - 9 * dpr) <= 2, "实测 %d，期望 %.1f" % (bw, 9 * dpr))
 else:
-    judge("P2 两张图在缝附近完全一致（说明 hover 根本没生效，这条不可信）", False, "差异行 0")
+    judge("P3 左缝紫条找得到（找不到说明 hover 没生效，后面的结论都不可信）", False,
+          "5..40px 的差异段：%s" % ([(r[0], r[-1]) for r in runs[:6]],))
+
+# hover 才出现的东西不许进 36px 标题带
+lo, hi = int(round(seamL)) - 4, int(round(seamL)) + 4
+diff_rows = [y for y in range(H)
+             if any(idle.getpixel((x, y)) != hover.getpixel((x, y)) for x in range(lo, hi + 1))]
+if diff_rows:
+    judge("P2 左缝的差异行全部 ≥ 36 CSS px（紫条和线不戳进标题带）",
+          min(diff_rows) >= 36 * dpr, "最小差异行 %d，标题带高 %d" % (min(diff_rows), int(36 * dpr)))
+else:
+    judge("P2 左缝两张图有差异（否则 P1/P3 都在验一张没变化的图）", False, "差异行 0")
 
 print()
-print("1 failed" if len(fails) == 1 else ("%d failed" % len(fails)) if fails else "all passed")
+print(("%d failed" % len(fails)) if fails else "all passed")
 sys.exit(1 if fails else 0)

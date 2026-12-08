@@ -109,6 +109,28 @@ async function main() {
   t('H3 鼠标移开后线的颜色回到平时的极淡', back.afterBg === idleSt.afterBg, 'idle=' + idleSt.afterBg + ' back=' + back.afterBg)
   t('H4 鼠标移开后紫条回到透明', back.bg === 'rgba(0, 0, 0, 0)', back.bg)
 
+  // ── S17 顶栏自己变高时，线起点要跟着走（真窗口里测）──────────
+  // 0.0.10-35 只有 window resize 才重算：把顶栏撑高 30px，起点纹丝不动，
+  // 要等一次 resize 才跳。用户改字号、顶栏里展开东西都不会触发 resize。
+  const readTop = () => ev("JSON.stringify((()=>{const L=document.getElementById('mxj-h-left');" +
+    "const aTop=parseFloat(getComputedStyle(L,'::after').top)||0;" +
+    "const h=document.querySelector('#view-chat header');" +
+    "return {lineTop:+(L.getBoundingClientRect().top+aTop).toFixed(1)," +
+    " chatB:+h.getBoundingClientRect().bottom.toFixed(1),calls:window.__mxjHairCalls||0}})())")
+  const before17 = JSON.parse(await readTop())
+  await ev("(function(){var s=document.createElement('style');s.id='mxj-tall';" +
+    "s.textContent='#view-chat header.topbar{min-height:130px}';document.head.appendChild(s);return 'ok'})()")
+  await sleep(800)
+  const tall = JSON.parse(await readTop())
+  t('S17 顶栏被撑高后，线起点跟着下移（不靠窗口 resize）',
+    tall.lineTop >= tall.chatB - 1 && tall.calls > before17.calls,
+    '基线 ' + before17.lineTop + ' -> ' + tall.lineTop + '，顶栏底 ' + tall.chatB + '，调用 ' + before17.calls + '->' + tall.calls)
+  await ev("(function(){var e=document.getElementById('mxj-tall');if(e)e.remove();return 'ok'})()")
+  await sleep(800)
+  const back17 = JSON.parse(await readTop())
+  t('S17 样式撤掉后起点回到原位', Math.abs(back17.lineTop - before17.lineTop) <= 2,
+    '回到 ' + back17.lineTop + '，基线 ' + before17.lineTop)
+
   writeFileSync(path.join(OUT, 'seam-geom.json'), JSON.stringify(g, null, 1))
   console.log('  几何已落盘 tmp/seam-geom.json')
   if (!ok1 || !ok2 || !ok3) throw new Error('有截图没截到')

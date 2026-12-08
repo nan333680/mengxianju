@@ -276,6 +276,11 @@ async function main() {
     '线起 ' + s16bad.lineTopL + ' / ' + s16bad.lineTopR)
   await evaluate("document.getElementById('mxj-h-left').style.setProperty('--mxj-hair-top','" + String(s16.varTopL).trim() + "');" +
     "document.getElementById('mxj-h-right').style.setProperty('--mxj-hair-top','" + String(s16.varTopR).trim() + "');'ok'")
+  // S17 挪到 shot-seam.mjs 去了。
+  // 原因：这条要验的是 ResizeObserver 真的回调，而 --hidden 的实例里
+  // 窗口不显示，rAF/RO 的调度会被节流 —— 在这边测出来的是"测试环境的行为"，
+  // 不是用户窗口的行为。第一次在这里跑，撑高跟得上、撤掉跟不上，
+  // 换成真窗口跑，三次调用一次不差。判据要跑在跟用户一样的窗口里。
   t('S6 手柄高 = 视口高 − 36', Math.abs(s.h - (s.ih - s.bodyMt)) < 1.2, 'h=' + s.h + ' 期望=' + (s.ih - s.bodyMt))
   t('S7 热区宽 15px', Math.abs(s.w - 15) < 0.6, 'w=' + s.w)
   t('S8 紫条宽 9px', Math.abs(parseFloat(s.beforeW) - 9) < 0.6, 'beforeW=' + s.beforeW)
@@ -362,17 +367,20 @@ async function main() {
   await mouseDown(s.seamL, 400)
   await sleep(120)
   // 拖到离缝 300px 的地方 —— 此时鼠标已经不在 15px 热区里了。
-  // ⚠️ 方向必须往【右】：往左是缩小栏宽，34 版之前那次跑恰好在 34px 的最小宽度上，
-  //    再往左拖是撞墙，栏宽当然不变 —— 那条断言会假红（判据测的是"拖拽还能用"，
-  //    不是"栏宽可以无限缩小"）。改方向，判据才在测它说要测的东西。
-  for (const dx of [40, 120, 300]) await moveMouse(s.seamL + dx, 400, 1)
+  // ⚠️ 方向不能写死。这条判据测的是「拖拽还能用」，不是「栏宽能往某个方向无限走」：
+  //    固定在最小值上就往右拖，固定在最大值上就往左拖，写死任何一个方向都会假红
+  //    （两次都踩过：一次 34px、一次 768px，都是撞墙，栏宽当然不变）。
+  //    所以按当前宽度选方向 —— 它测的才是它说要测的东西。
+  const curW = parseFloat(String(before.w)) || 0
+  const dir = curW > 500 ? -1 : 1
+  for (const dx of [40, 120, 300]) await moveMouse(s.seamL + dir * dx, 400, 1)
   await sleep(250)
   const drag = JSON.parse(await evaluate(styleProbe('left')))
   t('S5 拖动中鼠标离缝 300px，.dragging 还在', drag.dragging === true, 'dragging=' + drag.dragging)
   t('S5 拖动中 ::after 变成 --line（线没闪没）', drag.afterOpacity === '1' && drag.afterBg !== s.afterBg, 'bg=' + drag.afterBg)
   const after = JSON.parse(await evaluate("JSON.stringify({w:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()})"))
   t('S5 栏宽真的跟着变了（拖拽仍然可用）', String(before.w) !== String(after.w), before.w + ' -> ' + after.w)
-  await mouseUp(s.seamL + 300, 400)
+  await mouseUp(s.seamL + dir * 300, 400)
   await sleep(300)
   const rel = JSON.parse(await evaluate(styleProbe('left')))
   t('S5 松手后 .dragging 被摘掉', rel.dragging === false, 'dragging=' + rel.dragging)

@@ -1063,6 +1063,7 @@ function mountResizers() {
   // 修法只动【线】，不动热区：.mxj-h 仍是 top:36，顶栏那段照样能拖。
   // 为什么不写死一个数：三条底边各不相同，写死任何一条都会在另外两条上留台阶。
   function syncHairTop() {
+    window.__mxjHairCalls = (window.__mxjHairCalls || 0) + 1
     const bottomOf = (sel) => {
       const e = document.querySelector(sel)
       if (!e) return 0
@@ -1090,6 +1091,33 @@ function mountResizers() {
   setTimeout(syncHairTop, 1200)
   window.addEventListener('resize', syncHairTop)
   window.addEventListener('load', syncHairTop)
+  // ⚠️ 光有 resize 不够。实测（0.0.10-35）：把聊天顶栏撑高 30px 之后，
+  //    起点纹丝不动（还是 97/117），要等一次窗口 resize 才跳到 166。
+  //    用户改字号、顶栏里展开什么，都【不触发 window resize】——
+  //    那时竖线就会重新切进顶栏，而这正是这一版要修的东西。
+  //    所以直接盯住那三个元素自己的尺寸。
+  // ⚠️ 必须挂在 window 上，不能只在局部 const。
+  //    第一版写成局部变量，撑高顶栏能触发（那时还在调用栈附近），
+  //    样式撤掉后就不触发了 —— 表现是"变高跟得上、变矮跟不上"。
+  //    这是 ResizeObserver 被回收的典型症状：observe 之后如果没有任何强引用，
+  //    规范允许它被 GC，回调就再也不来。
+  if (window.ResizeObserver) {
+    // ⚠️ 回调里【直接】量，不要套 requestAnimationFrame。
+    //    我一开始套了 rAF（担心同帧半新半旧），结果 --hidden 的测试实例里 rAF 不跑，
+    //    整个重算在那边彻底失效 —— 而真窗口里一切正常。判据会告诉你哪边对，
+    //    前提是判据跑在跟用户一样的窗口里。
+    window.__mxjHairRO = window.__mxjHairRO || new ResizeObserver(() => { try { syncHairTop() } catch (e) {} })
+    const ro = window.__mxjHairRO
+    const watch = () => {
+      for (const sel of ['#view-chars header', '#view-chat header', '#mxj-pose .mxj-head', '#mxj-pose .mxj-bar']) {
+        const el = document.querySelector(sel)
+        if (el && !el.__mxjRo) { el.__mxjRo = 1; ro.observe(el) }
+      }
+    }
+    watch()
+    setTimeout(watch, 300)
+    setTimeout(watch, 1200)
+  }
   console.log(TAG + ' hair-top ' + JSON.stringify({
     left: document.getElementById('mxj-h-left').style.getPropertyValue('--mxj-hair-top'),
     right: document.getElementById('mxj-h-right').style.getPropertyValue('--mxj-hair-top')

@@ -2117,6 +2117,16 @@ async function selectChar(id) {
   if (id) _shownMore.delete(id);
   curCharId = id;
   curChar = await chars.get(id);
+  // ⚠️ 数字 id 的兜底（0.0.10-30）。IndexedDB 的主键比较是【严格类型】的：存 {id:123}
+  //    时 get(123) 取得到、get("123") 返回 null。而点卡传的是 el.dataset.id（恒为字符串），
+  //    导入的备份里 id 又不一定是本机 uid() 生成的（见 :6233 那条注释）。
+  //    没有这层时：点那张卡 → 取不到 → 掉进下面的 ensureChar() → 落到 lastCharId 或
+  //    第一个角色，**而且把 lastCharId 写成了那个人** —— 用户以为点了 A，数据变成 B。
+  //    只在取不到时扫一次整表（几十个角色，代价可忽略），正常路径一行都不多跑。
+  if (!curChar) {
+    const hit = (await chars.all()).find((c) => String(c.id) === String(id));
+    if (hit) { curChar = hit; id = hit.id; curCharId = id; }
+  }
   if (!curChar) { await ensureChar(); return; }
   await kv.set('lastCharId', id);   // 记下来，下次打开还回到她这儿
   await loadClock(id);             // 每个角色的剧情时间各走各的

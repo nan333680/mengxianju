@@ -262,22 +262,50 @@
 
   /* ── 拖拽调栏宽（判据 K5 / K6 / K7）────────────────────────
      手柄 fixed 在列边界上，位置直接跟着 CSS 变量走，不改 grid 硬编码。
-     默认 display:none，只在 ≥900px（和上面那段 @media 同条件）出现。 */
+     默认 display:none，只在 ≥900px（和上面那段 @media 同条件）出现。
+
+     R13 之后这里拆成【三层】，别再把它们塞回一个元素：
+       .mxj-h  本身 = 热区，15px，全透明，只负责收鼠标事件和 cursor
+       ::before     = 紫条，固定 9px 居中，hover / .dragging 才铺色
+       ::after      = 1px 线，平时 opacity:0，hover / .dragging 才淡入（B 方案）
+
+     ⚠️ 为什么不能像原来那样把紫条写成 .mxj-h 的 background：
+        那样【热区宽 = 紫条宽】。热区要从 9px 加宽到 15px 时紫条会跟着变宽，
+        hover 的存在感反而更强 —— 改一个维度顺手把另一个维度改坏。
+
+     ⚠️ top:36px 而不是 0：上面那 36px 是 html::before 的窗口拖拽带（z-index 400），
+        手柄在那儿本来就收不到鼠标事件（实测 elementFromPoint 命中的是 <html>）。
+        画到那儿只是让紫条和线戳进标题栏，纯视觉溢出、零功能。
+
+     几何（"一个像素都不动"就靠这三个数一起改）：
+       元素宽 15 + translateX(-7.5) → 左缘落在 [边界-7.5]
+       ::before left:3 宽 9        → 紫条覆盖 [边界-4.5, 边界+4.5]（与旧 9px 版本同一位置）
+       ::after  left:7 宽 1        → 线覆盖 [边界-0.5, 边界+0.5]（同上）
+       用固定偏移而不是 left:50%，就是为了这组物理位置保持不变。 */
   .mxj-h{
-    display:none; position:fixed; top:0; bottom:0; width:9px;
+    display:none; position:fixed; top:36px; bottom:0; width:15px;
     z-index:70; cursor:col-resize;
     background:transparent;
-    transition:background .12s;
   }
   @media (min-width: 900px){ .mxj-h{ display:block; } }
-  .mxj-h:hover, .mxj-h.dragging{ background:color-mix(in srgb, var(--pri, #8b7cf6) 45%, transparent); }
-  /* 视觉上宽 1px 就够，热区要 9px —— 用背景条 + 透明边实现 */
-  .mxj-h::after{
-    content:''; position:absolute; top:0; bottom:0; left:4px; width:1px;
-    background:var(--line, #2a2a33);
+  .mxj-h::before{
+    content:''; position:absolute; top:0; bottom:0; left:3px; width:9px;
+    background:transparent; transition:background .12s;
   }
-  #mxj-h-left { left: var(--mxj-left, 240px);  transform: translateX(-4.5px); }
-  #mxj-h-right{ left: calc(100% - var(--mxj-right, 320px)); transform: translateX(-4.5px); }
+  .mxj-h:hover::before, .mxj-h.dragging::before{
+    background:color-mix(in srgb, var(--pri, #8b7cf6) 30%, transparent);
+  }
+  /* B 方案：平时不画线，三栏无缝；鼠标进来或正在拖，线才淡入。
+     ⚠️ .dragging 那半边不能省 —— 拖动中鼠标很容易离开这 15px，
+        只写 :hover 的话，拖到一半线会闪没（判据 W3）。 */
+  .mxj-h::after{
+    content:''; position:absolute; top:0; bottom:0; left:7px; width:1px;
+    background:var(--line, #2a2a33);
+    opacity:0; transition:opacity .12s;
+  }
+  .mxj-h:hover::after, .mxj-h.dragging::after{ opacity:1; }
+  #mxj-h-left { left: var(--mxj-left, 240px);  transform: translateX(-7.5px); }
+  #mxj-h-right{ left: calc(100% - var(--mxj-right, 320px)); transform: translateX(-7.5px); }
 
   /* 拖动时跟手的数值提示（施工单要求：让用户看见自己在干什么） */
   /* 提示框必须【不透明】：半透明底色下面对着的正文会透上来，
@@ -341,25 +369,29 @@
 
   /* ── 全屏页要收起自己搭的固定定位件（BUG-3）──────────────
      手柄 .mxj-h 是 position:fixed 挂在 body 上，不参与 .view 的显隐切换，
-     所以打开「新建角色」之后左栏和聊天之间那条竖线还在。
+     所以打开「新建角色」之后左栏和聊天之间那条缝还能 hover 出一根线。
      ⚠️ 不能误伤「阅读模式」和「写一场戏」：它们是【模式切换不是页面跳转】，
-        那两个状态下 .active 仍然是 #view-chat，所以 :not(#view-chat) 不会命中它们。 */
-  /* ⚠️ R12：.mxj-tg（折叠箭头）必须排掉 #view-drawer —— 常驻态下右栏就是设置面板，
+        那两个状态下 .active 仍然是 #view-chat，所以 :not(#view-chat) 不会命中它们。
+
+     ⚠️ R12：.mxj-tg（折叠箭头）必须排掉 #view-drawer —— 常驻态下右栏就是设置面板，
      它是 .active，不排掉的话箭头会被这条一起藏掉，表现为「常驻了之后再也收不回栏」。
 
-     ⚠️ 但 .mxj-h 不能一起排（R1 修，用户第 6 条）。它们是两个需求：
-       .mxj-tg 藏掉的后果 = 收不回栏（所以 drawer 态必须留着）
-       .mxj-h  藏掉的后果 = 拖不动栏宽（drawer 态藏掉正好，反正在看设置）
-     绑在一条规则里的后果就是：点「设置」时两条栏缝上各冒一条 1px 竖线
-     （那条线是 .mxj-h::after，见上面 :265），而另外三个面板不会 —— 因为它们的
-     .active 不是 #view-drawer，被 :not 排不掉。
-     实测（1400×900，五个状态）：chat block / drawer block（错）/ mine none / settings none / worldbook none。 */
+     ⚠️ R13 起 .mxj-h 也排掉 #view-drawer，终于和 .mxj-tg 对齐。
+     **旧理由已经作废，别按它改回去。** 旧注释写的是：
+       ".mxj-h 藏掉的后果 = 拖不动栏宽（drawer 态藏掉正好，反正在看设置）"
+     线改成 hover 才显之后，藏掉手柄的后果不再是"少一根线"，而是
+       【设置态下那条缝既没有线、也没有 hover、也没有 col-resize】——
+       右栏那 320px 在设置态根本改不了宽，用户还拿不到任何提示。
+     "四个面板不一致"这个观感问题，就此升级成功能缺失（判据 W4）。 */
   /* ⚠️ #view-chars 也要排掉（0.0.10-27）：≥900 时它是 grid-column:1 的【常驻左栏】，
      不是全屏页。原来它被这条命中 → 用户在「角色列表」页时两条拖拽手柄和折叠箭头
      一起消失，栏宽拖不动、右栏收不回。实测（1400、active=view-chars）：
      #mxj-h-left/right = none、#mxj-tg-right = none。
      ⚠️ 窄窗口不受影响：.mxj-h 和 .mxj-tg 本来就只在 ≥900 才 display。 */
-  body:has(.view.active:not(#view-chat):not(#view-chars)) .mxj-h{ display:none !important; }
+  /* 下面两条现在【字面完全相同】，但还是分开写：
+     它们走的是两个独立判据（手柄 / 折叠箭头），历史上已经因为"捆在一起"出过两次事故
+     （R1 第 6 条、0.0.10-27）。合并成一条省 80 字节，代价是下次谁想分开写时又会捆回去。 */
+  body:has(.view.active:not(#view-chat):not(#view-chars):not(#view-drawer)) .mxj-h{ display:none !important; }
   body:has(.view.active:not(#view-chat):not(#view-chars):not(#view-drawer)) .mxj-tg{ display:none !important; }
 
   /* 收起的一侧不显示手柄 —— 否则能拖一个 0 宽的栏 */

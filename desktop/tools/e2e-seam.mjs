@@ -1,0 +1,260 @@
+// e2e-seam.mjs —— 栏缝改成「平时不显、hover 才显」的回归网（R14 / B 方案）
+//
+// 防的是这几件具体的事，每一条都有"什么情况下会红"：
+//   S1/S2  冷启动线就该是隐的  —— 谁把 ::after 的 opacity:0 删了，红
+//   S3     鼠标进来线就该显    —— 谁把 :hover 那半边删了，红
+//   S4     鼠标离开就该回隐    —— 谁只写了进入没写离开（或卡在 .dragging），红
+//   S5     拖动中鼠标跑远了线还在 —— 只写 :hover 不写 .dragging，红
+//   S6     手柄从 36px 起画     —— top 退回 0，红
+//   S7/S8  热区 15、紫条 9、线 1 —— 谁把这三层又塞回一个元素，红
+//   S9     设置态和聊天态的 display 必须相同 —— :not() 漏掉 #view-drawer，红
+//   S10    全屏页仍要收起手柄   —— :not() 改过头，红
+//   S11/S12 36px 窗口拖拽带没被抢、15px 热区真的能点到
+//
+// 用法：node desktop/tools/e2e-seam.mjs
+// 自包含：自己起一个 --hidden 实例（种子数据，不碰真实库），测完关掉。
+// 截图落在 tmp/seam-idle.png / tmp/seam-hover.png，逐像素判定另用 Python 做（见 R14 第六节 W5）。
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+const ROOT = path.resolve(import.meta.dirname, '..')
+const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
+const PORT = 9334
+const rootDir = mkdtempSync(path.join(tmpdir(), 'mxj-e2e-seam-'))
+const dataDir = path.join(rootDir, 'dd')
+const userDir = path.join(rootDir, 'ud')
+const shotDir = path.resolve(ROOT, '..', 'tmp')
+mkdirSync(shotDir, { recursive: true })
+
+let pass = 0, fail = 0
+const t = (n, ok, ex = '') => {
+  if (ok) { pass++; console.log('  OK   ' + n) }
+  else { fail++; console.log('  FAIL ' + n + (ex ? '  -> ' + ex : '')) }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const env = Object.assign({}, process.env)
+delete env.ELECTRON_RUN_AS_NODE
+
+let proc = null
+let ws = null
+let msgId = 0
+
+function raw(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = ++msgId
+    const onMsg = (ev) => {
+      let m = null
+      try { m = JSON.parse(ev.data) } catch (e) { return }
+      if (m.id !== id) return
+      ws.removeEventListener('message', onMsg)
+      if (m.error) return reject(new Error(JSON.stringify(m.error)))
+      resolve(m.result)
+    }
+    ws.addEventListener('message', onMsg)
+    ws.send(JSON.stringify({ id, method, params: params || {} }))
+  })
+}
+
+function evaluate(expression) {
+  return raw('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    .then((r) => {
+      if (r && r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + ((r.exceptionDetails.exception || {}).description || ''))
+      return r && r.result ? r.result.value : undefined
+    })
+}
+
+async function waitPort() {
+  for (let i = 0; i < 80; i++) {
+    try {
+      const res = await fetch('http://127.0.0.1:' + PORT + '/json')
+      const list = await res.json()
+      if (Array.isArray(list) && list.length) return list
+    } catch (e) { /* 还没起来 */ }
+    await sleep(300)
+  }
+  throw new Error('debug port ' + PORT + ' 没起来')
+}
+
+async function waitFor(sel, ms) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) {
+    const raw2 = await evaluate("JSON.stringify({ok: !!document.querySelector('" + sel + "'), head: document.body.innerHTML.slice(0, 60)})")
+    const o = JSON.parse(raw2)
+    if (o.ok) return true
+    if (String(o.head).indexOf('启动失败') >= 0) throw new Error('页面启动失败：' + o.head)
+    await sleep(300)
+  }
+  return false
+}
+
+// 鼠标：CDP 直接注入输入事件，这样才能真的触发 :hover / .dragging。
+// 不能靠 el.dispatchEvent(new PointerEvent(...)) —— 合成事件不进浏览器的指针状态机，
+// :hover 根本不会变（用户那句"合成事件只能验证状态，不能验证行为"说的就是这个）。
+async function moveMouse(x, y, buttons = 0) {
+  await raw('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons, clickCount: 0 })
+}
+async function mouseDown(x, y) {
+  await raw('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
+}
+async function mouseUp(x, y) {
+  await raw('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
+}
+
+const STYLE_PROBE = "JSON.stringify((()=>{" +
+  "const l=document.getElementById('mxj-h-left'), r=document.getElementById('mxj-h-right');" +
+  "if(!l||!r) return {err:'nohandle'};" +
+  "const ca=getComputedStyle(l,'::after'), cb=getComputedStyle(l,'::before');" +
+  "const rb=l.getBoundingClientRect();" +
+  // computed 的 color-mix 在 Chromium 里会解析成 color(srgb r g b / 0.3)，不再是 rgba(...)。
+  // 只认 rgba 的写法在 hover 那条上会拿到 null —— 第一版就是这么漏的。
+  "const alpha=(s)=>{if(!s)return null;if(s==='transparent')return 0;" +
+  "const m1=/\\/\\s*([0-9.]+)\\s*\\)/.exec(s);if(m1)return parseFloat(m1[1]);" +
+  "const m2=/rgba?\\(([^)]+)\\)/.exec(s);if(!m2)return null;const p=m2[1].split(',');return p.length<4?1:parseFloat(p[3])};" +
+  "return {" +
+  "  afterOpacity:ca.opacity, afterW:ca.width, afterLeft:ca.left, afterBg:ca.backgroundColor," +
+  "  beforeW:cb.width, beforeLeft:cb.left, beforeBg:cb.backgroundColor, beforeAlpha:alpha(cb.backgroundColor)," +
+  "  w:parseFloat(getComputedStyle(l).width), displayL:getComputedStyle(l).display, displayR:getComputedStyle(r).display," +
+  "  top:rb.top, h:rb.height, bodyMt:parseFloat(getComputedStyle(document.body).marginTop), ih:innerHeight," +
+  "  seamL:rb.left+rb.width/2," +
+  "  dragging:l.classList.contains('dragging')," +
+  "  colwL:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()" +
+  "}})())"
+
+async function shot(name) {
+  try {
+    const r = await raw('Page.captureScreenshot', { format: 'png' })
+    if (!r || !r.data) return null
+    const p = path.join(shotDir, name)
+    writeFileSync(p, Buffer.from(r.data, 'base64'))
+    return p
+  } catch (e) { return null }
+}
+
+async function main() {
+  proc = spawn(ELECTRON, [
+    ROOT, '--debug-port=' + PORT, '--hidden', '--size=1400x900',
+    '--user-data-dir=' + userDir, '--data-dir=' + dataDir,
+  ], { env, stdio: 'ignore' })
+
+  const list = await waitPort()
+  const page = list.find((x) => x.type === 'page' && /index\.html/.test(x.url)) || list.find((x) => x.type === 'page')
+  if (!page) throw new Error('没有 page target')
+
+  ws = new WebSocket(page.webSocketDebuggerUrl)
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws open failed')) })
+
+  const ok = await waitFor('#input', 20000)
+  const ok2 = await waitFor('#mxj-h-left', 20000)
+  const ok3 = await waitFor('#view-drawer', 20000)
+  if (!ok || !ok2 || !ok3) throw new Error('壳没搭起来 input=' + ok + ' handle=' + ok2 + ' drawer=' + ok3)
+  await sleep(600)
+
+  // 先把鼠标放到远离任何缝的地方，保证初始态没有 :hover
+  await moveMouse(10, 400)
+  await sleep(300)
+
+  console.log('=== 1. 冷启动：线就该是隐的（S1 / S2）===')
+  let s = JSON.parse(await evaluate(STYLE_PROBE))
+  if (s.err) throw new Error('手柄没建出来：' + s.err)
+  console.log('  DIAG ' + JSON.stringify(s))
+  t('S1 冷启动 ::after opacity = 0', s.afterOpacity === '0', 'opacity=' + s.afterOpacity)
+  t('S2 冷启动 ::before 完全透明', s.beforeAlpha === 0, 'bg=' + s.beforeBg)
+  const idleShot = await shot('seam-idle.png')
+  console.log('  截图 ' + (idleShot || '(失败，跳过)'))
+
+  console.log('=== 2. 几何：三层位置（S6 / S7 / S8）===')
+  t('S6 手柄从 36px 起画（= body.marginTop）', Math.abs(s.top - s.bodyMt) < 0.6, 'top=' + s.top + ' bodyMt=' + s.bodyMt)
+  t('S6 手柄高 = 视口高 − 36', Math.abs(s.h - (s.ih - s.bodyMt)) < 1.2, 'h=' + s.h + ' 期望=' + (s.ih - s.bodyMt))
+  t('S7 热区宽 15px', Math.abs(s.w - 15) < 0.6, 'w=' + s.w)
+  t('S8 紫条宽 9px', Math.abs(parseFloat(s.beforeW) - 9) < 0.6, 'beforeW=' + s.beforeW)
+  t('S8 线宽 1px', Math.abs(parseFloat(s.afterW) - 1) < 0.6, 'afterW=' + s.afterW)
+  // 紫条中心必须落在缝上：left 3 + 宽 9 的中心 = left 7.5；热区宽 15 的中心也是 7.5
+  t('S8 紫条与线同心（都在 7.5px 处）', Math.abs((parseFloat(s.beforeLeft) + 4.5) - 7.5) < 0.6 && Math.abs((parseFloat(s.afterLeft) + 0.5) - 7.5) < 0.6,
+    'beforeLeft=' + s.beforeLeft + ' afterLeft=' + s.afterLeft)
+
+  console.log('=== 3. 鼠标移到缝上：线淡入、紫条出来（S3）===')
+  await moveMouse(s.seamL, 400)
+  await sleep(320)
+  s = JSON.parse(await evaluate(STYLE_PROBE))
+  t('S3 hover 后 ::after opacity = 1', s.afterOpacity === '1', 'opacity=' + s.afterOpacity)
+  t('S3 hover 后紫条 alpha ≈ 0.3', s.beforeAlpha !== null && s.beforeAlpha > 0.24 && s.beforeAlpha < 0.36, 'alpha=' + s.beforeAlpha)
+  const hoverShot = await shot('seam-hover.png')
+  console.log('  截图 ' + (hoverShot || '(失败，跳过)'))
+
+  console.log('=== 4. 鼠标移开：线回到隐（S4）===')
+  await moveMouse(300, 400)
+  await sleep(320)
+  s = JSON.parse(await evaluate(STYLE_PROBE))
+  t('S4 移开后 ::after opacity 回到 0', s.afterOpacity === '0', 'opacity=' + s.afterOpacity)
+  t('S4 移开后紫条回到全透明', s.beforeAlpha === 0, 'alpha=' + s.beforeAlpha)
+
+  console.log('=== 5. 36px 拖拽带没被抢 / 15px 热区真的能点到（S11 / S12）===')
+  const hit = JSON.parse(await evaluate("JSON.stringify((()=>{" +
+    "const l=document.getElementById('mxj-h-left');const rb=l.getBoundingClientRect();const seam=rb.left+rb.width/2;" +
+    "const at=(x,y)=>{const e=document.elementFromPoint(x,y);return e?((e.id||'')+'|'+e.tagName):'null'};" +
+    "return {band:at(seam,20), mid:at(seam,300), left:at(seam-6,300), right:at(seam+6,300)}" +
+    "})())"))
+  console.log('  DIAG ' + JSON.stringify(hit))
+  t('S11 y=20（标题带）命中的不是手柄', hit.band.indexOf('mxj-h') < 0, hit.band)
+  t('S12 缝中心 y=300 命中手柄', hit.mid.indexOf('mxj-h-left') >= 0, hit.mid)
+  t('S12 缝左侧 6px 仍命中手柄（热区宽 15）', hit.left.indexOf('mxj-h-left') >= 0, hit.left)
+  t('S12 缝右侧 6px 仍命中手柄（热区宽 15）', hit.right.indexOf('mxj-h-left') >= 0, hit.right)
+
+  console.log('=== 6. 拖动中鼠标跑远，线不许闪没（S5）===')
+  const before = JSON.parse(await evaluate("JSON.stringify({w:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()})"))
+  await moveMouse(s.seamL, 400)
+  await sleep(120)
+  await mouseDown(s.seamL, 400)
+  await sleep(120)
+  // 拖到离缝 300px 的地方 —— 此时鼠标已经不在 15px 热区里了
+  for (const dx of [40, 120, 300]) await moveMouse(s.seamL - dx, 400, 1)
+  await sleep(250)
+  const drag = JSON.parse(await evaluate(STYLE_PROBE))
+  t('S5 拖动中鼠标离缝 300px，.dragging 还在', drag.dragging === true, 'dragging=' + drag.dragging)
+  t('S5 拖动中 ::after opacity 仍是 1（线没闪没）', drag.afterOpacity === '1', 'opacity=' + drag.afterOpacity)
+  const after = JSON.parse(await evaluate("JSON.stringify({w:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()})"))
+  t('S5 栏宽真的跟着变了（拖拽仍然可用）', String(before.w) !== String(after.w), before.w + ' -> ' + after.w)
+  await mouseUp(s.seamL - 300, 400)
+  await sleep(300)
+  const rel = JSON.parse(await evaluate(STYLE_PROBE))
+  t('S5 松手后 .dragging 被摘掉', rel.dragging === false, 'dragging=' + rel.dragging)
+
+  console.log('=== 7. 四个面板一致：聊天态 vs 设置态（S9）===')
+  await evaluate("(async()=>{const p=window.__mxjPose;if(!p||!p.setRailView)return 'nopose';await p.setRailView('now');return 'ok'})()")
+  await sleep(700)
+  await moveMouse(10, 400); await sleep(200)
+  const nowState = JSON.parse(await evaluate("JSON.stringify({d:getComputedStyle(document.getElementById('mxj-h-left')).display, tg:getComputedStyle(document.getElementById('mxj-tg-right')).display, act:(document.querySelector('.view.active')||{}).id})"))
+  await evaluate("(async()=>{const p=window.__mxjPose;if(!p||!p.setRailView)return 'nopose';await p.setRailView('settings');return 'ok'})()")
+  await sleep(700)
+  await moveMouse(10, 400); await sleep(200)
+  const setState = JSON.parse(await evaluate("JSON.stringify({d:getComputedStyle(document.getElementById('mxj-h-left')).display, tg:getComputedStyle(document.getElementById('mxj-tg-right')).display, act:(document.querySelector('.view.active')||{}).id})"))
+  console.log('  DIAG now=' + JSON.stringify(nowState) + ' settings=' + JSON.stringify(setState))
+  t('S9 聊天态和设置态手柄 display 相同', nowState.d === setState.d, nowState.d + ' vs ' + setState.d)
+  t('S9 两者的 .active 确实不同（前提成立，否则这条白测）', nowState.act !== setState.act, nowState.act + ' vs ' + setState.act)
+  t('S9 两者都应该是 block', nowState.d === 'block' && setState.d === 'block', nowState.d + '/' + setState.d)
+
+  console.log('=== 8. 全屏页仍要收起手柄（S10）===')
+  const opened = await evaluate("JSON.stringify((()=>{const it=[...document.querySelectorAll('#drawer-menu .drawer-item')].find(e=>e.dataset.wbDrawer==='worldbook');if(!it)return 'nomenu';it.click();return 'ok'})())")
+  if (JSON.parse(opened) === 'ok') {
+    await sleep(900)
+    const full = JSON.parse(await evaluate("JSON.stringify({dL:getComputedStyle(document.getElementById('mxj-h-left')).display, dR:getComputedStyle(document.getElementById('mxj-h-right')).display, act:(document.querySelector('.view.active')||{}).id})"))
+    console.log('  DIAG ' + JSON.stringify(full))
+    t('S10 全屏页（世界书）里两只手柄都是 none', full.dL === 'none' && full.dR === 'none', full.dL + '/' + full.dR + ' active=' + full.act)
+    t('S10 前提：当前 .active 确实不是 view-chat/chars/drawer', ['view-chat', 'view-chars', 'view-drawer'].indexOf(full.act) < 0, full.act)
+  } else {
+    t('S10 全屏页（世界书）里两只手柄都是 none', false, '抽屉菜单里没找到世界书：' + opened)
+  }
+}
+
+function cleanup() {
+  try { if (ws) ws.close() } catch (e) {}
+  try { if (proc) proc.kill() } catch (e) {}
+  try { rmSync(rootDir, { recursive: true, force: true }) } catch (e) {}
+}
+
+main()
+  .then(() => { cleanup(); console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0) })
+  .catch((e) => { cleanup(); console.error('\nERROR: ' + ((e && e.message) || e)); process.exit(1) })

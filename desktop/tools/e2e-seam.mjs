@@ -203,6 +203,32 @@ async function main() {
   t('S12 缝左侧 6px 仍命中手柄（热区宽 15）', hit.left.indexOf('mxj-h-left') >= 0, hit.left)
   t('S12 缝右侧 6px 仍命中手柄（热区宽 15）', hit.right.indexOf('mxj-h-left') >= 0, hit.right)
 
+  console.log('=== 5b. 热区 ±7px 底下不得是可交互控件（S13）===')
+  // 热区从 9px 加宽到 15px，等于在缝两侧各多拿 3px。多拿的那些底下是什么？
+  // 把 .mxj-h 的指针接收临时关掉再 elementFromPoint，才问得出"本来在那儿的是什么"。
+  // 如果底下是 button/a/input，加宽就是在抢点击 —— 那时应该把热区改回 9px，而不是留着。
+  const under = JSON.parse(await evaluate("JSON.stringify((()=>{" +
+    "const l=document.getElementById('mxj-h-left');const rb=l.getBoundingClientRect();const seam=rb.left+rb.width/2;" +
+    "const st=document.createElement('style');st.textContent='.mxj-h{pointer-events:none !important}';document.head.appendChild(st);" +
+    "const res=[];for(const y of [100,250,400,550,700]){for(const d of [-7,0,7]){" +
+    "const e=document.elementFromPoint(seam+d,y);" +
+    "res.push(e?(e.tagName.toLowerCase()+'|'+(e.id||'')+'|'+(e.className&&typeof e.className==='string'?e.className.trim().split(/\\s+/)[0]:'')+'|'+Math.round(e.getBoundingClientRect().width)):'null|' )}}" +
+    "st.remove();return res})())"))
+  console.log('  DIAG ' + JSON.stringify(under))
+  // ⚠️ 第一版这条断言的是"底下不得有 button"，一跑就红 —— 但红得不对：
+  //    中栏顶部那条「秋·第N天…」的时间栏（#chat-clock）本身就是【全宽 button】，
+  //    它从缝那一列开始铺满整个中栏，任何宽度的手柄都会盖住它最左边几个像素。
+  //    真正要防的是「缝边上墩着一个小按钮，用户想点却点到手柄」。
+  //    所以判据改成：±7px 底下的大小可交互控件都必须是宽度 ≥80px 的横条；
+  //    小控件（图标按钮 / 链接）一旦出现在这个范围就必须红。
+  const INTERACTIVE = ['button', 'a', 'input', 'textarea', 'select', 'label']
+  const bad = under.filter((s) => {
+    const p = s.split('|')
+    return INTERACTIVE.indexOf(p[0]) >= 0 && Number(p[3]) < 80
+  })
+  t('S13 热区 ±7px 底下没有「小」可交互控件（≤80px 的按钮/链接会被手柄抢走点击）',
+    bad.length === 0, JSON.stringify(bad))
+
   console.log('=== 6. 拖动中鼠标跑远，线不许闪没（S5）===')
   const before = JSON.parse(await evaluate("JSON.stringify({w:getComputedStyle(document.documentElement).getPropertyValue('--mxj-left').trim()})"))
   await moveMouse(s.seamL, 400)

@@ -62,6 +62,26 @@ def judge(name, ok, extra=""):
 # 对 32 版右缝：左 (71,72,91) 内容、缝 (44,48,64) 线、右 (18,19,26) 背景 ——
 # 缝上是独立的第三种色阶，正是那条线。33 版同一行缝上 (18,19,26) = 右边，合规。
 # 仍要配「连续 ≥20 行」，否则内容纹理（图片渐变）会大量假阳性。
+def line_like(C, A, B, min_t=0.15, max_t=1.4, max_res=8):
+    """C 是否落在「某个相邻背景 → 线色」这条射线上。
+
+    不用绝对色差，所以与像素混合比例无关（DPR 变了也不用改阈值）；
+    背景取左右两侧各试一次，哪边成立都算 —— 缝两侧本来就是两种底色。
+    """
+    for bg in (A, B):
+        d = [LINE[i] - bg[i] for i in range(3)]
+        dd = sum(x * x for x in d)
+        if dd < 100:            # 背景本身就跟线色差不多，方向不可靠，跳过
+            continue
+        v = [C[i] - bg[i] for i in range(3)]
+        t = sum(v[i] * d[i] for i in range(3)) / dd
+        if t < min_t or t > max_t:
+            continue
+        if max(abs(v[i] - t * d[i]) for i in range(3)) <= max_res:
+            return True
+    return False
+
+
 def third_color(center, who):
     c0 = int(round(center))
     bad = []
@@ -71,23 +91,26 @@ def third_color(center, who):
             continue
         if max(abs(C[i] - A[i]) for i in range(3)) <= 4: continue
         if max(abs(C[i] - B[i]) for i in range(3)) <= 4: continue
-        # ⚠️ 还必须是【线的颜色】。只判「既不像左也不像右」对过渡像素天然成立 ——
-        #    任何渐变/抗锯齿边缘都会产生这种中间色。修订2 拿三张一条线都没有的图试过，
-        #    不加这一条会假阳性 762 / 837 / 1614 行。
+        # ⚠️ 还必须【落在「背景 → 线色」这条射线上】。只判「既不像左也不像右」对过渡像素
+        #    天然成立 —— 任何渐变/抗锯齿边缘都会产生中间色。修订2 拿三张一条线都没有的图
+        #    试过，不加这一条会假阳性 762 / 837 / 1614 行。
         #
-        # ⚠️ 但容差不能按他说的 ±6 收死。实测：1px 线在 DPR 1.5 下落在两列之间，
-        #    两列都是混色 —— ab3-a 左缝的实测值是 (38,41,55) 和 (24,25,35)，没有一列是纯
-        #    (44,48,64)。收到 ±6 会让【左缝的线整条漏检】（旧图反证从 1292 行掉到 0 行）。
-        #    漏检比假阳性糟得多：假阳性会逼我去查，漏检给的是假的安全感 —— 这一轮已经
-        #    栽在"全绿等于没测"上一次了。所以放宽到 ±20，靠「连续 ≥20 行」压假阳性。
-        if max(abs(C[i] - LINE[i]) for i in range(3)) > 20: continue
+        # 这一条我改过两版，两版都是被具体数字推翻的：
+        #   ① 先按他建议「距 --line ±6」→ 左缝整条漏检（反证从 1292 行掉到 0 行）。
+        #      原因：1px 线在 DPR 1.5 下落在两列之间，ab3-a 左缝实测 (38,41,55)/(24,25,35)，
+        #      没有一列是纯 (44,48,64)。漏检比假阳性糟得多，所以放宽。
+        #   ② 再放宽到 ±20 → 他又指出余量只有 1：混合比 50% 时混色 (31,34,45) 距 --line 正好 19。
+        #      这个担忧是对的，而且它会在【换 DPR】时真的发生（亚像素落点变了）。
+        #   现在改成投影：判 C 能不能写成 bg + t·(line−bg)，t 落在 (0.15, 1.4)、残差 ≤8。
+        #   与混合比例无关，浅色主题也适用 —— 因为它只用"两端"定义方向，不用绝对色差。
+        if not line_like(C, A, B): continue
         bad.append(y)
     longest, cur = 0, 0
     bs = set(bad)
     for y in range(H):
         cur = cur + 1 if y in bs else 0
         longest = max(longest, cur)
-    judge("P1b %s：缝上没有「接近 --line 的第三种颜色」（连续段 < 20 行）" % who,
+    judge("P1b %s：缝上没有「落在 背景→线色 射线上的第三种颜色」（连续段 < 20 行）" % who,
           longest < 20, "疑似 %d 行，最长连续段 %d 行" % (len(bad), longest))
 
 third_color(seamL, "左缝")

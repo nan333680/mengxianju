@@ -182,8 +182,11 @@ async function main() {
   console.log('  截图 ' + (idleShot || '(失败，跳过)'))
   // 把两条缝的中心和 DPR 落盘，给 tools/seam-pixels.py 用 —— 像素脚本没法自己
   // 从图里猜出右缝在哪（右缝平时没有紫条，图上没有任何标记）。
+  // line 也要落盘：像素判据要用「颜色必须接近 --line」来排除过渡像素，
+  // 硬编码 #2c3040 的话，换浅色主题那天判据会静默失效（它只会永远绿）。
+  const line = await evaluate("getComputedStyle(document.documentElement).getPropertyValue('--line').trim()")
   writeFileSync(path.join(shotDir, 'seam-geom.json'),
-    JSON.stringify({ seamL: s.seamL, seamR: s.seamR, dpr: s.dpr, viewportW: s.iw || 1400 }, null, 1))
+    JSON.stringify({ seamL: s.seamL, seamR: s.seamR, dpr: s.dpr, viewportW: s.iw || 1400, line }, null, 1))
   console.log('  几何 seamL=' + s.seamL.toFixed(1) + ' seamR=' + (s.seamR || 0).toFixed(1) + ' dpr=' + s.dpr)
 
   console.log('=== 2. 几何：三层位置（S6 / S7 / S8）===')

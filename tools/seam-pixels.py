@@ -23,6 +23,16 @@ if hover.size != idle.size:
     print("FAIL 两张图尺寸不同：%s vs %s" % (idle.size, hover.size)); sys.exit(1)
 
 geom = json.load(open(geom_path, encoding="utf-8"))
+
+# 线的颜色：从 geom 里读（e2e 落盘的 --line）。读不到才退回深色主题的 #2c3040。
+def _hex2rgb(h):
+    h = (h or "").strip().lstrip("#")
+    if len(h) == 3: h = "".join(c * 2 for c in h)
+    if len(h) != 6: return None
+    try: return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError: return None
+LINE = _hex2rgb(geom.get("line")) or (44, 48, 64)
+print("线的颜色 --line = %s -> %s" % (geom.get("line") or "(缺，用默认)", LINE))
 dpr = float(geom.get("dpr") or 1.5)
 seamL = float(geom["seamL"]) * dpr
 seamR = float(geom["seamR"]) * dpr
@@ -61,13 +71,23 @@ def third_color(center, who):
             continue
         if max(abs(C[i] - A[i]) for i in range(3)) <= 4: continue
         if max(abs(C[i] - B[i]) for i in range(3)) <= 4: continue
+        # ⚠️ 还必须是【线的颜色】。只判「既不像左也不像右」对过渡像素天然成立 ——
+        #    任何渐变/抗锯齿边缘都会产生这种中间色。修订2 拿三张一条线都没有的图试过，
+        #    不加这一条会假阳性 762 / 837 / 1614 行。
+        #
+        # ⚠️ 但容差不能按他说的 ±6 收死。实测：1px 线在 DPR 1.5 下落在两列之间，
+        #    两列都是混色 —— ab3-a 左缝的实测值是 (38,41,55) 和 (24,25,35)，没有一列是纯
+        #    (44,48,64)。收到 ±6 会让【左缝的线整条漏检】（旧图反证从 1292 行掉到 0 行）。
+        #    漏检比假阳性糟得多：假阳性会逼我去查，漏检给的是假的安全感 —— 这一轮已经
+        #    栽在"全绿等于没测"上一次了。所以放宽到 ±20，靠「连续 ≥20 行」压假阳性。
+        if max(abs(C[i] - LINE[i]) for i in range(3)) > 20: continue
         bad.append(y)
     longest, cur = 0, 0
     bs = set(bad)
     for y in range(H):
         cur = cur + 1 if y in bs else 0
         longest = max(longest, cur)
-    judge("P1b %s：缝上那一列不是「第三种颜色」（连续段 < 20 行）" % who,
+    judge("P1b %s：缝上没有「接近 --line 的第三种颜色」（连续段 < 20 行）" % who,
           longest < 20, "疑似 %d 行，最长连续段 %d 行" % (len(bad), longest))
 
 third_color(seamL, "左缝")

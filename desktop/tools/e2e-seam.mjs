@@ -130,9 +130,11 @@ const styleProbe = (side) => "JSON.stringify((()=>{" +
 
 async function shot(name) {
   try {
-    // ⚠️ 必须带超时：连续第 3 次 `Page.captureScreenshot` 出现过永不返回的情况
-    //    （前两次正常，第三次把整个脚本挂死 4 分钟）。截图失败只是少一张证据，
-    //    不该让 30 多条判据一起停摆。
+    // ⚠️ 截图前先 bringToFront。我原来把"永不返回"归因成"连续第 3 次"，
+    //    修订2 复验时查清真正的原因是【窗口不在前台】—— 次数不是变量。
+    //    --hidden 的实例更容易踩到，所以这一句是便宜的保险。
+    await raw('Page.bringToFront', {}).catch(() => {})
+    // ⚠️ 仍然保留超时：截图失败只是少一张证据，不该让 30 多条判据一起停摆。
     const r = await Promise.race([
       raw('Page.captureScreenshot', { format: 'png' }),
       new Promise((res) => setTimeout(() => res(null), 8000)),

@@ -33,33 +33,17 @@ def judge(name, ok, extra=""):
     print(("  OK   " if ok else "  FAIL ") + name + (("  -> " + extra) if extra else ""))
     if not ok: fails.append(name)
 
-# 孤立竖线 = 同一行里「左右两侧同色、中间那几像素异色」。
-# 这是那条 1px 线的特征；两侧本来就不同色的行是结构交界（中栏顶栏带 vs 左栏背景），跳过。
-def lone_line(center, who):
-    lo, hi = int(round(center)) - 3, int(round(center)) + 3
-    bad = []
-    for y in range(H):
-        cl = idle.getpixel((lo, y)); cr = idle.getpixel((hi, y))
-        if cl != cr:
-            continue
-        if any(idle.getpixel((x, y)) != cl for x in range(lo + 1, hi)):
-            bad.append(y)
-    # ⚠️ 只看"有没有违规行"会假阳性：一条【横向】分隔线的端头正好落在缝附近时，
-    #    那一两行的中间像素是线的端色，两侧却是背景 —— 长得跟竖线一模一样。
-    #    真正的那条线是贯穿全高的，所以判的是【最长连续违规行段】≥ 20 行。
-    #    （反证：改之前的 tmp/ab3-a.png 是 143/1293 行违规，连续段远大于 20。）
-    longest = 0
-    cur = 0
-    for y in range(H):
-        if y in set(bad):
-            cur += 1; longest = max(longest, cur)
-        else:
-            cur = 0
-    judge("P1 %s：平时没有贯穿的孤立竖线（最长连续违规段 < 20 行）" % who,
-          longest < 20, "违规 %d 行，最长连续段 %d 行" % (len(bad), longest))
-
-lone_line(seamL, "左缝")
-lone_line(seamR, "右缝")
+# ⚠️ 这里本来有一条 P1：「两侧同色、中间异色」就算竖线。**已废弃**，原因见下。
+#
+# 它在种子数据上只报 1 行（假阳性），在【真实库】上却报了 89 行 / 最长连续 70 行 ——
+# 而同一张图里 P1b 只报 1 行。两者矛盾，说明红的是 P1 不是图。
+#
+# 问题在窗口宽度：P1 取 seam±3 共 6 个像素。内容区里这个窗口经常横跨「左栏背景 → 内容边界」，
+# 于是「中间几像素异色」其实是【内容】，而左右两端恰好都是背景色 —— 长得和竖线一模一样。
+# 修订2 说得对：在内容区，「两侧各 3 列颜色相等」这个判据根本不成立。
+#
+# 所以现在只留 P1b（缝上是不是第三种颜色）。它在旧图上照样会红（见 R14 11.4 的反证表），
+# 但不会把内容边界误判成线。
 
 # ── 2b. 更强的问法：缝那一列有没有「夹在中间的第三种颜色」 ─────────
 # 上面那条 lone_line 有个覆盖漏洞：两侧本来就不同色的行会被跳过，

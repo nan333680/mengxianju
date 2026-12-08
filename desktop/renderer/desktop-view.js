@@ -328,7 +328,14 @@ function colwEff(side) {
 // 右栏本身【不设下限】（用户说过"后果自负"），但设置是系统界面：
 // 那时候他不是在看自己的布局，是在操作软件本身。40px 宽的抽屉里
 // 每一项菜单都被挤成竖排单字，他连"这能滚"都看不出来。
-const MID_DRAWER = 320
+// ⚠️ 0.0.10-38：从 320 降到 140。
+//    320 是为了防"40px 宽的抽屉里每项被挤成竖排单字"，那个理由是真的：
+//    实测 166 宽时 "世界书" 只有 15px 宽、58px 高（一个字一行）。
+//    但 320 的代价是【跳变】：用户真实配置里右栏是 166，一开设置就跳到 320，
+//    中间内容同时缩 154px，关掉又弹回来。
+//    现在改成：窄栏也能用（见下面 mxj-rail-narrow + desktop.css 里藏掉说明文字），
+//    下限只留一个"再窄就真没法读"的兜底。用户说过右栏宽度后果自负，那就不该替他决定。 
+const MID_DRAWER = 140
 
 // 只影响 --mxj-right 的计算结果，【不写 _colw、不写 localStorage】——
 // 这是一次临时的显示修正，不是对用户布局设置的修改。
@@ -356,6 +363,10 @@ function colwApply() {
   // 收起状态的 class 给 CSS 用：手柄要藏、折叠按钮要换位置和图标方向
   document.body.classList.toggle('mxj-l-collapsed', !!_colw.leftCollapsed)
   document.body.classList.toggle('mxj-r-collapsed', !!_colw.rightCollapsed)
+  // 右栏窄到放不下"标题 + 右侧说明"两列时，让 CSS 把说明那一列去掉（见 desktop.css）。
+  // 阈值 240：低于它，"按关键词注入设定"会把标题挤成竖排单字。
+  // 收起状态不算窄 —— 那时整栏不占格子，判断宽窄没有意义。
+  document.body.classList.toggle('mxj-rail-narrow', !_colw.rightCollapsed && colwEff('right') < 240)
   // 收起后栏宽是 0，住在栏里的箭头会被裁没 —— 位置要跟着收起状态搬家
   railTgHome(document.body.classList.contains(RAIL_SETTINGS))
 }

@@ -319,6 +319,22 @@
     transition:background-color .12s;
   }
   .mxj-h:hover::after, .mxj-h.dragging::after{ background:var(--line, #2a2a33); }
+  /* ── 右栏窄的时候（0.0.10-38）────────────────────────────
+     用户真实配置里右栏是 166（从 main.log 的 resizers mounted 读到）。
+     原来一打开设置就被【强制抬到 320】，因为 .di-sub 那列说明会把标题挤成竖排单字
+     （实测 166 宽时 "世界书" 只有 15px 宽、58px 高 —— 一个字一行）。
+     抬到 320 能读，代价是中间内容每开一次设置就缩 154px，关掉再弹回来。
+     现在倒过来：先让窄栏能用 —— 窄栏里那行说明没有存在的必要，标题自己够读。
+     ⚠️ 只在 ≥900 生效：这条规则放在下面那个 @media(min-width:900px) 的同一套上下文里，
+        窄窗口时 #view-drawer 是全屏页，不受影响。 */
+  /* ⚠️ 选择器必须写 #mxj-pose，不是 #view-drawer。
+     desktop-view.js 会把 #view-drawer 的内容搬进 #mxj-pose 的 .mxj-body，
+     再把 #view-drawer 自己 display:none —— 所以按 #view-drawer 写，规则永远不匹配
+     （第一版就是这么白写的：实测 166 宽下文字照样竖排，说明文字也照样显示）。 */
+  body.mxj-rail-narrow #mxj-pose .drawer-item .di-sub{ display:none !important; }
+  body.mxj-rail-narrow #mxj-pose .drawer-item{
+    white-space:nowrap; gap:8px; padding:14px 10px;
+  }
   #mxj-h-left { left: var(--mxj-left, 240px);  transform: translateX(-7.5px); }
   #mxj-h-right{ left: calc(100% - var(--mxj-right, 320px)); transform: translateX(-7.5px); }
 

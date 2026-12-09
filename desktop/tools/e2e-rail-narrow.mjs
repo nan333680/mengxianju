@@ -100,6 +100,10 @@ async function main() {
 
   console.log('=== 1. 右栏 166：设置菜单要能读 ===')
   await dragRightTo(166)
+  // ⚠️ 拖完要【打开设置面板】。原来这步藏在 setColw 里，改成拖拽之后丢了 ——
+  //    面板停在"此刻"，菜单项一条都没有，第 1 段五条一起假红（count=0）。
+  await ev("(function(){var b=document.getElementById('btn-settings');if(b){b.click();return 'ok'}return 'no'})()")
+  await sleep(1200)
   const n = JSON.parse(await ev(READ))
   console.log('  DIAG ' + JSON.stringify(n))
   t('前提：菜单项渲染出来了', n.heads.length >= 5, 'count=' + n.heads.length)
@@ -163,6 +167,35 @@ async function main() {
     const clipped = ring.filter((r) => r.gT < 0 || r.gB < 0 || r.gL < 0 || r.gR < 0)
     t('R11 三栏顶栏的按钮焦点环都不会被 overflow:hidden 裁掉', ring.length > 0 && clipped.length === 0,
       clipped.length ? JSON.stringify(clipped) : ring.map((r) => r.sel.replace(/^#/, '') + ':' + Math.min(r.gT, r.gB, r.gL, r.gR)).join(' '))
+  }
+
+  console.log('=== 2c. 四个面板在 166 宽下都不许竖排 / 溢出（R12）===')
+  {
+    // 38 版只修了"设置"菜单。右栏还有三个面板（此刻 / 这一轮用了什么 / 她心里的账），
+    // 用户的右栏就是 166 —— 如果它们也竖排，那 38 只修了四分之一。
+    const M = "JSON.stringify((function(){" +
+      "var body=document.querySelector('#mxj-pose .mxj-body'); if(!body) return {err:'no body'};" +
+      "var texts=Array.prototype.slice.call(body.querySelectorAll('*')).filter(function(e){" +
+      "  return e.children.length===0 && e.textContent.trim().length>1 && e.getBoundingClientRect().width>0;" +
+      "}).map(function(e){var b=e.getBoundingClientRect();" +
+      "  return {t:e.textContent.trim().slice(0,8),w:Math.round(b.width),h:Math.round(b.height)};});" +
+      "var vert=texts.filter(function(x){return x.h>x.w;});" +
+      "return {n:texts.length, vert:vert.length, vertSample:vert.slice(0,3)," +
+      " scrollW:body.scrollWidth, clientW:body.clientWidth};})())"
+    const names = ['此刻', '设置', '这一轮用了什么', '她心里的账']
+    for (let i = 0; i < 4; i++) {
+      await ev("(function(){var bs=document.querySelectorAll('#mxj-pose .mxj-bar-btn');if(bs[" + i + "])bs[" + i + "].click();return 'ok'})()")
+      await sleep(900)
+      const m = JSON.parse(await ev(M))
+      console.log('  DIAG ' + names[i] + ' ' + JSON.stringify(m))
+      t('R12 ' + names[i] + '：166 宽下没有竖排文字', !m.err && m.vert === 0,
+        '竖排 ' + m.vert + '/' + m.n + ' ' + JSON.stringify(m.vertSample || []))
+      t('R12 ' + names[i] + '：166 宽下没有横向溢出', !m.err && m.scrollW <= m.clientW + 1,
+        'scrollW=' + m.scrollW + ' clientW=' + m.clientW)
+    }
+    // 切回设置，后面 R7/R8/R9 要用
+    await ev("(function(){var bs=document.querySelectorAll('#mxj-pose .mxj-bar-btn');if(bs[1])bs[1].click();return 'ok'})()")
+    await sleep(900)
   }
 
   console.log('=== 3. 右栏 320：说明文字要回来 ===')

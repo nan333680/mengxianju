@@ -1008,8 +1008,17 @@ const BY_ZH = {
   '他此刻在哪': 'Where he is now',
   '他在哪上班': 'Where he works',
   '他身体怎么样': 'How his body is',
-  '他跟她算什么': 'What they are to each other',
-  '他怎么称呼她': 'What he calls her',
+  '双方算什么': 'What they are to each other',
+  // 事实卡槽位名（0.5.9.5 去人称）：这几个原来叫「他多大 / 他住哪…」，
+  // 改中性后是新 key，必须补翻译 —— 否则英文界面会露出中文（e2e-i18n 会红）。
+  '做什么的': 'What they do',
+  '叫什么': 'Name',
+  '多大': 'Age',
+  '住哪': 'Where they live',
+  '此刻在哪': 'Where they are now',
+  '在哪上班': 'Where they work',
+  '身体怎么样': 'How they feel',
+  '怎么称呼': 'How they address each other',
   '角色眼下想做什么': 'What the character wants to do now',
 };
 

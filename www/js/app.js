@@ -20994,21 +20994,26 @@ const KEY_HEAD_NAME = {
   address: '称呼', goal: '打算', item: '东西', belief: '角色以为',
 };
 const KEY_FULL_NAME = {
-  'identity.job': '他是做什么的', 'identity.name': '他叫什么', 'identity.age': '他多大',
-  'location.home': '他住哪', 'location.current': '他此刻在哪', 'location.work': '他在哪上班',
-  'body.state': '他身体怎么样',
-  'relationship.user_char': '他跟她算什么',
-  'address.user': '他怎么称呼她',
+  // 槽位名去人称（0.5.9.5）：原来全是「他…」「她…」—— 同时假设了用户是男的、角色是女的。
+  // 这几个只在事实卡的 UI 上用（memKeyLabel），不进提示词，所以可以直接改成中性短句。
+  // ⚠️ 跟上面 KEY_HEAD_NAME 的 'belief: 角色以为' 是同一条原则：那次只改了一个，其余没跟上。
+  'identity.job': '做什么的', 'identity.name': '叫什么', 'identity.age': '多大',
+  'location.home': '住哪', 'location.current': '此刻在哪', 'location.work': '在哪上班',
+  'body.state': '身体怎么样',
+  'relationship.user_char': '双方算什么',
+  'address.user': '怎么称呼',
   'goal.current': '角色眼下想做什么',
 };
 function memKeyLabel(key) {
   const k = String(key || '');
-  if (!k) return '没归槽的';
-  if (KEY_FULL_NAME[k]) return KEY_FULL_NAME[k];
+  // ⚠️ 一律走 tt()：这些是界面上的字，英文模式下必须跟着翻译。
+  //    以前直接返回中文，英文用户看到的就是中文槽位名（e2e-i18n 抓到过）。
+  if (!k) return tt('没归槽的');
+  if (KEY_FULL_NAME[k]) return tt(KEY_FULL_NAME[k]);
   // 老的中文白名单 key（职业/住处/关系…）本来就是人话，原样用
   if (!k.includes('.')) return k;
   const [head, tail] = k.split('.');
-  return (KEY_HEAD_NAME[head] || head) + (tail ? ' · ' + tail : '');
+  return tt(KEY_HEAD_NAME[head] || head) + (tail ? ' · ' + tail : '');
 }
 
 /**

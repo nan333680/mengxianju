@@ -266,7 +266,7 @@ const kc = await page.evaluate(() => {
   };
 });
 t('事实卡按槽位分组了', kc.cards >= 3, kc.cards);
-t('槽位印成人话（location.home → 他住哪）', kc.txt.indexOf('他住哪') >= 0 && kc.txt.includes('location.home'), kc.txt.slice(0, 160));
+t('槽位印成人话（location.home → 住哪）', kc.txt.indexOf('住哪') >= 0 && kc.txt.includes('location.home'), kc.txt.slice(0, 160));
 t('当前说法在卡面上', kc.txt.indexOf('他现在住在城西') >= 0, '');
 t('旧说法收进「以前的说法」折叠', kc.txt.indexOf('以前的说法（1）') >= 0 && kc.txt.indexOf('他以前住在城南') >= 0, '');
 t('没有归槽的分到「没归槽的」', kc.txt.indexOf('没归槽的') >= 0 && kc.txt.indexOf('他很喜欢下雨天') >= 0, '');

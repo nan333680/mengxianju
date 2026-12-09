@@ -37,12 +37,13 @@ await page.setViewport({ width: 393, height: 851, deviceScaleFactor: 2, isMobile
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let lastBody = null;
+let replyText = '好。';   // 时间推进那节要换掉她回的话
 await page.setRequestInterception(true);
 page.on('request', req => {
   if (req.url().includes('/chat/completions')) {
     if (req.method() === 'OPTIONS') { req.respond({ status: 204, headers: { 'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'*', 'Access-Control-Allow-Methods':'*' } }); return; }
     try { const b = JSON.parse(req.postData() || '{}'); if (b.stream) lastBody = b; } catch (e) { /* ignore */ }
-    const chunk = JSON.stringify({ choices: [{ delta: { content: '好。' } }] });
+    const chunk = JSON.stringify({ choices: [{ delta: { content: replyText } }] });
     req.respond({ status: 200, headers: { 'Access-Control-Allow-Origin':'*' }, contentType: 'text/event-stream',
       body: 'data: ' + chunk + NL + NL + 'data: [DONE]' + NL + NL }); return;
   }
@@ -77,6 +78,13 @@ const setClock = (v) => openDb(async (o) => {
   await new Promise(r => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put({ k: 'clock:' + o.id, v: o.v }); tx.oncomplete = r; });
   db.close();
 }, { id: CHAR_ID, v });
+const getClock = () => openDb(async (o) => {
+  const req = indexedDB.open('ai-companion');
+  const db = await new Promise(r => { req.onsuccess = () => r(req.result); });
+  const rec = await new Promise(r => { const q = db.transaction('kv').objectStore('kv').get('clock:' + o.id); q.onsuccess = () => r(q.result && q.result.v); });
+  db.close();
+  return rec;
+}, { id: CHAR_ID });
 const clearMsgs = () => openDb(async () => {
   const req = indexedDB.open('ai-companion');
   const db = await new Promise(r => { req.onsuccess = () => r(req.result); });
@@ -304,6 +312,32 @@ console.log('=== 5. 括号的第三类：旁白和剧本（m00744 第 4 点）==
   await offline(); await putChar({ thinkMode: false }); await enterChat();
   const sys2 = await send('在吗');
   t('关掉 → 整段不再出现', !sys2.includes('# 关于引号'));
+}
+
+console.log('');
+console.log('=== 时间推进：她自己的回复也能推动（0.5.9.5）===');
+{
+  // 以前 detectClock 只扫【用户输入】，她说一百遍「第二天」时间条也不动。
+  // 现在扫她回复里【括号内】的内容，且只取天数 —— 时段/季节/天气太容易被台词误伤。
+  await offline(); await clearMsgs(); await setClock({ day: 5, phase: 'afternoon', season: 'autumn', weather: 'clear' });
+  await enterChat();
+  replyText = '（第二天一早，她推开门）你醒了。';
+  await send('嗯');
+  const c1 = await getClock();
+  t('括号里写「第二天」→ 天数 +1', c1 && c1.day === 6, JSON.stringify(c1));
+  t('时段不跟着改（只认天数）', c1 && c1.phase === 'afternoon', c1 && c1.phase);
+
+  await offline(); await setClock({ day: 5, phase: 'afternoon' }); await enterChat();
+  replyText = '（她想起昨天晚上的事）你说过的。';
+  await send('嗯');
+  const c2 = await getClock();
+  t('回忆句（昨天的晚上）不推进天数', c2 && c2.day === 5, JSON.stringify(c2));
+
+  await offline(); await setClock({ day: 5, phase: 'afternoon' }); await enterChat();
+  replyText = '第二天再说吧。';
+  await send('嗯');
+  const c3 = await getClock();
+  t('括号外（台词里）的「第二天」不推进', c3 && c3.day === 5, JSON.stringify(c3));
 }
 
 t('全程没有页面报错', errs.length === 0, errs.slice(0, 3));

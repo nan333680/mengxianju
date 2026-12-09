@@ -9969,6 +9969,21 @@ let namedInText = false;
       await msgs.add(am);
       added.push(am);
     }
+    // 时间推进（0.5.9.5）：她自己在回复里写了场景跳变（「（第二天一早）」），时间条也要走。
+    // 以前 detectClock 只扫【用户输入】，她写一百遍「第二天」时间也不会动 —— 用户报的就是这个。
+    // ⚠️ 只取 day，不取 phase/season/weather：她的台词里「昨天」「傍晚」太容易是回忆或随口一提，
+    //    跟着改时段会把时间推错。天数跳变是明确的叙事推进，误判代价也小（用户能手动改回去）。
+    // ⚠️ 只扫括号里的内容：场景描写通常在括号里，台词里出现的「第二天」更可能是引用。
+    //    detectClock 内部已经排除了「跟随现实时钟」和「以我设定的为准」两种状态。
+    try {
+      const _scene = added.map(x => (String(x.content || '').match(/[（(][^）)]*[）)]/g) || []).join(' ')).join(' ');
+      const _tick2 = _scene ? detectClock(_scene) : null;
+      if (_tick2 && Number(_tick2.day) > (Number(clockState.day) || 0)) {
+        clockState = { ...clockState, day: _tick2.day };
+        await saveClock();
+        renderClock();
+      }
+    } catch { /* 推不动就算了，不影响这一轮 */ }
     // 分支（v0.5.1.2）：这一轮写完，活动叶子推到刚生成的那条。
     // 不推的话下一次 activePath 还会停在这一轮之前，新回复在库里却看不见 ——
     // 表现成「发了消息，她的回复一闪就没」。

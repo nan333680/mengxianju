@@ -123,6 +123,48 @@ async function main() {
   await ev("document.body.classList.add('mxj-rail-narrow');'ok'")
   await sleep(300)
 
+  console.log('=== 2b. 166 宽下右栏图标条不溢出 / 焦点环不被裁（R10 / R11）===')
+  {
+    // R10：修订2 提的未核实项 —— .mxj-bar 改 height 之后 4 个图标在 166 宽行不行。
+    //      理论上是 2 + 4×28 + padding 18 = 132 < 166，但要实测。
+    const bar = JSON.parse(await ev("JSON.stringify((function(){var b=document.querySelector('#mxj-pose .mxj-bar');" +
+      "if(!b) return {err:'no bar'};var r=b.getBoundingClientRect();" +
+      "return {w:Math.round(r.width),h:Math.round(r.height),scrollW:b.scrollWidth,clientW:b.clientWidth," +
+      " btns:b.querySelectorAll('.mxj-bar-btn').length};})())"))
+    console.log('  DIAG ' + JSON.stringify(bar))
+    t('R10 166 宽下右栏图标条不横向溢出', !bar.err && bar.scrollW <= bar.clientW + 1,
+      'scrollW=' + bar.scrollW + ' clientW=' + bar.clientW)
+    t('R10 图标条高度仍然是 48', !bar.err && Math.abs(bar.h - 48) < 1, 'h=' + bar.h)
+    t('R10 四个图标都在', !bar.err && bar.btns === 4, 'btns=' + bar.btns)
+
+    // R11：overflow:hidden 会不会裁焦点环（修订2 提的另一条未核实项）。
+    //      用几何算：按钮矩形向外扩 outline 的宽度，扩完还在 header 里面 = 不裁。
+    //      ⚠️ 必须先滤掉 0 尺寸的按钮：左栏 header 里有一个隐藏按钮，位置在 (0,0)，
+    //         不滤的话算出来的 gapTop 是 -38（假红）。
+    const ring = JSON.parse(await ev("JSON.stringify((function(){" +
+      "var out=[];" +
+      "['#view-chars header','#view-chat header','#mxj-pose .mxj-bar'].forEach(function(sel){" +
+      " var h=document.querySelector(sel); if(!h) return;" +
+      " var hr=h.getBoundingClientRect(); var cs=getComputedStyle(h);" +
+      " var btns=Array.prototype.slice.call(h.querySelectorAll('button,.icon-btn,.mxj-bar-btn')).filter(function(b){" +
+      "   var k=b.getBoundingClientRect(); return k.width>0&&k.height>0;});" +
+      " if(!btns.length) return;" +
+      " var gT=999,gB=999,gL=999,gR=999;" +
+      " btns.forEach(function(b){var r=b.getBoundingClientRect();var bc=getComputedStyle(b);" +
+      "   var ow=parseFloat(bc.outlineWidth)||0, oo=parseFloat(bc.outlineOffset)||0;" +
+      "   var ext=ow+Math.max(0,-oo);" +
+      "   gT=Math.min(gT,r.top-hr.top-ext); gB=Math.min(gB,hr.bottom-r.bottom-ext);" +
+      "   gL=Math.min(gL,r.left-hr.left-ext); gR=Math.min(gR,hr.right-r.right-ext);});" +
+      " out.push({sel:sel, overflow:cs.overflow, gT:Math.round(gT*100)/100, gB:Math.round(gB*100)/100," +
+      "   gL:Math.round(gL*100)/100, gR:Math.round(gR*100)/100, n:btns.length});" +
+      "});" +
+      "return out;})())"))
+    console.log('  DIAG ' + JSON.stringify(ring))
+    const clipped = ring.filter((r) => r.gT < 0 || r.gB < 0 || r.gL < 0 || r.gR < 0)
+    t('R11 三栏顶栏的按钮焦点环都不会被 overflow:hidden 裁掉', ring.length > 0 && clipped.length === 0,
+      clipped.length ? JSON.stringify(clipped) : ring.map((r) => r.sel.replace(/^#/, '') + ':' + Math.min(r.gT, r.gB, r.gL, r.gR)).join(' '))
+  }
+
   console.log('=== 3. 右栏 320：说明文字要回来 ===')
   await dragRightTo(320)
   const w = JSON.parse(await ev(READ))

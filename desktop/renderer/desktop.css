@@ -282,21 +282,32 @@
        ::before left:3 宽 9        → 紫条覆盖 [边界-4.5, 边界+4.5]（与旧 9px 版本同一位置）
        ::after  left:7 宽 1        → 线覆盖 [边界-0.5, 边界+0.5]（同上）
        用固定偏移而不是 left:50%，就是为了这组物理位置保持不变。 */
-  /* ── 三栏顶栏统一高度（0.0.10-39 / R23）────────────────────
+  /* ── 三栏顶栏统一高度（0.0.10-39 / R23，40 版改 height）──────
      目标不是"等于 48"，是【三条顶栏的底边相等】。
-     48 只是当前字号下唯一不用缩小任何按钮的值：中栏内容 42.6 + padding 4 + 边框 0.667,
+     48 是当前字号下唯一不用缩小任何按钮的值：中栏内容 42.6 + padding 4 + 边框 0.667,
      左栏按钮 40 + padding 7 + 边框 0.667, 右栏图标 28 + padding 12 + 边框 0.667 —— 都 ≤ 48。
-     ⚠️ 所以这里只写 min-height，不写 height：用户把字号调大时中栏会被内容撑高，
-        三条线又会不齐。那时该由 JS 把 --mxj-band 抬上去（和 syncHairTop 同一套机制），
-        判据也断言"相等"，不断言"等于 48"（后者在改字号那天会假红）。
-     ⚠️ padding 用 3.5 不是 4：左栏按钮 40 + 7 + 边框 0.667 = 47.667，正好被 min-height 兜到 48。
-        写 4 的话是 48.667，左栏会比另外两栏高 0.667（DPR 1.5 下就是 1 个物理像素）。 */
+
+     ⚠️ 39 版这里写的是 min-height，而且注释里说"字号变大时由 JS 把 --mxj-band 抬上去"。
+        两处都错，40 版改了：
+        ① 那段 JS 从来不存在（修订2 在 R24 里指出）。它就是一句没落实的话。
+        ② 光靠 min-height 会留一个 0.4px 的雷：中栏可用内容高 = 48 − 4 − 1 = 43.0，
+           两行文字实测 42.6。只要文字长高 0.5px（角色名带 emoji、字体回退、系统换字体），
+           中栏就变 48.x，而左右两栏被 min-height 钉死在 48 —— 三条重新不齐，且没有兜底。
+        改成 height 之后这个雷不存在了：三栏永远是 48，文字在 48 里垂直居中，
+        长高 1px 也只是居中吸收掉，不会撑开盒子。极端情况（内容 > 48）会裁几个像素，
+        而"裁 1px 文字"比"三条横线错开"难看见得多。
+        ⚠️ 不过那个 0.4px 余量在【实测里没有触发】：把角色名换成
+           "🎭🎭🎭🎭 古明地恋🎐🎐 带 emoji 的名字 🧧🧧"，中栏仍是 48。
+           用 min-height 跑同一个名字也还是 48 —— 说明当前字体下 emoji 的行盒没有更高。
+           所以这是"把推理中的风险去掉"，不是"修一个正在发生的 bug"。
+     ⚠️ padding 用 3.5 不是 4：左栏按钮 40 + 7 + 边框 0.667 = 47.667。写 4 的话是 48.667,
+        比盒子高 0.667（DPR 1.5 下 1 个物理像素）—— 那才是真的会撑开。 */
   :root{ --mxj-band: 48px; }
   #view-chars header{
     padding-top:3.5px !important; padding-bottom:3.5px !important;
-    min-height:var(--mxj-band) !important;
+    height:var(--mxj-band) !important; overflow:hidden;
   }
-  #view-chat header{ min-height:var(--mxj-band) !important; }
+  #view-chat header{ height:var(--mxj-band) !important; overflow:hidden; }
   .mxj-h{
     display:none; position:fixed; top:36px; bottom:0; width:15px;
     z-index:70; cursor:col-resize;

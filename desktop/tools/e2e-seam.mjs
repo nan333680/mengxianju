@@ -309,8 +309,39 @@ async function main() {
   const neq = Math.abs(bad19.charsB - bad19.chatB) > 1 || Math.abs(bad19.chatB - bad19.barB) > 1
   t('S19 反例：把 --mxj-band 调成 0 后三条必须重新不齐（否则这条判据不测任何东西）', neq,
     bad19.charsB + ' / ' + bad19.chatB + ' / ' + bad19.barB)
-  await evaluate("document.documentElement.style.removeProperty('--mxj-band');'ok'")
+  // ⚠️ 用 setProperty 写回 48px，不要 removeProperty。
+  //    removeProperty 只是删掉 inline 样式，指望回落到 :root 里的 48px —— 实测没回落，
+  //    后面 S19b 读到的三条是 43.7 / 40.7 / 76.7（各自 auto 高度），判据假红。
+  await evaluate("document.documentElement.style.setProperty('--mxj-band','48px');'ok'")
   await sleep(300)
+  // ⚠️ 恢复必须放在 S19b 之前。第一版把恢复写在了 S19b 后面，
+  //    于是 S19b 读到的是"band=0px"那一刻的布局（43.7 / 40.7 / 76.7），判据假红。
+  // ── S19b 中栏的余量（修订2 在 R24 里提的 0.4px）─────────────
+  // 中栏可用内容高 = 48 − padding 4 − 边框 1 = 43.0，两行文字 42.6，余量 0.4。
+  // 只要文字长高 0.5px，min-height 写法下中栏就被撑开，左右两栏钉在 48，三条重新不齐。
+  // 40 版把 min-height 换成 height，这个雷去掉；这条判据守着它别被改回去。
+  // ⚠️ 实测结论：这个余量在当前字体下【没有触发】—— 用 min-height 跑同一个名字也是 48。
+  //    所以这条守着的是"改回 min-height 之前先想清楚"，不是"正在发生的 bug"。
+  const emo = JSON.parse(await evaluate("JSON.stringify((function(){" +
+    "var h=document.querySelector('#view-chat header');var t=h.querySelector('.title');" +
+    "if(!t) return {err:'no title'};" +
+    "var before=+h.getBoundingClientRect().height.toFixed(2);var txt=t.textContent;" +
+    "t.textContent='\u{1F3AD}\u{1F3AD} 古明地恋\u{1F390} 带 emoji 的名字 \u{1F9E7}';" +
+    "var after=+h.getBoundingClientRect().height.toFixed(2);" +
+    "var chatB=+h.getBoundingClientRect().bottom.toFixed(1);" +
+    "var cb=+document.querySelector('#view-chars header').getBoundingClientRect().bottom.toFixed(1);" +
+    "var bb=+document.querySelector('#mxj-pose .mxj-bar').getBoundingClientRect().bottom.toFixed(1);" +
+    "var bm=parseFloat(getComputedStyle(document.body).marginTop)||0;" +
+    "var band=(getComputedStyle(document.documentElement).getPropertyValue('--mxj-band')||'')+'';" +
+    "var chTop=+h.getBoundingClientRect().top.toFixed(1);" +
+    "t.textContent=txt;" +
+    "return {before:before,after:after,chatB:chatB,charsB:cb,barB:bb,bodyMt:bm,band:band.trim(),chatTop:chTop};})())"))
+  console.log('  DIAG ' + JSON.stringify(emo))
+  t('S19b 角色名带 emoji / 长名字时中栏不被撑高',
+    emo.err ? false : Math.abs(emo.after - emo.before) < 0.5, 'before=' + emo.before + ' after=' + emo.after)
+  t('S19b 那时三条仍然相等',
+    !emo.err && Math.abs(emo.chatB - s19.charsB) < 0.6 && Math.abs(emo.barB - s19.barB) < 0.6,
+    emo.charsB + ' / ' + emo.chatB + ' / ' + emo.barB + '（S19 时的基线 ' + s19.charsB + ' / ' + s19.chatB + ' / ' + s19.barB + '）')
 
   // S17 挪到 shot-seam.mjs 去了。
   // 原因：这条要验的是 ResizeObserver 真的回调，而 --hidden 的实例里

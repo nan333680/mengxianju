@@ -340,7 +340,7 @@ console.log('=== 3. app.js 接线：不挂 v2、唯一写者、来源可查（�
   t('turnInj 记了来源（card / now）', app.includes("poseSrc: poseCard ? 'card' :"));
   t('turnInj 记了失败标记', app.includes('poseFail: !!(poseOn && poseCardFail)'));
   t('turnInj 里的 pose 没被 _cut 截断（要能核对五槽齐不齐）', !app.includes('pose: _cut('));
-  t('失败态在检查器里说得出来（「不是她忘了」）', app.includes('不是她忘了'));
+  t('失败态在检查器里说得出来（「不是角色忘了」）', app.includes('不是角色忘了'));
   // ⚠️ index.html 不能用 readCode 读：它是按 JS 词法剥注释的，HTML 里的 // 和 <!-- --> 会被误删。
   t('设置页有开关 #s-posecard', fs.readFileSync(WWW + '/index.html', 'utf8').includes('id="s-posecard"'));
 }
@@ -444,7 +444,7 @@ console.log('--- 失败那一轮，检查器要说出「这一轮没记成」---
 {
   const txt = await openInjPanel();
   t('★ 检查器明说「这一轮没记成」（不是让她背锅）', txt.indexOf('这一轮没记成') >= 0, txt.slice(0, 200));
-  t('并且说清「不是她忘了」', txt.indexOf('不是她忘了') >= 0, '');
+  t('并且说清「不是角色忘了」', txt.indexOf('不是角色忘了') >= 0, '');
 }
 
 console.log('');

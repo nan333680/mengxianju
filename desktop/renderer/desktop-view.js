@@ -59,7 +59,12 @@ function injectStyle() {
     #${RAIL_ID} .mxj-bar{
       flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
       padding: 6px 8px 6px 10px;
-      border-bottom: 1px solid rgba(255,255,255,.05);
+      /* 0.0.10-39：三栏顶栏统一高度（R23）。min-height 撑到 48，内容自己居中。
+         底色和横线也一起对齐：左/中两栏顶栏都是 --bg2 底 + --line 线，
+         右栏原来是"透明底 + 5% 白线"，三条横线摆在一起时只有它不同色。 */
+      min-height: var(--mxj-band, 48px);
+      background: var(--bg2);
+      border-bottom: 1px solid var(--line);
     }
     #${RAIL_ID} .mxj-bar-btn{
       width: 28px; height: 28px; padding: 0; flex: 0 0 auto;
@@ -371,7 +376,8 @@ function colwApply() {
   railTgHome(document.body.classList.contains(RAIL_SETTINGS))
 }
 
-// 抽屉打开 → 右栏至少 320；关闭 → 回到用户自己的值（重算一遍就是原值）
+// 抽屉打开 → 右栏至少 MID_DRAWER（39 版起是 140，原来是 320）；
+// 关闭 → 回到用户自己的值（重算一遍就是原值）
 function ensureDrawerWidth() {
   if (colwEff('right') >= MID_DRAWER) { _drawerForceWide = false; return }
   _drawerForceWide = true
@@ -1086,7 +1092,11 @@ function mountResizers() {
     const bodyTop = parseFloat(getComputedStyle(document.body).marginTop) || 0
     const charsB = bottomOf('#view-chars header')
     const chatB = bottomOf('#view-chat header')
-    const poseB = bottomOf('#mxj-pose .mxj-head') || bottomOf('#mxj-pose .mxj-bar')
+    // ⚠️ 右栏量的是【图标条】，不是标题行（R23 第二节）。
+    //    右栏比另外两栏多一行：.mxj-bar（图标）+ .mxj-head（标题+箭头）。
+    //    以前用 .mxj-head，于是右缝的起点总比左缝低 40px ——
+    //    三栏顶栏统一高度也救不了，因为它量的是标题行的底边。
+    const poseB = bottomOf('#mxj-pose .mxj-bar') || bottomOf('#mxj-pose .mxj-head')
     // 一条缝两侧各有一段顶栏，线要等【两边都结束】才敢开始，否则切到高的那一边。
     const L = Math.max(charsB, chatB) - bodyTop
     const R = Math.max(chatB, poseB) - bodyTop

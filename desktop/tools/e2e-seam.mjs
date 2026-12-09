@@ -248,7 +248,10 @@ async function main() {
     "const b=(s)=>{const e=document.querySelector(s);return e?e.getBoundingClientRect().bottom:0};" +
     "const LR=L.getBoundingClientRect(),RR=R.getBoundingClientRect();" +
     "const charsB=b('#view-chars header'),chatB=b('#view-chat header')," +
-    " poseB=b('#mxj-pose .mxj-head')||b('#mxj-pose .mxj-bar');" +
+    // ⚠️ 用 .mxj-bar 不是 .mxj-head（R23 §二）。右栏比另外两栏多一行，
+    //    "顶部带"在这条缝上的含义是图标条。39 版把 syncHairTop 的测量对象也换成了它 ——
+    //    判据不跟着换，就会在代码已经修对的情况下红（这次就是）。
+    " poseB=b('#mxj-pose .mxj-bar')||b('#mxj-pose .mxj-head');" +
     "return {lineTopL:LR.top+aTop(L),lineTopR:RR.top+aTop(R),handleTopL:LR.top," +
     " charsB,chatB,poseB,varTopL:L.style.getPropertyValue('--mxj-hair-top'),varTopR:R.style.getPropertyValue('--mxj-hair-top')}})())"))
   console.log('  DIAG ' + JSON.stringify(s16))
@@ -276,6 +279,39 @@ async function main() {
     '线起 ' + s16bad.lineTopL + ' / ' + s16bad.lineTopR)
   await evaluate("document.getElementById('mxj-h-left').style.setProperty('--mxj-hair-top','" + String(s16.varTopL).trim() + "');" +
     "document.getElementById('mxj-h-right').style.setProperty('--mxj-hair-top','" + String(s16.varTopR).trim() + "');'ok'")
+  // ── S19 三栏顶栏底边相等（0.0.10-39 / R23）──────────────
+  // 目标不是"等于 48"，是【相等】。48 只是当前字号下唯一不用缩小按钮的值，
+  // 用户改字号那天它会变 —— 断言 48 会在那天假红，而功能其实是对的。
+  console.log('=== 2b. 三栏顶栏底边相等（S19）===')
+  const read19 = "JSON.stringify((function(){" +
+    "var b=function(s){var e=document.querySelector(s);return e?+e.getBoundingClientRect().bottom.toFixed(1):-1};" +
+    "var bg=function(s){var e=document.querySelector(s);return e?getComputedStyle(e).backgroundColor:''};" +
+    "var aTop=function(el){return parseFloat(getComputedStyle(el,'::after').top)||0};" +
+    "var L=document.getElementById('mxj-h-left'),R=document.getElementById('mxj-h-right');" +
+    "var LR=L.getBoundingClientRect(),RR=R.getBoundingClientRect();" +
+    "return {charsB:b('#view-chars header'),chatB:b('#view-chat header'),barB:b('#mxj-pose .mxj-bar')," +
+    " charsBg:bg('#view-chars header'),chatBg:bg('#view-chat header'),barBg:bg('#mxj-pose .mxj-bar')," +
+    " lineTopL:+(LR.top+aTop(L)).toFixed(1),lineTopR:+(RR.top+aTop(R)).toFixed(1)," +
+    " band:getComputedStyle(document.documentElement).getPropertyValue('--mxj-band').trim()};})())"
+  const s19 = JSON.parse(await evaluate(read19))
+  console.log('  DIAG ' + JSON.stringify(s19))
+  t('S19 三条顶栏底边相等', Math.abs(s19.charsB - s19.chatB) < 0.6 && Math.abs(s19.chatB - s19.barB) < 0.6,
+    s19.charsB + ' / ' + s19.chatB + ' / ' + s19.barB)
+  t('S19 三栏顶栏底色相同（不是"一条线三种底色"）',
+    s19.charsBg === s19.chatBg && s19.chatBg === s19.barBg, s19.charsBg + ' / ' + s19.chatBg + ' / ' + s19.barBg)
+  t('S19 两条缝的竖线从同一处起（右缝不再低 40px）', Math.abs(s19.lineTopL - s19.lineTopR) < 0.6,
+    '左 ' + s19.lineTopL + ' 右 ' + s19.lineTopR)
+  t('S19 --mxj-band 有值（不是靠运气对齐的）', /px$/.test(s19.band), 'band=' + s19.band)
+  // 反例：把带高调成 0，三条必须重新变得不齐
+  await evaluate("document.documentElement.style.setProperty('--mxj-band','0px');'ok'")
+  await sleep(200)
+  const bad19 = JSON.parse(await evaluate(read19))
+  const neq = Math.abs(bad19.charsB - bad19.chatB) > 1 || Math.abs(bad19.chatB - bad19.barB) > 1
+  t('S19 反例：把 --mxj-band 调成 0 后三条必须重新不齐（否则这条判据不测任何东西）', neq,
+    bad19.charsB + ' / ' + bad19.chatB + ' / ' + bad19.barB)
+  await evaluate("document.documentElement.style.removeProperty('--mxj-band');'ok'")
+  await sleep(300)
+
   // S17 挪到 shot-seam.mjs 去了。
   // 原因：这条要验的是 ResizeObserver 真的回调，而 --hidden 的实例里
   // 窗口不显示，rAF/RO 的调度会被节流 —— 在这边测出来的是"测试环境的行为"，

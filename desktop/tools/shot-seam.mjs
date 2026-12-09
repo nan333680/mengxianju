@@ -119,7 +119,10 @@ async function main() {
     " chatB:+h.getBoundingClientRect().bottom.toFixed(1),calls:window.__mxjHairCalls||0}})())")
   const before17 = JSON.parse(await readTop())
   await ev("(function(){var s=document.createElement('style');s.id='mxj-tall';" +
-    "s.textContent='#view-chat header.topbar{min-height:130px}';document.head.appendChild(s);return 'ok'})()")
+    // ⚠️ 必须带 !important。39 版给三栏顶栏加了 min-height:var(--mxj-band) !important，
+    //    不带 !important 的注入会被它压住 —— 顶栏根本没被撑高，判据读到 84 不变，
+    //    看起来像"ResizeObserver 失效了"，其实是测试样式没生效。
+    "s.textContent='#view-chat header.topbar{min-height:130px !important}';document.head.appendChild(s);return 'ok'})()")
   await sleep(800)
   const tall = JSON.parse(await readTop())
   t('S17 顶栏被撑高后，线起点跟着下移（不靠窗口 resize）',

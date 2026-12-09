@@ -282,6 +282,21 @@
        ::before left:3 宽 9        → 紫条覆盖 [边界-4.5, 边界+4.5]（与旧 9px 版本同一位置）
        ::after  left:7 宽 1        → 线覆盖 [边界-0.5, 边界+0.5]（同上）
        用固定偏移而不是 left:50%，就是为了这组物理位置保持不变。 */
+  /* ── 三栏顶栏统一高度（0.0.10-39 / R23）────────────────────
+     目标不是"等于 48"，是【三条顶栏的底边相等】。
+     48 只是当前字号下唯一不用缩小任何按钮的值：中栏内容 42.6 + padding 4 + 边框 0.667,
+     左栏按钮 40 + padding 7 + 边框 0.667, 右栏图标 28 + padding 12 + 边框 0.667 —— 都 ≤ 48。
+     ⚠️ 所以这里只写 min-height，不写 height：用户把字号调大时中栏会被内容撑高，
+        三条线又会不齐。那时该由 JS 把 --mxj-band 抬上去（和 syncHairTop 同一套机制），
+        判据也断言"相等"，不断言"等于 48"（后者在改字号那天会假红）。
+     ⚠️ padding 用 3.5 不是 4：左栏按钮 40 + 7 + 边框 0.667 = 47.667，正好被 min-height 兜到 48。
+        写 4 的话是 48.667，左栏会比另外两栏高 0.667（DPR 1.5 下就是 1 个物理像素）。 */
+  :root{ --mxj-band: 48px; }
+  #view-chars header{
+    padding-top:3.5px !important; padding-bottom:3.5px !important;
+    min-height:var(--mxj-band) !important;
+  }
+  #view-chat header{ min-height:var(--mxj-band) !important; }
   .mxj-h{
     display:none; position:fixed; top:36px; bottom:0; width:15px;
     z-index:70; cursor:col-resize;

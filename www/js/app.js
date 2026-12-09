@@ -7812,7 +7812,7 @@ const TURN_CMDS = [
   // 所以挂上时要提醒一次「写歪了算你的」。
   // 注意：它【没有】cmd 字段 —— 手打命令（/搜 /改 /向）解析不到的就不进这张表，
   // 只能从「＋」抽屉挂。它跨轮活着，做成一次性手打命令反而容易让人误以为只这一轮。
-  { k: 'hard', ico: '⚡', label: '绝对指令', ph: '她必须照这个来。会盖掉软件的写法规则和人设 —— 写歪了算你的，点 ✕ 随时撤。' },
+  { k: 'hard', ico: '⚡', label: '绝对指令', ph: '角色必须照这个来。会盖掉软件的写法规则和人设 —— 写歪了算你的，点 ✕ 随时撤。' },
   { k: 'image', ico: '🖼', label: '发送图片' },
 ];
 
@@ -8969,8 +8969,8 @@ let namedInText = false;
         const dropped = mp.dropped.concat(sp.dropped);
         for (const m of allMem) {
           if (!m || !m.text) continue;
-          if (m.who && m.who !== selfId) dropped.push({ id: m.id, text: String(m.text), reason: '别人的私事，她不知道' });
-          else if (!m.who && sinceJoin && m.ts && Number(m.ts) < sinceJoin) dropped.push({ id: m.id, text: String(m.text), reason: '她进群之前的事' });
+          if (m.who && m.who !== selfId) dropped.push({ id: m.id, text: String(m.text), reason: '别人的私事，角色不知道' });
+          else if (!m.who && sinceJoin && m.ts && Number(m.ts) < sinceJoin) dropped.push({ id: m.id, text: String(m.text), reason: '角色进群之前的事' });
         }
         pick = { used: mp.used.concat(sp.used), dropped, tokens: mp.tokens + sp.tokens, limit: 24 };
         memPick = pick;
@@ -16649,7 +16649,7 @@ async function sweepSceneTrash() {
 // ---------- 开一场戏 ----------
 // 三种在场方式（规格 §10）在界面上的说明。真正的约束在 scene.js 的 MODE_NOTE 里。
 const SC_MODE_NOTE = {
-  actor: '你在场：你自己那句由你写，她、旁白、临时人物由模型写。模型不替你说话。',
+  actor: '你在场：你自己那句由你写，角色、旁白、临时人物由模型写。模型不替你说话。',
   director: '你不在场：你输入的是导演指令（不进正文、不进记忆），正文里不出现「你」。',
   audience: '你在场，模型可以先替你说；你一开口就接手。'
 };
@@ -20421,7 +20421,7 @@ function memItemHtml(m, opts = {}) {
   // 「她以为」和「事实」在注入时是两回事，界面上也必须一眼分得开，
   // 否则用户会拿一条误解去纠正她，越纠越乱。
   const kd = String(m.kind || '');
-  if (kd === 'belief') tags.push('<em class="mem-tag belief">她以为</em>');
+  if (kd === 'belief') tags.push('<em class="mem-tag belief">角色以为</em>');
   else if (kd && kd !== 'fact' && kd !== 'event') tags.push('<em class="mem-tag kind">' + esc(MEMORY_KIND_NAME[kd] || kd) + '</em>');
   // 作用域（记忆 OS §5.2）：只在这一条线上 / 只在小说里 —— 不标的话用户会以为
   // 「明明有这条记忆，切了个走向她就不记得了」是 bug。
@@ -20823,7 +20823,7 @@ function bindMemItems(box, charId, after) {
     if (dm) await mem.add({ ...dm, status: MEMORY_STATUS.ACTIVE, memReviewWhy: '' });
     else await mem.mark(aid, { status: MEMORY_STATUS.ACTIVE, memReviewWhy: '' });
     await after();
-    toast('收下了，下一轮起她会记得', 2000);
+    toast('收下了，下一轮起角色会记得', 2000);
   });
   box.querySelectorAll('[data-reject]').forEach(b => b.onclick = async (e) => {
     e.stopPropagation();
@@ -20873,7 +20873,7 @@ async function renderCharMem(charId) {
   if (cnt) cnt.textContent = items.length ? `${items.length} 条` : '还没有';
 
   if (!items.length) {
-    listEl.innerHTML = '<div class="sys-line">她还没记住什么。开着长期记忆，她会自己攒；也可以在下面手动加。</div>';
+    listEl.innerHTML = '<div class="sys-line">角色还没记住什么。开着长期记忆，角色会自己攒；也可以在下面手动加。</div>';
     return;
   }
   listEl.innerHTML = items.map(m => memItemHtml(m)).join('');
@@ -20989,7 +20989,7 @@ function memTimelineHtml(items) {
  */
 const KEY_HEAD_NAME = {
   identity: '身份', location: '地方', body: '身体', relationship: '关系',
-  address: '称呼', goal: '打算', item: '东西', belief: '她以为',
+  address: '称呼', goal: '打算', item: '东西', belief: '角色以为',
 };
 const KEY_FULL_NAME = {
   'identity.job': '他是做什么的', 'identity.name': '他叫什么', 'identity.age': '他多大',
@@ -20997,7 +20997,7 @@ const KEY_FULL_NAME = {
   'body.state': '他身体怎么样',
   'relationship.user_char': '他跟她算什么',
   'address.user': '他怎么称呼她',
-  'goal.current': '她眼下想做什么',
+  'goal.current': '角色眼下想做什么',
 };
 function memKeyLabel(key) {
   const k = String(key || '');
@@ -21022,7 +21022,7 @@ function memKeyLabel(key) {
 function memKeyCardsHtml(items, showBelief) {
   // 已删除的不进事实卡（它在「已删除」筛选和收件箱里能找回来）
   const live = (items || []).filter(m => m && String(m.status || '') !== 'deleted');
-  if (!live.length) return '<div class="sys-line">她还没记住什么。</div>';
+  if (!live.length) return '<div class="sys-line">角色还没记住什么。</div>';
   const byKey = new Map();
   for (const m of live) {
     const k = memoryKey(m.key) || '';
@@ -21048,7 +21048,7 @@ function memKeyCardsHtml(items, showBelief) {
     html += cur.length
       ? cur.map(m => memItemHtml(m)).join('')
       : '<div class="sys-line">这一条现在没有在用的说法。</div>';
-    if (showB) html += '<div class="mem-sub">她以为（不一定真）</div>' + beliefs.map(m => memItemHtml(m)).join('');
+    if (showB) html += '<div class="mem-sub">角色以为（不一定真）</div>' + beliefs.map(m => memItemHtml(m)).join('');
     if (old.length) {
       html += '<details class="mem-old"><summary>以前的说法（' + old.length + '）</summary>'
         + old.map(m => memItemHtml(m)).join('') + '</details>';
@@ -21074,7 +21074,7 @@ function memBodyByWho(items) {
       + arr.map(m => memItemHtml(m)).join('');
   }
   if (cons.length) html += '<div class="mem-sub">这个群里大家都知道的事</div>' + cons.map(m => memItemHtml(m)).join('');
-  return html || '<div class="sys-line">她还没记住什么。</div>';
+  return html || '<div class="sys-line">角色还没记住什么。</div>';
 }
 
 async function renderMem() {
@@ -21171,7 +21171,7 @@ async function renderMem() {
         + '</div>'
       : '';
     box.innerHTML = reviewLine
-      + '<div class="sys-line">模型拿不准的先落在这儿，不进提示词。收下才会进她的脑子。</div>'
+      + '<div class="sys-line">模型拿不准的先落在这儿，不进提示词。收下才会进角色的脑子。</div>'
       + [...byCid].map(([cid, items]) => '<div class="mem-group open" data-cid="' + esc(cid) + '">'
           + '<button class="fold-head sub" data-head="1"><span>' + esc(nameOf(cid)) + '</span>'
           + '<em class="fold-num">' + items.length + ' 条</em><i class="fold-arrow">▾</i></button>'
@@ -21208,7 +21208,7 @@ async function renderMem() {
       ? memKeyCardsHtml(g.items, _memBelief)
       : ((owner && isGroup(owner) && g.items.some(m => m && m.who))
         ? memBodyByWho(g.items)
-        : (g.items.map(m => memItemHtml(m)).join('') || '<div class="sys-line">她还没记住什么。</div>'));
+        : (g.items.map(m => memItemHtml(m)).join('') || '<div class="sys-line">角色还没记住什么。</div>'));
     return `<div class="mem-group${open ? ' open' : ''}" data-cid="${esc(g.id)}">`
       + `<button class="fold-head sub" data-head="1"><span>${esc(g.name)}</span>`
       + `<em class="fold-num">${num}</em><i class="fold-arrow">▾</i></button>`

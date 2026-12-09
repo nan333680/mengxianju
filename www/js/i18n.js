@@ -582,8 +582,8 @@ const EXTRA_ZH = {
   '可以主动提起的旧事：': 'Old thread she may reopen:',
   // v0.5.3.7 绝对指令（附加功能里那条比软件规则还高的死命令）
   '绝对指令': 'Absolute command',
-  '她必须照这个来。会盖掉软件的写法规则和人设 —— 写歪了算你的，点 ✕ 随时撤。':
-    'She must follow this. It overrides every writing rule and her persona — if it goes wrong, that is on you. Tap ✕ to remove.',
+  '角色必须照这个来。会盖掉软件的写法规则和人设 —— 写歪了算你的，点 ✕ 随时撤。':
+    'The character must follow this. It overrides every writing rule and the persona — if it goes wrong, that is on you. Tap ✕ to remove.',
   '这一条是在你挂的绝对指令下写的': 'Written under your absolute command',
   '台词之外的描写写多长（上限）': 'Narration length (cap)',
   // v0.5.7 检查更新（关于页）。这几条都是代码里 t() 出来的，
@@ -673,13 +673,13 @@ const BY_ZH = {
   '连写 2 段': '2 segments total',
   '连写 3 段': '3 segments total',
   '连写 4 段': '4 segments total',
-  '每一段都是独立请求、分别计费。只有想让她不用你再点「继续」时才开。': 'Each segment is a separate request and bills separately. Turn this on only if she should keep writing without another tap.',
+  '每一段都是独立请求、分别计费。只有想让角色不用你再点「继续」时才开。': 'Each segment is a separate request and bills separately. Turn this on only if the character should keep writing without another tap.',
   // ⚠️ v0.5.0.1：剧情卡弹窗里剩下的中文。
   //    静态标注靠 applyI18n 的兜底扫（扫文本节点、命中词典才换），
   //    动态的是 app.js 里 sc(…) 拼出来的 —— 两边都查这张表。
   '这段剧情往哪走': 'Where this story is going',
-  '写出方向，她自己往下演；不用写台词，也不用写完整大纲。':
-    'Write the direction and she plays it out; no lines, no full outline needed.',
+  '写出方向，角色自己往下演；不用写台词，也不用写完整大纲。':
+    'Write the direction and the character plays it out; no lines, no full outline needed.',
   '只注入当前这一段': 'Only the current beat is injected',
   '—— 后面几段不进提示词，也不会被要求一次演完。':
     '— the later beats never enter the prompt and are not asked to be acted out at once.',
@@ -751,8 +751,8 @@ const BY_ZH = {
   '先勾上「这一场算正史」': 'Tick "this scene is canon" first',
   '会写成待确认的记忆，去「已记住的事」里确认':
     'Saved as a pending memory - confirm it under Things she remembers',
-  '你在场：你自己那句由你写，她、旁白、临时人物由模型写。模型不替你说话。':
-    'You are in the scene: you write your own lines; she, the narration and the temporary people are written by the model. It never speaks for you.',
+  '你在场：你自己那句由你写，角色、旁白、临时人物由模型写。模型不替你说话。':
+    'You are in the scene: you write your own lines; the character, the narration and the temporary people are written by the model. It never speaks for you.',
   '你不在场：你输入的是导演指令（不进正文、不进记忆），正文里不出现「你」。':
     'You are not in the scene: what you type is a direction (never part of the prose or memory), and the prose never says you.',
   '你在场，模型可以先替你说；你一开口就接手。':
@@ -915,8 +915,8 @@ const BY_ZH = {
   '长期': 'Long-term',
   '建议拆开': 'Split suggested',
   '自定义': 'Custom',
-  '她以为': 'She assumes',
-  '她以为（不一定真）': 'What she assumes (not necessarily true)',
+  '角色以为': 'The character assumes',
+  '角色以为（不一定真）': 'What the character assumes (not necessarily true)',
   '算数': 'Counts',
   '已被取代': 'Superseded',
   '已过期': 'Expired',
@@ -936,11 +936,11 @@ const BY_ZH = {
   '没归槽的': 'No slot',
   '模型没归槽，不会自动顶替': 'No slot from the model, so it replaces nothing',
   '这一条现在没有在用的说法。': 'Nothing in use at this slot right now.',
-  '模型拿不准的先落在这儿，不进提示词。收下才会进她的脑子。':
-    'Whatever the model was unsure of lands here and stays out of the prompt. Keep it and she remembers it.',
-  '没有待确认的。她自动记下都够确定，不用你操心。':
-    'Nothing pending. Everything she noted on her own was clear enough.',
-  '她还没记住什么。': 'She has not remembered anything yet.',
+  '模型拿不准的先落在这儿，不进提示词。收下才会进角色的脑子。':
+    'Whatever the model was unsure of lands here and stays out of the prompt. Keep it and the character remembers it.',
+  '没有待确认的。角色自动记下都够确定，不用你操心。':
+    'Nothing pending. Everything the character noted on its own was clear enough.',
+  '角色还没记住什么。': 'The character has not remembered anything yet.',
   '已删除的角色': 'Deleted character',
   '怎么拆': 'How',
   '拆': 'Split',
@@ -956,7 +956,7 @@ const BY_ZH = {
   '天之后不再记着': 'onwards — stop remembering',
   '第': 'Day',
   '为止（留空 = 那一天过完）': 'until then (empty = the whole day)',
-  '收下了，下一轮起她会记得': 'Kept — she remembers it from the next turn',
+  '收下了，下一轮起角色会记得': 'Kept — the character remembers it from the next turn',
   '没记这条（在「已删除」里还能撤回）': 'Not kept (you can undo it under Deleted)',
   '那条已经不在这一屏（可能归档了，或在另一条线上）':
     'That message is not on this screen (archived, or on another branch)',
@@ -975,17 +975,17 @@ const BY_ZH = {
     'The persona, the chat history and the rolling summary are always there; they are not listed one by one.',
   // 记忆为什么被选进来的说法（mempick.js 的 KIND_WHY）与没进来的原因
   '你钉住的': 'pinned by you',
-  '她想做但还没做到': 'what she wants but has not done',
+  '角色想做但还没做到': 'what the character wants but has not done',
   '两人关系': 'between the two of you',
   '当前状态': 'current state',
   '最近发生的': 'happened recently',
-  '她以为的': 'what she assumes',
+  '角色以为的': 'what the character assumes',
   '较早的事实': 'older facts',
   '只在小说里用': 'scenes only',
   '不在这条故事线上': 'not on this branch',
   '预算不足': 'out of budget',
-  '别人的私事，她不知道': "someone else's business — she does not know",
-  '她进群之前的事': 'before she joined the group',
+  '别人的私事，角色不知道': "someone else's business — the character does not know",
+  '角色进群之前的事': 'before the character joined the group',
   // 时间线那张图里「类型 · 状态」是拼成整串塞进一个 span 的，所以组合也得登记。
   '事件 · 已过期': 'Event · expired',
   '事实 · 已过期': 'Fact · expired',
@@ -1009,7 +1009,7 @@ const BY_ZH = {
   '他身体怎么样': 'How his body is',
   '他跟她算什么': 'What they are to each other',
   '他怎么称呼她': 'What he calls her',
-  '她眼下想做什么': 'What she wants to do now',
+  '角色眼下想做什么': 'What the character wants to do now',
 };
 
 let _lang = 'zh';       // 实际生效的（'zh' / 'en'）
@@ -1088,7 +1088,7 @@ const ZH = {
   'about.title': '关于',
   // 记忆条目里的原话（v0.5.3.7 修主客对调时加）
   '原话：': '原话：',
-  '她当时的原话：': '她当时的原话：',
+  '角色当时的原话：': '角色当时的原话：',
 };
 export function t(key) {
   const m = _lang === 'en' ? MAP.en : ZH;

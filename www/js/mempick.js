@@ -38,7 +38,7 @@ export function defaultMemoryTokens(text) {
 // 最近的 event → 较早的 fact。belief 排在 fact 前面一点：她自己的误解比世界事实
 // 更容易说错，宁可不进也别让模型把误解当事实讲。
 const KIND_ORDER = { goal: 0, promise: 1, relationship: 1, state: 2, event: 3, item: 4, belief: 5, fact: 6 };
-const KIND_WHY = { goal: '她想做但还没做到', promise: '她答应过的事', relationship: '两人关系', state: '当前状态', event: '最近发生的', item: '物品', belief: '她以为的', fact: '较早的事实' };
+const KIND_WHY = { goal: '角色想做但还没做到', promise: '她答应过的事', relationship: '两人关系', state: '当前状态', event: '最近发生的', item: '物品', belief: '角色以为的', fact: '较早的事实' };
 
 // 小说模式（v0.5.2.5）单独一套顺序：写一场戏要的是【此刻的张力】，
 // 不是编年史。event 排到最后、belief / item 提到前面 ——

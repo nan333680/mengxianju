@@ -275,7 +275,7 @@ t('事实卡视图里才露出「她以为」开关', kc.swHidden === false, kc.
 await page.evaluate(() => { const b = document.getElementById('mem-belief-on'); if (b) { b.checked = true; b.onchange(); } });
 await sleep(600);
 const kb = await page.evaluate(() => { const box = document.getElementById('mem-groups'); return box ? box.textContent : ''; });
-t('勾上之后「她以为」单独成节', kb.indexOf('她以为（不一定真）') >= 0, '');
+t('勾上之后「角色以为」单独成节', kb.indexOf('角色以为（不一定真）') >= 0, '');
 t('推断的那条出现在那一节里', kb.indexOf('他大概不会骗她') >= 0, '');
 await page.evaluate(() => { const b = document.getElementById('mem-view-list'); if (b) b.click(); });
 await sleep(300);

@@ -280,10 +280,10 @@ t('inj.psy 有 by（卡在哪）', /by:\s*_cut\(psyDir\.blockedBy/.test(appSrc))
 t('runDirector 收到了 plot', /plot:\s*_cmds\.filter\(c => c\.k === 'plot'/.test(appSrc));
 // 存进 inj 不等于用户看得见 —— 面板不渲染的话，第 0 步等于白做。
 t('面板外层条件里有 psy.gl（只给 goal 不给 reading 也要显示）', /if \(psy && \(psy\.rd \|\| psy\.gl/.test(appSrc));
-t('面板真的渲染了「这一轮她想」', /if \(psy\.gl\)/.test(appSrc) && appSrc.indexOf('这一轮她想：') >= 0);
+t('面板真的渲染了「这一轮角色想」', /if \(psy\.gl\)/.test(appSrc) && appSrc.indexOf('这一轮角色想：') >= 0);
 t('面板显示 urgency 和 blockedBy', appSrc.indexOf('psy.ur') >= 0 && appSrc.indexOf('psy.by') >= 0);
 const i18nSrc = fs.readFileSync(R + '/www/js/i18n.js', 'utf8');
-t('i18n 补了三条新文案', i18nSrc.indexOf("'这一轮她想：'") >= 0 && i18nSrc.indexOf("'（很急）'") >= 0 && i18nSrc.indexOf("'但 '") >= 0);
+t('i18n 补了三条新文案', i18nSrc.indexOf("'这一轮角色想：'") >= 0 && i18nSrc.indexOf("'（很急）'") >= 0 && i18nSrc.indexOf("'但 '") >= 0);
 
 if (errs.length) console.log('\n（页面报错 ' + errs.length + ' 条，仅供参考）\n  ' + errs.slice(0, 3).join('\n  '));
 console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');

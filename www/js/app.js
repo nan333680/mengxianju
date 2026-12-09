@@ -2793,7 +2793,7 @@ function msgHtml(m, depth = 0) {
   const _mInj = isMe ? null : turnInjOf(m);
   const WW = (_mInj && _mInj.psy && Array.isArray(_mInj.psy.wd)) ? _mInj.psy.wd : null;
   if (WW && WW.length) {
-    inner += '<details class="ww"><summary>' + esc(tt('她没说出口')) + ' · ' + WW.length + '</summary>'
+    inner += '<details class="ww"><summary>' + esc(tt('角色没说出口')) + ' · ' + WW.length + '</summary>'
       + WW.map(x => '<div class="ww-row">' + esc(x) + '</div>').join('')
       + '</details>';
   }
@@ -3526,7 +3526,7 @@ async function showMsgMenu(el) {
   // 「这一轮用了什么」里根本看不到它们，而 psychePrompt 每轮都在喂这两段。
   // 于是「她认定了一件我没说过的事，之后每轮都绕着它走」就完全无解：
   // 用户连这条东西【存在】都看不见，更别提删掉。这一项是唯一的口子。
-  if (!isMe) acts.push({ k: 'psyledger', t: '她心里的账' });
+  if (!isMe) acts.push({ k: 'psyledger', t: '角色心里的账' });
   if (isArchived) {
     // 归档的消息【不给】编辑重发 / 从这里重聊：那两条的语义是「删掉这条之后的一切」，
     // 而归档不在当前时间线上，算下去会删错一大片。只给安全的两项。
@@ -13250,20 +13250,20 @@ async function showInj(inj, host) {
   //    只判 rd 的话整块都不显示 —— 用户翻「这一轮用了什么」正好什么都看不到。
   if (psy && (psy.rd || psy.gl || (psy.wd && psy.wd.length))) {
     const rows = [];
-    if (psy.rd) rows.push('<div class="inj-row">' + esc(tt('她从这一下里读到的：')) + esc(psy.rd) + '</div>');
+    if (psy.rd) rows.push('<div class="inj-row">' + esc(tt('角色从这一下里读到的：')) + esc(psy.rd) + '</div>');
     // 这一轮她想干什么 / 多急 / 卡在哪（v0.5.7.1）。
     // 这三样从 0.5.3.6 起就一直在算，但从来没进过 inj，所以「她为什么一直问同一件事」
     // 查了很久都没有落点 —— 翻面板只能看见「她怎么读的」和「她打算怎么做」，看不见「她想要什么」。
     if (psy.gl) {
-      rows.push('<div class="inj-row">' + esc(tt('这一轮她想：')) + esc(psy.gl)
+      rows.push('<div class="inj-row">' + esc(tt('这一轮角色想：')) + esc(psy.gl)
         + (Number(psy.ur) >= 0.6 ? esc(tt('（很急）')) : '')
         + (psy.by ? ' —— ' + esc(tt('但 ')) + esc(psy.by) : '') + '</div>');
     }
-    if (psy.mv) rows.push('<div class="inj-row">' + esc(tt('这一轮她打算：')) + esc(tt(MOVE_NAME[psy.mv] || psy.mv)) + '</div>');
+    if (psy.mv) rows.push('<div class="inj-row">' + esc(tt('这一轮角色打算：')) + esc(tt(MOVE_NAME[psy.mv] || psy.mv)) + '</div>');
     if (psy.cb) rows.push('<div class="inj-row">' + esc(tt('可以主动提起的旧事：')) + esc(psy.cb) + '</div>');
-    secs.push('<h4 class="inj-h">' + esc(tt('这一轮她心里')) + '</h4>' + rows.join(''));
+    secs.push('<h4 class="inj-h">' + esc(tt('这一轮角色心里')) + '</h4>' + rows.join(''));
     if (psy.wd && psy.wd.length) {
-      secs.push('<h4 class="inj-h">' + esc(tt('她没说出口的')) + esc(tt('（' + psy.wd.length + ' 条）')) + '</h4>'
+      secs.push('<h4 class="inj-h">' + esc(tt('角色没说出口的')) + esc(tt('（' + psy.wd.length + ' 条）')) + '</h4>'
         + psy.wd.map(t => '<div class="inj-row">「' + esc(t) + '」</div>').join(''));
     }
   }
@@ -13273,7 +13273,7 @@ async function showInj(inj, host) {
   if (inj.inner) {
     const il = String(inj.inner).split('\n').map(x => x.trim()).filter(Boolean);
     if (il.length) {
-      secs.push('<h4 class="inj-h">' + esc(tt('她脑子里')) + '</h4>'
+      secs.push('<h4 class="inj-h">' + esc(tt('角色脑子里')) + '</h4>'
         + il.map(t => '<div class="inj-row">' + esc(t) + '</div>').join(''));
     }
   }
@@ -13308,7 +13308,7 @@ async function showInj(inj, host) {
       }
     }
     if (inj.poseFail) {
-      rows.push('<i class="inj-why">' + esc(tt('这一轮没记成 —— 请求超时或没连上，不是她忘了。')) + '</i>');
+      rows.push('<i class="inj-why">' + esc(tt('这一轮没记成 —— 请求超时或没连上，不是角色忘了。')) + '</i>');
     }
     secs.push('<h4 class="inj-h">' + esc(tt('角色此刻')) + '</h4>' + rows.join(''));
   }
@@ -13431,11 +13431,11 @@ async function showPsycheLedger(m, host) {
   // 只列【长期】那几类。情绪/身体/火气是按轮次衰减的，删它们没意义 ——
   // 真正会「绕不出去」的是这几张只增不减的清单。
   const GROUPS = [
-    { f: 'beliefs', t: '她认定的事' },
-    { f: 'secrets', t: '她瞒着的事' },
-    { f: 'boundaries', t: '她的底线' },
-    { f: 'grudges', t: '她还没消的气' },
-    { f: 'openLoops', t: '她还没问出口的' }
+    { f: 'beliefs', t: '角色认定的事' },
+    { f: 'secrets', t: '角色瞒着的事' },
+    { f: 'boundaries', t: '角色的底线' },
+    { f: 'grudges', t: '角色还没消的气' },
+    { f: 'openLoops', t: '角色还没问出口的' }
   ];
   const secs = [];
   for (const g of GROUPS) {
@@ -13450,8 +13450,8 @@ async function showPsycheLedger(m, host) {
 
   const ledHtml = (secs.length
     ? secs.join('')
-    : '<p class="hint-text">' + esc(tt('她心里现在什么都没记着。')) + '</p>')
-    + '<p class="hint-text">' + esc(tt('删掉一条，她以后就不会再主动想起这件事 —— 只影响她心里的状态，聊天记录不动。')) + '</p>';
+    : '<p class="hint-text">' + esc(tt('角色心里现在什么都没记着。')) + '</p>')
+    + '<p class="hint-text">' + esc(tt('删掉一条，角色以后就不会再主动想起这件事 —— 只影响角色心里的状态，聊天记录不动。')) + '</p>';
 
   // ── R4：宿主模式（桌面端右栏）──
   // 和 showInj 一样：内容是内容，装箱是装箱。有 host 就不碰 #modal。
@@ -13478,7 +13478,7 @@ async function showPsycheLedger(m, host) {
   }
 
   const box = $('modal');
-  $('modal-title').textContent = tt('她心里的账');
+  $('modal-title').textContent = tt('角色心里的账');
   $('modal-text').innerHTML = ledHtml;
   $('modal-ok').textContent = tt('知道了');
   $('modal-cancel').classList.add('hidden');
@@ -20494,7 +20494,7 @@ function openMemEditor(memId, charId) {
     // 改正文的时候最容易把「我」和「你」调个个儿，手上有个原话就不会。
     const qEdit = String((m && m.quote) || '').replace(/\s+/g, ' ').trim();
     $('modal-text').innerHTML =
-      (qEdit ? '<p class="hint-text" style="margin:0 0 8px">' + esc(tt('她当时的原话：')) + '「' + esc(qEdit) + '」</p>' : '')
+      (qEdit ? '<p class="hint-text" style="margin:0 0 8px">' + esc(tt('角色当时的原话：')) + '「' + esc(qEdit) + '」</p>' : '')
       + '<p><textarea id="mem-edit-text" rows="4" style="width:100%;resize:vertical"></textarea></p>'
       + '<p style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
       + '<select id="mem-edit-kind" style="flex:1 1 46%">' + kindOpts + '</select>'

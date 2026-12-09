@@ -85,7 +85,7 @@ const EN = {
   'about.title': 'About',
   // 记忆条目里的原话（v0.5.3.7）
   '原话：': 'Exact words: ',
-  '她当时的原话：': 'What she actually heard: ',
+  '角色当时的原话：': 'What the character actually heard: ',
   'about.license': 'License',
   'about.repo': 'Source code',
   'about.contact': 'Contact',
@@ -531,10 +531,10 @@ const EXTRA_ZH = {
   "✅ 对得上": "✅ OK",
   // v0.5.3.6 Psyche v1：判断层的展示（检查器「这一轮她心里」+ 气泡内「她没说出口」折叠）。
   // 这些是【判断痕迹】，不是聊天内容 —— 英文也照这个口径译，不要用口语化说法。
-  '她没说出口': 'Unsaid',
-  '她没说出口的': 'Unsaid',
-  '她脑子里': 'Inside her head',
-  '这一轮她心里': 'Inside her this turn',
+  '角色没说出口': 'Unsaid',
+  '角色没说出口的': 'Unsaid',
+  '角色脑子里': 'Inside the head of the character',
+  '这一轮角色心里': 'Inside the character this turn',
   // v0.5.5.4：检查器新增的一段（她这一轮本来在做的事，见 app.js 的 inj.life）。
   // 不登记的话英文界面下这一段标题会漏成中文 —— i18n-report 扫不到动态拼接的串。
   //
@@ -546,8 +546,16 @@ const EXTRA_ZH = {
   '角色此刻': 'Where the character is now',
   '这一轮是判断层顺手记的（状态卡片没记成）。':
     'Recorded by the judgement pass this turn — the state card did not come back.',
-  '这一轮没记成 —— 请求超时或没连上，不是她忘了。':
+  '这一轮没记成 —— 请求超时或没连上，不是角色忘了。':
     'Not recorded this turn — the request timed out or did not connect. This is not the character forgetting.',
+  '角色心里的账': 'What the character is holding on to',
+  '角色认定的事': 'What the character believes',
+  '角色瞒着的事': 'What the character is hiding',
+  '角色的底线': 'Lines the character will not cross',
+  '角色还没消的气': 'Grudges the character still holds',
+  '角色还没问出口的': 'Questions the character has not asked',
+  '角色心里现在什么都没记着。': 'The character is not holding on to anything right now.',
+  '删掉一条，角色以后就不会再主动想起这件事 —— 只影响角色心里的状态，聊天记录不动。': 'Delete one and the character stops bringing it up — this only changes what is inside the character, the chat stays untouched.',
   // v0.5.8.5：「编辑作息表」入口那行没改动过时的显示。
   '默认': 'Default',
   '这是软件按时段配的处境，不是角色卡的设定。要改去「角色自己的生活」。':
@@ -566,9 +574,9 @@ const EXTRA_ZH = {
   // 不登记的话英文界面下这段话会漏成中文（i18n-report 扫不到代码里的拼串）。
   '这一版没有写入记录 —— 它是在「每个版本各记一份」之前生成的。切回最新那一版还能看到。':
     'No record was written for this version — it predates per-version records. Switch back to the latest version to see it.',
-  '她从这一下里读到的：': 'What she read from it:',
-  '这一轮她打算：': 'What she means to do:',
-  '这一轮她想：': 'What she wants this turn:',
+  '角色从这一下里读到的：': 'What the character read from it:',
+  '这一轮角色打算：': 'What the character means to do:',
+  '这一轮角色想：': 'What the character wants this turn:',
   '（很急）': ' (urgent)',
   '但 ': ' — but ',
   '可以主动提起的旧事：': 'Old thread she may reopen:',

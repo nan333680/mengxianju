@@ -550,9 +550,9 @@ const ww = await page.evaluate(() => {
   const rows = Array.from(document.querySelectorAll('#messages .msg:not(.me) .ww .ww-row')).map(e => e.textContent.trim());
   return { n: els.length, open: els.length ? els[0].open : null, summary: els.length ? (els[0].querySelector('summary') || {}).textContent : '', rows };
 });
-t('★ 气泡里出现「她没说出口」折叠', ww.n >= 1, JSON.stringify(ww));
+t('★ 气泡里出现「角色没说出口」折叠', ww.n >= 1, JSON.stringify(ww));
 t('默认是收起的（它不是聊天内容）', ww.open === false, String(ww.open));
-t('summary 带上条数', String(ww.summary || '').includes('她没说出口') && String(ww.summary || '').includes('1'), ww.summary);
+t('summary 带上条数', String(ww.summary || '').includes('角色没说出口') && String(ww.summary || '').includes('1'), ww.summary);
 t('展开里就是那句没说出口的话', ww.rows.length === 1 && ww.rows[0] === '其实我昨天等到很晚', JSON.stringify(ww.rows));
 
 console.log('— 10. 端到端：第二轮才带上「这会儿的状态」—');
@@ -670,7 +670,7 @@ await sleep(900);
 await page.evaluate(() => { const m = document.querySelector('.msg-menu [data-more]'); if (m) m.click(); });
 await sleep(300);
 const ledgerBtn = await page.evaluate(() => !!document.querySelector('.msg-menu [data-k="psyledger"]'));
-t('长按菜单里有「她心里的账」', ledgerBtn === true);
+t('长按菜单里有「角色心里的账」', ledgerBtn === true);
 await page.evaluate(() => { const b = document.querySelector('.msg-menu [data-k="psyledger"]'); if (b) b.click(); });
 await sleep(600);
 const panel = await page.evaluate(() => {
@@ -683,7 +683,7 @@ const panel = await page.evaluate(() => {
   };
 });
 t('面板打开了', panel.open === true);
-t('标题是「她心里的账」', panel.title.includes('她心里的账'), panel.title);
+t('标题是「角色心里的账」', panel.title.includes('角色心里的账'), panel.title);
 t('★ 面板里看得见那条「认定」（原来界面上一节都没有）',
   panel.text.includes('那杯茶我掺了自己的东西'), panel.text.slice(0, 120));
 t('★ 面板里也看得见那条「瞒着的事」',

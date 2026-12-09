@@ -149,7 +149,7 @@ const EXTRA_ZH = {
   "表达方式": "Expression",
   "跟随全局": "Follow global",
   "这个群用自己的表达方式（不勾 = 跟随 ⚙ 全局那份）": "This group uses its own expression (unchecked = follow the global one in ⚙)",
-  "回复长度（只管说出口的话）": "Reply length (what she actually says)",
+  "回复长度": "Reply length",
   "很短": "Very short",
   "短": "Short",
   "中等": "Medium",

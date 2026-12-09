@@ -415,6 +415,7 @@ const EXTRA_ZH = {
   "不写进人设": "Not written into the persona",
   "下一条回复立刻生效": "Takes effect on the next reply",
   "当前场景：无": "Current scene: none",
+  "当前场景：无（角色按人设和上下文自己判断）": "Current scene: none (the character judges from its own persona and the context)",
   "保存并应用": "Save and apply",
   "应用到其他角色": "Apply to other characters",
   "全选": "Select all",

@@ -1225,7 +1225,9 @@ function renderSceneCur(st) {
   const el = $('scene-cur');
   if (!el) return;
   const t = String(st || '').trim();
-  el.textContent = t ? ('当前场景：' + t) : '当前场景：无（她按人设和上下文自己判断）';
+  // 走 tt()（施工单第 4 条）：原来这行是硬编码中文，英文用户一直看中文。
+  // 「她按人设…」→「角色按人设…」：角色可能是男性，写死「她」等于替角色认了性别。
+  el.textContent = t ? (tt('当前场景：') + t) : tt('当前场景：无（角色按人设和上下文自己判断）');
 }
 
 function openSceneEditor() {

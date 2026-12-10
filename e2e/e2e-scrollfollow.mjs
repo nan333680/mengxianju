@@ -163,6 +163,14 @@ const s5 = await snap();
 t('跟随状态下输出结束仍在底部', s5.dist < 40, 'dist=' + s5.dist);
 t('跟随状态下不显示按钮', s5.btnHidden === true, JSON.stringify(s5.btnHidden));
 
+// 0.5.9.17：出场动画播完之后 .fresh 必须被摘掉。
+// 不摘的后果不是"多一个 class"—— .fresh 带 animation-fill-mode: both，
+// 这条消息会【一直】挂着 msgIn 那段动画，安卓 WebView 在滚动重建合成层时
+// 会把它从头再播一遍，表现就是用户报的「滚动时头像往下弹一下还闪」。
+await sleep(400);
+const freshLeft = await page.evaluate(() => document.querySelectorAll('.msg.fresh').length);
+t('出场动画播完后 .fresh 被摘掉了', freshLeft === 0, '还剩 ' + freshLeft + ' 条');
+
 console.log('=== 长文本完整性（full 落库，不经补帧） ===');
 const lastMsg = await page.evaluate(async (cid) => {
   const d = await import('/js/db.js');

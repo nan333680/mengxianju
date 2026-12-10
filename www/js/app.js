@@ -3235,7 +3235,21 @@ function scheduleChain(ms, run) {
 
 /** 给刚追加的那条消息打上出场动画标记（全量重绘时不打） */
 function markFresh(el) {
-  if (el) el.classList.add('fresh');
+  if (!el) return;
+  el.classList.add('fresh');
+  // ⚠️ 动画播完必须摘掉（0.5.9.17，用户报的「输出时跟着往下滚，头像会向下弹一下还闪」）。
+  //
+  // 起因：.fresh 带着 animation-fill-mode: both，所以这条消息会【一直】挂着
+  //   msgIn 那段动画（from 是 translateY(22px) scale(.94)）。正常情况动画早播完了、
+  //   看不出什么；但安卓 WebView 在滚动导致合成层重建时会把动画从头再播一遍 ——
+  //   表现就是滚动过程中整条消息连着头像往下弹一下再淡入。用户看到的
+  //   「Q 弹一半还闪」就是这个。
+  //
+  // ⚠️ 不能只靠 animationend：prefers-reduced-motion 下动画是 none，它永远不触发，
+  //    class 就会一直留着（那种设置下虽然不会重播，但别留脏状态）。
+  //    所以再挂一个兜底定时器，600ms 比 .28s 的动画长得多。两个都幂等。
+  el.addEventListener('animationend', () => el.classList.remove('fresh'), { once: true });
+  setTimeout(() => el.classList.remove('fresh'), 600);
 }
 
 // ⚠️ v1.21.39 修（复审第二轮 #3）：生成中【不许】做纯视觉重绘。
@@ -10134,6 +10148,8 @@ let namedInText = false;
         const _why = _echo ? '提示词复述'
           : (bad.length ? '命中万能动作 ' + bad.join(' / ') : '缺星号那一层');
         console.warn('[重写] ' + _why + ' —— 要求重写一次');
+        // 原稿字数：采用/放弃时都要和重写版比一比，不然「跑了几次都白跑」看不出来。
+        const _origLen = full.length;
         // 0.5.9.16（Q3 后半）：这一两秒里内容还会整条换掉，得让用户看出来。
         // R32 的施工要求原话：「第二趟运行期间，气泡状态要明确是【正在重写】，
         // 不能停在【看起来已经写完了】」。以前这里什么都不做 —— 用户看到的是
@@ -10204,10 +10220,15 @@ let namedInText = false;
             //    正好就是用户说的「先出一遍、消失、再出一遍」。气泡全程只留三个点。
             innerMiss.delete(myCharId);
             console.warn('[重写] 采用重写版（' + full.length + ' 字）');
+            dlog('rewrite', '采用重写版', { 原稿: _origLen, 重写: full.length, 字数差: full.length - _origLen });
           } else {
             if (_needInner) innerMiss.set(myCharId, _miss + 1);
             console.warn('[重写] 重写版仍不合格或为空，保留原样'
               + (_needInner ? '（缺星号那一层已连续 ' + (_miss + 1) + ' 次没补到）' : ''));
+            dlog('rewrite', '放弃重写，保留原版', {
+              原稿: _origLen, 重写: full.length, 触发原因: _why,
+              不合格: { 截断: !okFn, 空白: !okTxt, 模板: !okTpl, 复述: !okLeak, 缺内心层: !okInner },
+            });
           }
         } catch (e) {
           // ⚠️ 只有【首版本身没写完】才把中断往上抛（0.5.3.4 复查）。
@@ -24205,7 +24226,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.16';
+const WEB_VERSION_FALLBACK = '0.5.9.17';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

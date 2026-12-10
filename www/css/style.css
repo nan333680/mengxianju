@@ -139,7 +139,14 @@ body{
      本地 stretch 照旧发生（MDN：contain「Bounce effects may still occur」）。 */
   overscroll-behavior:none;
 }
-.msg{ display:flex; gap:8px; align-items:flex-end; max-width:100%; }
+/* 头像顶部对齐（0.5.9.18，用户报的「输出时往下滚，头像往下弹一半还闪」）。
+   ⚠️ 这里原来是 align-items:flex-end —— 头像贴着气泡【底边】。
+      流式输出时气泡每帧都在长高，底边一路往下推，头像就被顶着走；
+      同一帧里 scrollBottom() 又把视口拽到底，两个动作打架，看起来就是
+      头像自己往下弹一下又弹回来。气泡里的字一直在变，所以只有头像显眼。
+      改成 flex-start 之后头像贴着气泡【顶边】，气泡只往下长、顶边不动 —— 头像就稳了。
+      这么做也和应用里其它列表一致：QQ / 微信都是头像和消息顶部齐平。 */
+.msg{ display:flex; gap:8px; align-items:flex-start; max-width:100%; }
 /* 新消息出场：轻微上滑淡入。只给刚追加的那条打 .fresh ——
    全量重绘（切角色 / 重新生成）时不给，否则几十条会一起飞进来。 */
 .msg.fresh{ animation:msgIn .28s cubic-bezier(.22,1,.36,1) both; }

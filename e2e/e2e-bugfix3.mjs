@@ -42,7 +42,13 @@ const src = readCode(WWW + '/js/app.js');
 
 console.log('=== 1. 天气识别不再被单字误判（实测判定）===');
 // 把天气规则从源码里抠出来，在页面里跑（detectClock 依赖模块内变量，够不到）
-const rulesSrc = src.slice(src.indexOf('const weatherRules'), src.indexOf('let day = clockState.day'));
+// ⚠️ 0.5.9.14 重写了 detectClock，原来拿 'let day = clockState.day' 当终点标记 ——
+//    那行已经不存在（现在是 'let day = Number(clockState.day) || 1'），indexOf 返回 -1，
+//    slice 直接把大半个文件塞进来，再 eval 就炸成 "Illegal return statement"。
+//    这里改成只截 weatherRules 这个数组本身：后面的 lastOf / 跨天判定本来也不该进 eval。
+const _wStart = src.indexOf('const weatherRules');
+const _wEnd = src.indexOf('];', _wStart);
+const rulesSrc = src.slice(_wStart, _wEnd + 2);
 const cases = await page.evaluate((rulesCode) => {
   const fn = new Function('rules', 'scan', `
     let weather = null;

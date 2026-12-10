@@ -189,7 +189,12 @@ async function say(text) {
     await sleep(100);
   }
   await sleep(400);
-  const h = await page.evaluate(() => window.__hits.chat);
+  // ⚠️ 只取【正文流式请求】（0.5.9.19 修）
+  //    0.5.9.8 起每轮还会多发一次非流式的节奏判断（estimateClockBeat），
+  //    它在收尾 1.2 秒后才发 —— 正好落在 send 返回之后的窗口里。原来取「最后一个请求」，
+  //    于是有时候拿到的是那段 CLOCK_BEAT_PROMPT（233 字），提示词断言就整片错。
+  //    这个测试本来要的就是正文那一条，按流式过滤才是它想取的东西。
+  const h = await page.evaluate(() => window.__hits.chat.filter(b => b && b.stream === true));
   return h.length ? h[h.length - 1] : null;
 }
 const sysOf = (b) => b ? (b.messages || []).map(m => m.content || '').join('\n') : '';

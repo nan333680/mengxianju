@@ -134,12 +134,20 @@ const clock = await page.evaluate(async (cid) => {
 }, CID);
 console.log('   发之后库里存的时钟: ' + JSON.stringify(clock));
 t('日期推进到第 2 天（这条本来就该走）', !!clock && clock.day === 2, JSON.stringify(clock));
-t('钟点没丢（hour 还是 9）', !!clock && clock.hour === 9, JSON.stringify(clock));
-t('分钟没丢（minute 还是 30）', !!clock && clock.minute === 30, JSON.stringify(clock));
+// ⚠️ 0.5.9.14 起「跳天时把钟点按新时段对齐」（施工单闸 4）。
+//    旧断言写的是「hour 还是 9 / minute 还是 30」—— 那是旧行为：只改 day，钟点原地不动。
+//    它的后果正是时间条显示成「第 2 天 · 早上 09:30」：时段说早上、钟点却是九点半，
+//    用户看到的就是自相矛盾的一行。
+//    这条测试真正要守的是 v0.4.0 那个 bug —— 应用时间跳变时不能把 hour/minute 整个冲掉
+//    （当时是 clockState = tick 整个替换，hour 变 undefined，时间条上的时分当场消失）。
+//    所以判据改成「字段还在、且落在 morning 区间的起点」，「不是 undefined」这层没变。
+t('钟点没丢，且对齐到早上起点（5 点）', !!clock && clock.hour === 5, JSON.stringify(clock));
+t('分钟归零（跳天不保留旧分钟）', !!clock && clock.minute === 0, JSON.stringify(clock));
 t('locked 没丢（还在对象里，且是 false）', !!clock && clock.locked === false, JSON.stringify(clock));
 const barAfter = await page.$eval('#chat-clock', el => el.textContent);
 console.log('   发之后顶部时间条: ' + JSON.stringify(barAfter));
-t('顶部时间条上 09:30 还在（用户看得见的那个现象）', barAfter.includes('09:30'), barAfter);
+t('顶部时间条跟着变成「第 2 天 早上 05:00」（用户看得见的那个现象）',
+  barAfter.includes('05:00') && barAfter.includes('第 2 天'), barAfter);
 
 console.log('');
 console.log('JS 错误: ' + (errs.length ? errs.join(' | ') : '无'));

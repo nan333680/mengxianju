@@ -863,6 +863,10 @@ input + .hint-text{ margin-top:8px; }
 
 /* ===== 消息上的 token 用量 ===== */
 .t .tk{ margin-left:0; color:var(--fg3); opacity:.75; font-size:10.5px; white-space:nowrap; }
+/* 这一轮剧情时间往前走了多少（0.5.9.8）。和用量角标同一行、同一套字号，
+   前缀 ⏱ 把它和 ↑↓ 用量区分开 —— 两者说的都是「这一轮发生了什么」，放一起看最省地方。 */
+.t .dt-chip{ margin-left:0; color:var(--fg3); opacity:.75; font-size:10.5px; white-space:nowrap; }
+.msg.me .bub .t .dt-chip{ color:rgba(255,255,255,.75); opacity:1; }
 .t .tk i{ font-style:normal; color:var(--pri2); }
 
 /* ===== 附加功能标记（打过标签发出去的那条消息）=====

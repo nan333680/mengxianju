@@ -177,6 +177,21 @@ const DEFAULTS = {
   // 0 = 写完一段就停（默认）。2–4 = 这一段落完之后，接着自己再往下写几段。
   // ⚠️ 每一段都是一次完整请求、都是 6K 起的 max_tokens —— 默认必须是 0。
   epicChain: 0,
+  // —— 剧情时间小步推进（0.5.9.8）——
+  // 每轮回复后问一次模型「这一个回复在剧情里属于哪种节奏」，把结果累加进时间条。
+  // 要解决的是用户报的「时间推进没用」：旧实现只认「第二天」这种跨天词，
+  // 而真实对话每轮只走几十秒到几分钟，永远够不到那个阈值 —— 于是时间条整天不动。
+  //
+  // ⚠️ 默认【开】，但它有三道前置门，全都过了才跑：
+  //    ① 现实模式（clockMode=true）—— 时间归手机管，不能再叠一层推进
+  //    ② 当前角色 locked=true（时钟弹窗里那个「以我设定的时间为准」）
+  //    ③ 没有 apiKey
+  //    用户 61 个角色里 37 个锁着，所以开了这个开关也只有未锁的角色会动。
+  // ⚠️ 它会花钱：每轮多一次几百 token 的小请求。关掉就完全回到旧行为。
+  clockFlow: true,
+  // 流速倍率。模型只给节奏档位（moment / short / scene），秒数由下表换算 ——
+  // 也就是说「每轮走多久」是这里定的，不是模型算的。用户觉得快/慢就拧这一个数。
+  clockFlowRate: 1,
   // —— 活人感 v2 总开关（0.5.3.6）——
   // 开：独白 + 判断各一次（并行），然后一条流式正文。回复里会有「没说出口的那一层」。
   // 关：完全回到 0.5.3.5 那条老路 —— 一次请求、一条流式、350ms 逐条上屏；
@@ -1040,6 +1055,93 @@ function renderClock() {
  * 只认明确的场景切换（「第二天」「傍晚」这种），拿不准就不动——
  * 宁可让他手动点一下，也别自作主张把日子推错。
  */
+/**
+ * 剧情时间小步推进（0.5.9.8）。
+ *
+ * 起因（用户 2026-12-10 报）：时间条整天不动。查下来是三层的叠加 ——
+ *   ① 37/61 个角色勾着「以我设定的时间为准」，detectClock 第一行就 return null；
+ *   ② 未锁的角色（如黑谷山女）回复里 0 条括号，而 0.5.9.5 那段「只扫括号」扫不到；
+ *   ③ 就算放开括号也没用：19 条跨天词里有 14 条是台词里的约定/假设/回忆。
+ * 但最根本的是【尺子错了】：用户要的不是「跨天」，而是「每轮走几十秒到几分钟」。
+ *
+ * 实测（46 条真实对话 + 30 条无线索对白）：
+ *   · 语义档位方案同一条跑两遍 20/20 一致，秒数方案只有 23/30；
+ *   · prompt 里一旦出现数字，输出就被锚死（写「30~60 秒」就全给 45/90）——
+ *     所以这里一个数字都不出现，档位→秒数的映射全在客户端。
+ */
+const CLOCK_BEAT_SEC = { moment: 30, short: 90, scene: 150 };
+
+const CLOCK_BEAT_PROMPT = [
+  '你在给角色扮演对话的节奏分类。下面是一段对话。',
+  '',
+  '任务：判断【最后一个回复】属于哪一档节奏。',
+  '',
+  '{"beat":"moment"}  一个眼神、一句极短的应答、一个单独的小动作',
+  '{"beat":"short"}   一两句对白，或者一句话加一个动作，说完就完',
+  '{"beat":"scene"}   几个连续的动作、换了个地方、做了一件完整的事',
+  '',
+  '只输出 JSON，不要解释。',
+].join('\n');
+
+/**
+ * 问一次模型：这一轮属于哪档节奏。拿不到就返回 null（调用方静默跳过）。
+ * ⚠️ noThink:true —— 这是个「给一段文本、只吐一个 JSON」的活，
+ *    开着思考模式会把 JSON 写进 reasoning_content、content 留空（api.js 里有同样的坑）。
+ */
+async function estimateClockBeat(ctx) {
+  if (!S.apiKey || !ctx) return null;
+  const out = await onceChat({
+    apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.model,
+    messages: [
+      { role: 'system', content: CLOCK_BEAT_PROMPT },
+      { role: 'user', content: ctx },
+    ],
+    temperature: 0, maxTokens: 24, noThink: true, timeoutMs: 20000,
+  });
+  const m = String(out || '').match(/"beat"s*:s*"(moment|short|scene)"/);
+  return m ? m[1] : null;
+}
+
+/**
+ * 把一段秒数累加进剧情时间，返回实际推进了多少秒（被门挡住就是 0）。
+ *
+ * 秒数先进 clockState.sec 缓冲，满 60 才进一位到 minute —— 时间条本身只显示到分钟，
+ * 每轮几十秒的零头要是直接丢掉，聊十几轮就会少掉好几分钟。
+ */
+async function applyClockFlow(sec) {
+  const n = Number(sec);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (isRealClock()) return 0;              // 门①：时间归手机管
+  if (clockState.locked) return 0;          // 门②：用户勾了「以我设定的时间为准」
+  const buf = (Number(clockState.sec) || 0) + n;
+  const addMin = Math.floor(buf / 60);
+  const day0 = Number(clockState.day) || 1;
+  let day = day0;
+  let min = (Number(clockState.minute) || 0) + addMin;
+  let hour = typeof clockState.hour === 'number' ? clockState.hour : null;
+  if (hour !== null) {
+    hour += Math.floor(min / 60);
+    min = min % 60;
+    if (hour >= 24) { day += Math.floor(hour / 24); hour = hour % 24; }
+  } else {
+    min = min % 60;
+  }
+  // 时段跟着钟点走（只在有具体时刻时才推）。没有 hour 的角色只动 day/min，
+  // 不动 phase —— 没有刻度就没法说「现在是傍晚」，硬推只会推错。
+  const phase = (hour !== null) ? phaseFromHour(hour) : clockState.phase;
+  clockState = { ...clockState, day, phase, hour, minute: min, sec: buf % 60 };
+  await saveClock();
+  return n;
+}
+
+/** 那一轮推进了多少秒的角标（挂在消息右下角，和用量角标同一行）*/
+function clockFlowChip(sec) {
+  const n = Math.round(Number(sec) || 0);
+  if (!n) return '';
+  const txt = n >= 60 ? '+' + (n / 60).toFixed(n % 60 ? 1 : 0) + 'm' : '+' + n + 's';
+  return '<span class="dt-chip" title="' + esc(tt('这一轮剧情时间往前走了') + ' ' + n + tt('秒')) + '">⏱' + txt + '</span>';
+}
+
 function detectClock(text) {
   if (!text) return null;
   // 现实模式下不自动推时间（v1.20.21）：时间归手机管，
@@ -2828,6 +2930,8 @@ function msgHtml(m, depth = 0) {
       + (u.prompt_cache_hit_tokens ? ` <i>缓存 ${num(u.prompt_cache_hit_tokens)}</i>` : '')
       + `</span>`
     : '';
+  // 这一轮剧情时间往前走了多少（0.5.9.8）。没推进过（老消息 / 关着 / 判成 0）就整块不渲染。
+  const dtChip = clockFlowChip(m.dt);
   // 右下角显示【剧情时间】。老消息没有 story 字段 → 整块不显示
   // （用户明确要的：看不到时间比看到"真实时间"更不误导）
   const st = fmtStory(m.story);
@@ -2862,7 +2966,7 @@ function msgHtml(m, depth = 0) {
   const moreBtn = tags.length
     ? '<button class="more-btn" data-more="1" title="' + esc(tt('附加内容')) + '" aria-label="' + esc(tt('附加内容')) + '">' + tt('附') + '</button>'
     : '';
-  return `<div class="msg ${isMe ? 'me' : 'ai'}${narr ? ' narr' : ''}" data-id="${esc(m.id)}">${av}<div class="bub">${inner}<div class="t${moreBtn ? ' has-more' : ''}">${moreBtn}${tagChips}${repChip}${repVecChip}${time}${tok}</div></div></div>`;
+  return `<div class="msg ${isMe ? 'me' : 'ai'}${narr ? ' narr' : ''}" data-id="${esc(m.id)}">${av}<div class="bub">${inner}<div class="t${moreBtn ? ' has-more' : ''}">${moreBtn}${tagChips}${repChip}${repVecChip}${time}${dtChip}${tok}</div></div></div>`;
 }
 
 let _archOpen = false;   // 归档区的展开状态（重绘后要保住）
@@ -10084,6 +10188,30 @@ let namedInText = false;
     // 不 await —— 它是一次额外请求（约 200 token），不该让这一轮的收尾等它。
     // 门槛全在函数里：单聊、v2 开着、素材够、距上次 12 小时以上，不满足一次都不发。
     if (LIVE) maybeReflect(myCharId).catch(() => { /* 反思失败不影响任何东西 */ });
+    // 剧情时间小步推进（0.5.9.8）。
+    // ⚠️ 不 await：这是一次几百 token 的小请求，不能拖住这一轮的收尾
+    //    （后面还有落库、按钮复位）。结果回来再补角标和时间条，晚一两秒无所谓。
+    // ⚠️ 只在「回复真的成了」的时候跑 —— 半段/中断/失败那几条路都在这儿之前 return 了。
+    if (S.clockFlow !== false && !isRealClock() && !clockState.locked && S.apiKey) {
+      const _flowCtx = apiMsgs.filter(m => m.role !== 'system').slice(-4)
+        .map(m => '[' + (m.role === 'user' ? '他' : '她') + '] ' + String(m.content || '').slice(0, 700))
+        .join('\n\n');
+      const _flowMsg = added.length ? added[added.length - 1] : null;
+      const _flowChar = myCharId;
+      estimateClockBeat(_flowCtx).then(async (beat) => {
+        if (!beat) return;
+        const rate = Number(S.clockFlowRate);
+        const sec = Math.round((CLOCK_BEAT_SEC[beat] || 0) * (Number.isFinite(rate) && rate > 0 ? rate : 1));
+        const advanced = await applyClockFlow(sec);
+        if (!advanced || !_flowMsg) return;
+        // 记在【这一轮最后一条】上：一轮就是一次推进，分段的几条不该各记一份
+        _flowMsg.dt = advanced;
+        try { await msgs.add(_flowMsg); } catch { /* 记不上不影响这轮 */ }
+        if (curCharId !== _flowChar) return;   // 生成完就切走了，别往别人的聊天里画
+        const tEl = document.querySelector('#messages .msg[data-id="' + _flowMsg.id + '"] .t');
+        if (tEl) tEl.insertAdjacentHTML('beforeend', clockFlowChip(advanced));
+      }).catch(() => { /* 推不动就算了，绝不影响这一轮 */ });
+    }
     // 她说完自动读出来（v1.21.56，开关默认关）。
     // ⚠️ 放在【整段都落库之后】：分段发送时逐段念会一顿一顿的，连起来念才像说话。
     // v0.5.4.8：join('') → join('\n')。仍然是一次 speak、一个 voice、不间断；
@@ -20057,6 +20185,28 @@ function bindSettings() {
   //   开 → 若没有存档位就开一个（第 1 天 = 此刻）；有的话接着走。
   //   关 → 什么都不动，存档位留着，下次开回来接着算。
   $('s-clock-mode').checked = S.clockMode === true;
+
+  // 让她的话推动时间（0.5.9.8）。
+  // ⚠️ 判空写 !== false：老库里没有这个键，undefined 要当成【开】（和 liveV2 同惯例）。
+  // ⚠️ 这个开关只决定「要不要跑」。就算开着，现实模式和锁住时间的角色也不会动 ——
+  //    那两道门在 applyClockFlow 里，开关管不着它们。
+  const CLOCKFLOW_RATES = [
+    { label: tt('慢'), value: '0.5' },
+    { label: tt('正常'), value: '1' },
+    { label: tt('快'), value: '2' },
+  ];
+  const renderClockFlowRate = () => {
+    const r = Number(S.clockFlowRate);
+    renderSeg('clockflow-rate', CLOCKFLOW_RATES, String(Number.isFinite(r) && r > 0 ? r : 1), async v => {
+      await saveSettings({ clockFlowRate: Number(v) });
+      renderClockFlowRate();
+    });
+  };
+  $('s-clockflow').checked = S.clockFlow !== false;
+  $('s-clockflow').onchange = async e => {
+    await saveSettings({ clockFlow: e.target.checked });
+  };
+  renderClockFlowRate();
   $('s-clock-detail').onchange = async e => {
     await saveSettings({ clockDetail: e.target.checked });
     renderClock();          // 聊天栏立刻跟着变
@@ -23722,7 +23872,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.7';
+const WEB_VERSION_FALLBACK = '0.5.9.8';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

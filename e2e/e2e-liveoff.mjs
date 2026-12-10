@@ -211,7 +211,10 @@ const others1 = h1.once.filter(x => x.kind === "other");
 //    「允许 2 条」—— 必须【逐条认领】：每一条都得能说清自己是谁，数目再单独卡。
 //    跨天那一轮不会发节奏判断（跳天本身就算一大段时间），所以它允许是 0 条。
 const cardOnes1 = others1.filter(x => x.all.indexOf("只记一样东西") >= 0);
-const beatOnes1 = others1.filter(x => x.all.indexOf('"beat"') >= 0);
+// 认领特征要足够独有："beat" 这个词角色卡、剧情拍、提示词里都可能出现，
+// 光看它会误认领。CLOCK_BEAT_PROMPT 里写的是 {"beat":"moment"}，带冒号和引号的
+// 那一小段才是它独有的。
+const beatOnes1 = others1.filter(x => x.all.indexOf('"beat":"') >= 0);
 t("L1 多出来的非流式每条都对得上号（状态卡片 + 时间节奏）",
   others1.length === cardOnes1.length + beatOnes1.length
   && cardOnes1.length === 1

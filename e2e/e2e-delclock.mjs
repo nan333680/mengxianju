@@ -112,6 +112,15 @@ t('跳天那一轮也会回写气泡（不能直接 return 掉）',
 // （函数体顶层是 2 空格缩进，try 里面是 4 空格，靠这个区分。）
 t('跨天标志声明在 send() 顶层，没写进 try 里',
   src.includes('\n  let _clockJumpThisTurn = false;'));
+// 而且它必须是 send() 的【局部】变量。函数里的 let 每次调用都重新求值成 false；
+// 一旦有人把它挪到模块顶层，就是「跳过一次天之后，此后每一轮都不再推进」——
+// 而且不报错、不报红，只有用户用得久了才发现小步推进没了。
+const sendAt = src.indexOf('async function send(opts) {');
+const declAt = src.indexOf('\n  let _clockJumpThisTurn = false;');
+const nextFnAt = src.indexOf('\nasync function ', sendAt + 10);
+t('跨天标志在 send() 函数体内声明（每次发送都会重置成 false）',
+  sendAt > 0 && declAt > sendAt && (nextFnAt < 0 || declAt < nextFnAt),
+  'send@' + sendAt + ' decl@' + declAt + ' nextFn@' + nextFnAt);
 console.log('');
 console.log('通过 ' + pass + ' 项 / 失败 ' + fail + ' 项');
 await browser.close(); server.close();

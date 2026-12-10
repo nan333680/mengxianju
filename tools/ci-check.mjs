@@ -342,4 +342,39 @@ console.log('== 7. 新写的 e2e 必须登记（进 CI 清单，或者进 e2e/ci
     '（新写一套忘了登记，这一项会当场红）');
 }
 
+console.log('');
+console.log('== 8. 上一次提交里三方版本号也一致（只改 CSS 的发布最容易漏 app.js 那一行）==');
+// 为什么要有这一项（0.5.9.18 补）：
+//   0.5.9.18 只改了 CSS。bump-version 顺手把 app.js 里的 WEB_VERSION_FALLBACK
+//   从 17 改成 18 —— 但那次 git add 只列了 CSS 和三个版本文件，把 app.js 漏在外面。
+//   打包是对着【工作区】打的，所以那个 APK 没问题；坏的是 git 历史：
+//   别人 checkout 那个提交重新打包，版本兜底会退回 0.5.9.17，
+//   而 build-apk 里「常量必须和 build.gradle 一致」那条断言读的也是工作区 —— 拦不住。
+//   上面第 3 项读工作区（提交前用），这一项读 HEAD 的树（提交后核实），两者互补。
+{
+  const showFile = (p) => {
+    // ⚠️ maxBuffer 必须放大：app.js 有 1.4 MB，execFileSync 默认只收 1 MB，
+    //    超了会抛错 —— 于是这里读不到版本号，报出来的是"没有 git"，方向全错。
+    try { return execFileSync('git', ['show', 'HEAD:' + p], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); }
+    catch { return ''; }
+  };
+  const pkgSrc = showFile('package.json');
+  const gradleSrc = showFile('android/app/build.gradle');
+  const appSrc = showFile('www/js/app.js');
+  const pkgV2 = pkgSrc ? (JSON.parse(pkgSrc).version || '') : '';
+  const gradleV2 = (gradleSrc.match(/versionName\s+"([^"]+)"/) || [])[1] || '';
+  const webV2 = (appSrc.match(/WEB_VERSION_FALLBACK\s*=\s*'([^']+)'/) || [])[1] || '';
+  console.log('   HEAD 提交里：web=' + webV2 + '  android=' + gradleV2 + '  package=' + pkgV2);
+  if (!pkgV2 || !gradleV2 || !webV2) {
+    console.log('   ✗ HEAD 提交里读不到版本号（仓库没有 git？还没提交过？）');
+    process.exit(1);
+  }
+  if (pkgV2 !== gradleV2 || gradleV2 !== webV2) {
+    console.log('   ✗ HEAD 提交里三方对不上 —— 版本号改了，但漏提交了其中一个文件');
+    console.log('     补一次提交把它加进来（别 amend 已经推出去的提交）');
+    process.exit(1);
+  }
+  console.log('   ✓ HEAD 提交里三方一致');
+}
+
 console.log('CI 静态检查通过');

@@ -125,6 +125,14 @@ body{
   flex:1; overflow-y:auto; padding:14px 12px 6px;
   display:flex; flex-direction:column; gap:12px;
   -webkit-overflow-scrolling:touch;
+  /* 安卓的 overscroll 是 stretch（不是 iOS 的 rubber-band）：内容刚超过一屏时
+     上翻撞顶，整块会被拉长再弹回，半透明气泡在拉伸的那几帧里就留下「暗淡拖影」。
+     用户实测只有「刚建角色、屏幕上只有一条开场白」时看得到 —— 多轮之后往上翻
+     是有效滚动，撞不到顶，所以看不见。开场白 346 字但换行多，一屏装不下。
+     body 上那条 overscroll-behavior:none（本文件 53 行）管不到这里：这个属性
+     不继承，每个滚动容器都得自己声明。必须是 none —— contain 只挡滚动链，
+     本地 stretch 照旧发生（MDN：contain「Bounce effects may still occur」）。 */
+  overscroll-behavior:none;
 }
 .msg{ display:flex; gap:8px; align-items:flex-end; max-width:100%; }
 /* 新消息出场：轻微上滑淡入。只给刚追加的那条打 .fresh ——

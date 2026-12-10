@@ -112,6 +112,18 @@ t('默认不显示「回到最新」', s0.btnHidden === true, JSON.stringify(s0.
 t('按钮有中文 title', s0.title.includes('回到最新'), s0.title);
 t('aria-label 跟着 title（i18n 末尾统一同步）', s0.aria === s0.title && !!s0.aria, 'aria=' + s0.aria);
 
+// 0.5.9.6（Q2 拖影）：安卓的 overscroll 是 stretch，不是 iOS 的 rubber-band ——
+// 内容刚超过一屏时上翻撞顶，整块被拉长再弹回，半透明气泡在拉伸帧里留下暗影。
+// 用户实测只有「刚建角色、屏幕上一条开场白」时能重现（多轮之后往上翻是有效滚动，
+// 撞不到顶）。必须是 none：contain 只挡滚动链，本地 stretch 照旧发生。
+// 这条断言守的是「别人顺手把这个属性删了」。
+const _ov = await page.evaluate(() => {
+  const b = document.getElementById('messages');
+  const cs = getComputedStyle(b);
+  return { x: cs.overscrollBehaviorX, y: cs.overscrollBehaviorY };
+});
+t('消息区关了 overscroll（安卓撞顶拉伸会留拖影）', _ov.y === 'none', JSON.stringify(_ov));
+
 console.log('=== 上滑 → 停止跟随 ===');
 await userScrollUp(); await sleep(200);
 const s1 = await snap();

@@ -784,9 +784,15 @@ function storyStamp(c = clockState) {
   // 它们本来会拿旧的 m.story 当时间戳退回（clockState = {...clockState, ...m.story}），
   // 而这里不再认那个值 —— 角标一律变现实时间（约定的 A）。
   const src2 = isRealClock() ? realNow() : c;
+  // ⚠️ sec 也要带上（0.5.9.13 修）。不带的话有两个后果：
+  //    ① 推进的零头（每轮几十秒）根本进不了快照，删除时回退拿到的 minute 和推进后的
+  //       一模一样 —— 用户看到的就是「删了时间不退」；
+  //    ② 跨分钟那一刻的边界会丢（17:33:45 存成 17:33，回退回去少了 45 秒）。
+  //    老消息没有这个字段，回退时 spread 不会动它，兼容。
   return { day: src2.day, phase: src2.phase, season: src2.season, weather: src2.weather,
            hour: typeof src2.hour === 'number' ? src2.hour : null,
-           minute: typeof src2.minute === 'number' ? src2.minute : 0 };
+           minute: typeof src2.minute === 'number' ? src2.minute : 0,
+           sec: typeof src2.sec === 'number' ? src2.sec : 0 };
 }
 
 // ⚠️ DAYS_PER_YEAR 和 dayLabel 现在住在 persona.js（v1.21.43）。
@@ -23937,7 +23943,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.12';
+const WEB_VERSION_FALLBACK = '0.5.9.13';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

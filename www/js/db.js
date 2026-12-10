@@ -217,6 +217,16 @@ export const chars = {
 // ---------- 消息 ----------
 export const msgs = {
   /**
+   * 按 id 取一条。
+   * 用途（0.5.9.11）：剧情时间的回写是延迟执行的（1.2 秒 + 一次模型请求），
+   * 这期间用户完全可能把那条消息删掉。回写前必须确认它还在库里，
+   * 否则 msgs.add 会把已删的消息【写回去】（消息复活），时间也会被推走。
+   */
+  async get(id) {
+    const db = await openDB();
+    return req2p(db.transaction('messages').objectStore('messages').get(id));
+  },
+  /**
    * 列出消息。
    * 默认【不含已归档的】——归档的意义就是"不再进上下文、不再参与计数"，
    * 但原文仍留在库里，随时能展开回看。

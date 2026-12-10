@@ -3938,6 +3938,14 @@ async function showMsgMenu(el) {
         clockState = { ...clockState, ...m.story };
         await saveClock();
         renderClock();
+      } else {
+        // 静默失败是以前的老毛病：不满足条件就什么都不做，用户看到的是
+        // 「点了删除，时间纹丝不动」—— 和「回退坏了」一模一样，分不出来。
+        // 现在至少留一行日志：下次再有人报这个，直接看诊断页就知道是哪一条不满足。
+        console.warn('[删除] 时间没有回退：'
+          + (!m ? '取不到这条消息' : !m.story ? '它没有 story 字段（老数据）'
+            : typeof m.story.day !== 'number' ? 'story.day 不是数字'
+            : '当前是「时间跟现实走」模式（那种模式下删除本来就不回退）'));
       }
       // ⚠️ 删中间那条要【把后来的接回去】（v0.5.1.5）。
       //
@@ -10219,12 +10227,20 @@ let namedInText = false;
           if (!beat) return;
           const rate = Number(S.clockFlowRate);
           const sec = Math.round((CLOCK_BEAT_SEC[beat] || 0) * (Number.isFinite(rate) && rate > 0 ? rate : 1));
+          // ⚠️ 回写是延迟执行的（1.2 秒 + 一次模型请求），这期间用户完全可能把这条删了。
+          //    不查就写，会把已删的消息 put 回去 —— 消息复活，时间也被推走。
+          //    一条都不剩就整段放弃：不推进时间、不写回，删了就是删了。
+          const _alive = [];
+          for (const m of _flowMsgs) {
+            try { if (await msgs.get(m.id)) _alive.push(m); } catch { /* 查不到就当它没了 */ }
+          }
+          if (!_alive.length) return;
           const advanced = await applyClockFlow(sec);
           if (!advanced) return;
           // 推进之后的快照：这一轮所有消息都该显示【这一轮结束时】的时间
           const stamp = storyStamp();
-          const lastMsg = _flowMsgs[_flowMsgs.length - 1];
-          for (const m of _flowMsgs) {
+          const lastMsg = _alive[_alive.length - 1];
+          for (const m of _alive) {
             // ⚠️ 写的是 storyAfter，【不是】 story（0.5.9.10 修，用户报的「删了不回退」）。
             //    story 的语义是「这一轮【开始时】的时间」，del / edit / rewind / regen 四个
             //    分支都拿它回退（见 3935 那段）。0.5.9.9 为了修气泡显示，直接把 story 改成
@@ -10236,7 +10252,7 @@ let namedInText = false;
           }
           if (curCharId !== _flowChar) return;    // 已经切走了，别往别的角色的聊天里画
           const txt = fmtStory(stamp);
-          for (const m of _flowMsgs) {
+          for (const m of _alive) {
             const el = document.querySelector('#messages .msg[data-id="' + m.id + '"]');
             if (!el) continue;
             const st = el.querySelector('.story-time');
@@ -23914,7 +23930,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.10';
+const WEB_VERSION_FALLBACK = '0.5.9.11';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

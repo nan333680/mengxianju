@@ -98,6 +98,10 @@ t('没有 JS 异常', errs.length === 0, errs.slice(0,3).join(' | '));
 const src = fs.readFileSync(WWW + '/js/app.js', 'utf8');
 t('回写写的是 storyAfter，不是 story（写回 story 会让删消息不回退）',
   src.includes('m.storyAfter = stamp') && !src.includes('m.story = stamp'));
+// 回写是延迟 1.2 秒 + 一次请求之后才跑的，这期间用户可能已经把消息删了。
+// 不先查就 put，会把已删的消息写回库（消息复活）并推走时间。
+t('回写前会确认消息还在库里（否则删掉的消息会被写回去）',
+  src.includes('if (!_alive.length) return;') && src.includes('await msgs.get(m.id)'));
 console.log('');
 console.log('通过 ' + pass + ' 项 / 失败 ' + fail + ' 项');
 await browser.close(); server.close();

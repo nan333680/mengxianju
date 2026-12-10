@@ -1154,22 +1154,105 @@ function clockFlowChip(sec) {
   return '<span class="dt-chip" title="' + esc(tt('这一轮剧情时间往前走了') + ' ' + n + tt('秒')) + '">⏱' + txt + '</span>';
 }
 
+/**
+ * 回忆词：出现它，这个分句从它往后就不再算「现在的场景」。
+ *
+ * ⚠️ 剔除的粒度是【分句 + 截断】，不是【整句丢掉】。
+ *    场景：「（晚上）他想起早上的事」——「早上」是回忆，但「晚上」就是现在。
+ *    整句剔的话连「晚上」一起没了，一次真跳变就白丢。
+ */
+const RECALL_RE = /想起|记得|那年|上次|以前|曾经|那时候/;
+/** 分句：句号、叹号、问号、省略号、换行、逗号、分号都算。 */
+const CLAUSE_RE = /[。！？…\n，,；;]+/;
+
+/**
+ * 取「叙述」：0.5.8.6 起，她说出口的话在【引号里】，引号外才是叙述。
+ *
+ * 有引号 → 把台词整段换成空格，剩下的当叙述。
+ * 一个引号都没有 → 原样返回。这一类有两种：老消息（0.5.8.6 之前全是无引号的），
+ *   以及她这一条漏写了引号。对这两种，保守地当成叙述 —— 宁可多推一次，
+ *   也别把「夜里的竹林比来的时候冷」这种纯叙述的跳变漏掉（R32 里的真实例子）。
+ *
+ * ⚠️ 故意【不复用】cliche.js 的 narOf：那个函数在「没有引号」时会退回「只取括号内容」，
+ *    对它的统计用途是对的，对这里是错的 —— 新格式的叙述没有括号，会被整段丢掉。
+ */
+function narrationOf(text) {
+  const s = String(text || '');
+  return /[“”]/.test(s) ? s.replace(/[“”][^“”]*[“”]/g, ' ') : s;
+}
+
+/** 只留下「现在的场景」那部分文本；剔光了返回空串（调用方据此整轮不推）。*/
+function stripRecall(text) {
+  const out = [];
+  for (const part of String(text || '').split(CLAUSE_RE)) {
+    if (!part.trim()) continue;
+    const m = part.match(RECALL_RE);
+    if (!m) { out.push(part); continue; }
+    // 回忆词在分句开头 = 整个分句都是回忆，一个字不留
+    const head = part.slice(0, m.index || 0).trim();
+    if (head) out.push(head);
+  }
+  return out.join(' ');
+}
+
+/**
+ * 某个时段的钟点区间。
+ * ⚠️ 必须兜底：[9, 11] 是 3161 行开场白补时间用的同一套兜底。
+ *    clockRanges 有 8 个键（含 dawn），但 detectClock 只产出 7 个 ——
+ *    永远不会有 dawn，取到 undefined 后面会算出一个 NaN 钟点。
+ */
+function clockRangeOf(phase) {
+  return (S.clockRanges && S.clockRanges[phase]) || DEFAULTS.clockRanges[phase] || [9, 11];
+}
+
+/** 钟点 h（小数，含分钟）是不是已经落在这个时段里。*/
+function clockInRange(h, phase) {
+  const rg = clockRangeOf(phase);
+  return h >= rg[0] && h < rg[1];
+}
+
+/**
+ * 这一轮的时间跳是不是【跨了天】。
+ * send() 里用它决定还要不要再叠一次 beat 推进（跳天本身就是「一大段时间过去了」，
+ * 再叠 30~150 秒只会造出「第 3 天 19:00:30」这种零头）。
+ * ⚠️ 必须是模块级临时量、由 detectClock 每次重置 —— 挂进 clockState 会污染落库数据。
+ */
+let _clockJumped = false;
+
+/**
+ * 从文本里读剧情时间跳变。
+ *
+ * 返回的对象【只含有变化的字段】，调用方用 { ...clockState, ...tick } 展开即可 ——
+ * 没出现的字段（比如 locked）原样保留。这一点是 v0.4.0 修过的：
+ * 以前是 clockState = tick 整个替换，把 locked / hour / minute 一起冲掉。
+ *
+ * 2026-12-10 重写，起因是用户报「时间条全是我手动调的」——自动推进一次都没生效过。
+ * 老实现有三个独立缺陷，任一个单独存在都足以让它无效：
+ *   ① 调用点只把括号内容传进来，而她不写括号 → 扫描串恒为空；
+ *   ② 调用点只取 day，phase / season / weather 全丢；
+ *   ③ 时段词按规则数组顺序取第一个命中，同一段里「早上…晚上…」永远判 morning。
+ */
 function detectClock(text) {
+  _clockJumped = false;
   if (!text) return null;
   // 现实模式下不自动推时间（v1.20.21）：时间归手机管，
   // 她写一句「第二天」不该把真实时钟顶掉。
   if (isRealClock()) return null;
   if (clockState.locked) return null;   // 开了「以我设定的为准」就别自动跟了
-  // 括号里的内容【排前面】（老写法里他习惯在括号里写场景）。
-  // ⚠️ 0.5.8.6 起他不写括号了，这条优先级基本落空，但下面是「括号内 + 全文」一起扫，
-  //    所以不影响命中，只是顺序变了 —— 留着不动比删了更安全（老对话还在用括号）。
-  const parens = (text.match(/[（(][^）)]*[）)]/g) || []).join(' ');
-  // ⚠️ 括号内外的文字【都要扫】（v1.21.37 修，复审 P1-2）。
+
+  // —— 第 1 步：取叙述 + 切句 + 剔回忆 ——
   //
-  // 起因：原来是 `parens || text` —— 只要文本含任意括号，扫描范围就收窄到括号内，
-  // 括号外的推进词被【静默忽略】。
-  // 实测对照：「（跟她说）两天后出发。」→ 时间【不动】；「两天后出发。」→ 时间 +2 ✅
-  const scan = parens ? (parens + ' ' + text) : text;
+  // ⚠️ 先剔台词（narOf）：0.5.8.6 起他的格式是「引号里说出口的话，引号外才是叙述」。
+  //    台词里的时间词绝大多数是约定和引用 ——「今晚你就在这儿待一宿…明天一早…」
+  //    那是她【提议】明早，不是明早已经到了。实测 63 条回复里 5 处时间词，
+  //    其中 4 处都在引号里，全部不该推。放进来的话，误推会比漏推更常发生。
+  //    老消息（没引号）narOf 会退回「只取括号内容」，行为和老版本一致。
+  //
+  // ⚠️ 这里原来是「括号内容 + 全文」拼起来扫，两个问题：
+  //    ① 括号内容被扫了两遍，下面「取最后出现」的位置判断会被它带偏；
+  //    ② 调用点只传括号，等于把 v1.21.37 修过的「扫描范围别收窄」又收窄回去了。
+  const scan = stripRecall(narrationOf(text));
+  if (!scan) return null;   // 闸 1：剔完一个字不剩（整条都是回忆/台词）→ 整轮不推
 
   /** @type {[RegExp, number][]} */
   const dayRules = [
@@ -1189,7 +1272,6 @@ function detectClock(text) {
     [/傍晚|黄昏|日落/, 'evening'],
     [/晚上|夜里|夜晚|入夜/, 'night'],
   ];
-
   /** @type {[RegExp, string][]} */
   const seasonRules = [
     [/开春|初春|春天|春日|入春|春季/, 'spring'],
@@ -1219,14 +1301,92 @@ function detectClock(text) {
     [/大风|起风|刮风|狂风|风很[大小]|风好大/, 'wind'],
   ];
 
-  let day = clockState.day, phase = clockState.phase;
+  // —— 第 2 步：day 和 phase 各取【最后出现】的那一个 ——
+  //
+  // ⚠️ 不能按规则数组顺序取第一个命中：那样「早上她做了A，晚上她做了B」永远判 morning。
+  // ⚠️ 也不能取「最靠前」：换成「晚上，他想起早上的事」又会判错（这条靠剔回忆解决，
+  //    但即便剔干净了，「她一直待到深夜，然后天亮了」这种仍是靠"最后"才对）。
+  // 叙事推进到结尾时的时间才是「现在」 —— 所以取最后出现的。
+  /**
+   * @param {[RegExp, any][]} rules
+   * @returns {any} 最后出现的那个值；一个都没命中返回 null
+   */
+  const lastOf = (rules) => {
+    let bestPos = -1, bestVal = null;
+    for (const [re, val] of rules) {
+      // 规则本身没带 g，这里临时造一个带 g 的 — 不加 g 的 exec 会永远停在第一个匹配
+      const g = new RegExp(re.source, 'g');
+      let m, last = -1;
+      while ((m = g.exec(scan))) last = m.index;
+      if (last > bestPos) { bestPos = last; bestVal = val; }
+    }
+    return bestVal;
+  };
+
+  const dayAdd = lastOf(dayRules);
+  const phHit = lastOf(phRules);
+  // 季节 / 天气保持「规则数组顺序取第一个」—— 它们没有"一句话里出现好几个时段"那种歧义，
+  // 而数组顺序本身就编码了具体度（冰雹 > 暴雨 > 雨），改了反而会退步。
   let season = clockState.season, weather = clockState.weather;
-  let hit = false;
-  for (const [re, n] of dayRules) if (re.test(scan)) { day = clockState.day + n; phase = 'morning'; hit = true; break; }
-  for (const [re, p] of phRules) if (re.test(scan)) { phase = p; hit = true; break; }
-  for (const [re, s] of seasonRules) if (re.test(scan)) { season = s; hit = true; break; }
-  for (const [re, w] of weatherRules) if (re.test(scan)) { weather = w; hit = true; break; }
-  return hit ? { day, phase, season, weather } : null;
+  for (const [re, s] of seasonRules) if (re.test(scan)) { season = s; break; }
+  for (const [re, w] of weatherRules) if (re.test(scan)) { weather = w; break; }
+
+  // —— 第 3、4 步：跨天判定 + 钟点对齐 ——
+  //
+  // ⚠️ 判定顺序不能反：dayRules 命中过就【不再】用 phase 起点比大小。
+  //    否则「（第二天清晨）」→ dayRules +1，phase=morning 又比出一次倒退 → +1 → 第 4 天。
+  let day = Number(clockState.day) || 1;
+  let phase = clockState.phase;
+  let hour = typeof clockState.hour === 'number' ? clockState.hour : null;
+  let minute = Number(clockState.minute) || 0;
+  let clockChanged = false;
+
+  if (dayAdd != null) {
+    day += dayAdd;
+    _clockJumped = true;
+    // 闸 4：钟点按【最终 phase】映射，不是固定 08:00。
+    // 否则「（第二天晚上）」→ day+1 + phase=night + hour=08 → 「第 3 天 晚上 08:00」，
+    // 而且这个错【每次 day 跳变都会发生】。
+    phase = phHit || 'morning';
+    hour = clockRangeOf(phase)[0];
+    minute = 0;
+    clockChanged = true;
+  } else if (phHit && phHit !== phase) {
+    phase = phHit;
+    clockChanged = true;
+    if (hour === null) {
+      // 闸 6：没有钟点就没法比大小 —— 不猜跨天，只把钟点补成时段起点
+      //    （从这一轮起开始有精确时间，和 3161 行开场白的处理一致）
+      hour = clockRangeOf(phase)[0];
+      minute = 0;
+    } else {
+      const cur = hour + minute / 60;
+      if (clockInRange(cur, phase)) {
+        // 已经在这个时段里了：她说「傍晚」而现在已经 17:33 → 只记 phase，钟点原地不动。
+        // ⚠️ 闸：不判这个的话，起点 17 < 17.55 会被当成"倒退"→ 无端跨一天。
+        clockChanged = false;
+      } else {
+        const start = clockRangeOf(phase)[0];
+        // 钟点在同一天里不可能倒退 → 起点比当前还早，只能是第二天
+        if (start <= cur) { day += 1; _clockJumped = true; }
+        hour = start;
+        minute = 0;
+      }
+    }
+  }
+  // 闸 6 后半：season / weather 变了但 day、phase 都没变时不进上面任何一个分支
+  // → 钟点一个字不动。别为了省事写成「任一变就归零」。
+
+  // —— 第 5 步：只把真正变了的字段交出去 ——
+  const out = {};
+  if (day !== (Number(clockState.day) || 1)) out.day = day;
+  if (phase !== clockState.phase) out.phase = phase;
+  if (season !== clockState.season) out.season = season;
+  if (weather !== clockState.weather) out.weather = weather;
+  // 钟点只在真要改时出现，且秒必须一起清（0.5.9.13 起 story 快照带秒，
+  // 不清就会留个「第 2 天 08:00:37」的零头）
+  if (clockChanged) { out.hour = hour; out.minute = minute; out.sec = 0; }
+  return Object.keys(out).length ? out : null;
 }
 
 /**
@@ -8558,6 +8718,12 @@ async function send(opts) {
   //    CI 只认语法错、不认这个，所以静态检查是绿的、运行时却会 ReferenceError。
   //    这类「跨 try 块的作用域」坑在本文件里踩过不止一次，别再挪位置。
   const LIVE = S.liveV2 !== false;
+  // 这一轮有没有发生过【跨天】时间跳变（用户输入的检测、她回复的检测各可能触发一次，取或）。
+  // ⚠️ 和上面的 LIVE 是同一个坑：必须声明在函数顶层。
+  //    时间检测在【第一个 try】里，跳天回写和 beat 推进在【第二个 try】里。
+  //    0.5.9.14 第一版把它写进了第一个 try，tsc 当场报 Cannot find name ——
+  //    CI 只认语法错，静态检查是绿的，运行时才会 ReferenceError。
+  let _clockJumpThisTurn = false;
   // 绝对指令（0.5.3.7）：这会儿挂着的（角色级、跨轮）。空串 = 没挂，那一段不出现。
   // 在这里取一次快照：发送过程中用户再去改槽，这一轮仍按发出去那一刻的那句算。
   const _hardArg = (hardCmd && String(hardCmd.arg || '').trim()) || '';
@@ -8893,7 +9059,10 @@ let namedInText = false;
 
     // 1.5) 他说的话里如果写了场景时间（「第二天」「傍晚」），把剧情时间跟上去。
     //      必须在拼 turnNote 之前做，否则这一轮注入的还是旧时间。
+    // 本轮有没有发生过【跨天】跳变（用户输入和她的回复各可能触发一次，取或）。
+    // 声明在函数顶层（见 LIVE 那段注释）—— 这里只赋值。
     const tick = detectClock(visibleText);
+    _clockJumpThisTurn = _clockJumpThisTurn || _clockJumped;
     // ⚠️ v1.21.39 修（复审第二轮 #4）：推进前先留一份快照，失败时回滚。
     // 起因：这里已经 saveClock() 落库，但下面 catch 的回滚段【只还原输入框/图片/消息】，
     // 不管 clockState —— 于是发送失败后剧情时间永久前进（刷新也回不去），
@@ -10106,17 +10275,28 @@ let namedInText = false;
       await msgs.add(am);
       added.push(am);
     }
-    // 时间推进（0.5.9.5）：她自己在回复里写了场景跳变（「（第二天一早）」），时间条也要走。
+    // 时间推进（0.5.9.5，0.5.9.14 重写）：她自己在回复里写了场景跳变，时间条也要跟着走。
     // 以前 detectClock 只扫【用户输入】，她写一百遍「第二天」时间也不会动 —— 用户报的就是这个。
-    // ⚠️ 只取 day，不取 phase/season/weather：她的台词里「昨天」「傍晚」太容易是回忆或随口一提，
-    //    跟着改时段会把时间推错。天数跳变是明确的叙事推进，误判代价也小（用户能手动改回去）。
-    // ⚠️ 只扫括号里的内容：场景描写通常在括号里，台词里出现的「第二天」更可能是引用。
-    //    detectClock 内部已经排除了「跟随现实时钟」和「以我设定的为准」两种状态。
+    //
+    // ⚠️ 0.5.9.14 之前这里是双重失效，两个缺陷任一个都足以让整段空转：
+    //    ① 只取 day，phase / season / weather 全丢；
+    //    ② 只把【括号内容】拼起来传进去 —— 实测黑谷山女 63 条回复里带圆括号的 0 条，
+    //       扫描串恒为空 → 连 detectClock 都没被调用过。
+    //    现在交给 detectClock 自己切句、剔回忆、取最后出现的时段词，四个字段全应用。
+    //
+    // ⚠️ 为什么不再自己剔台词：0.5.8.6 起她不写括号了，台词靠「引号」区分；
+    //    但这层的误判代价已经由「回忆词截断 + 取最后出现」两道理子压住，
+    //    再按引号剔一遍反而会把旁白里的真跳变一起剔掉（她的旁白就写在引号之间）。
     try {
-      const _scene = added.map(x => (String(x.content || '').match(/[（(][^）)]*[）)]/g) || []).join(' ')).join(' ');
+      const _scene = added.map(x => String(x.content || '')).join('\n');
       const _tick2 = _scene ? detectClock(_scene) : null;
-      if (_tick2 && Number(_tick2.day) > (Number(clockState.day) || 0)) {
-        clockState = { ...clockState, day: _tick2.day };
+      // ⚠️ 必须【或】进去，不能直接赋值：用户输入那次可能已经跳了天，
+      //    她这一轮没写时间词时 detectClock 会把模块级标志重置成 false，直接赋值就把它抹掉了。
+      _clockJumpThisTurn = _clockJumpThisTurn || _clockJumped;
+      if (_tick2) {
+        // 展开而不是只取 day：detectClock 只返回【变了的】字段，
+        // hour/minute/sec 也跟着它一起对齐（见 detectClock 第 3、4 步）。
+        clockState = { ...clockState, ..._tick2 };
         await saveClock();
         renderClock();
       }
@@ -10215,66 +10395,95 @@ let namedInText = false;
     // 不 await —— 它是一次额外请求（约 200 token），不该让这一轮的收尾等它。
     // 门槛全在函数里：单聊、v2 开着、素材够、距上次 12 小时以上，不满足一次都不发。
     if (LIVE) maybeReflect(myCharId).catch(() => { /* 反思失败不影响任何东西 */ });
-    // 剧情时间小步推进（0.5.9.9）。
+    // 剧情时间：跳天回写 + 小步推进（0.5.9.14 重构）。
+    //
+    // 三种情况，优先级从高到低：
+    //   ① 这一轮跨了天（老路 detectClock 命中）→ 只回写，不再叠 beat 推进
+    //   ② 没跨天、clockFlow 开着 → 问一次模型判节奏，加 30/90/150 秒，然后回写
+    //   ③ 都没发生 → 不动
+    //
+    // ⚠️ 为什么「跨天」也要回写：老路只调 renderClock() 刷顶部时间条，不碰消息气泡。
+    //    跳天时如果直接 return，气泡会停在「第 2 天 17:33」而时间条已经「第 3 天 19:00」——
+    //    正是用户 0.5.9.8 报过的那个 bug 的翻版。
+    //
+    // ⚠️ 为什么跨天这一轮不再叠 beat：跳天本身就是「一大段时间过去了」，
+    //    再叠 30~150 秒只会造出「第 3 天 19:00:30」这种零头，用户第一反应是「这 30 秒哪来的」。
+    //
+    // ⚠️ 为什么首轮判断不看 clockFlow 开关：跳天是独立的检测（不受「让角色的回复推动时间」管），
+    //    用户把这个开关关掉之后，写一句「第二天」时间条照样该跳。
     //
     // ⚠️ 仍然【不 await】—— 一次几百 token 的小请求不能拖住收尾（后面还有按钮复位）。
     //    代价是：消息落库时用的是【推进前】的 clockState，气泡里那行时间一开始是旧的。
-    //    所以推进成功后必须【回写】：把这一轮所有消息的 story 换成新时间，再逐条更新 DOM。
-    //    0.5.9.8 只补了 ⏱ 角标、没回写 story，用户看到的就是「时间条走到 15:33，气泡还写 15:30」。
+    //    所以推进成功后必须【回写】：把这一轮所有消息的 storyAfter 换成新时间，再逐条更新 DOM。
     //
     // ⚠️ 为什么走「回写」而不是「先推进后落库」：后者要在落库前 await 这次请求，
-    //    用户点完发送要多等一两秒才看见「发送」键回来 —— 正是他这轮报的「卡、顿」。
+    //    用户点完发送要多等一两秒才看见「发送」键回来 —— 正是用户这轮报的「卡、顿」。
     //    回写是同一份数据换个时序，不增加任何等待。
-    //
-    // ⚠️ 延后 1.2 秒再发：主回复刚结束，紧接着就是下一轮可能开始。
-    //    立刻发会和主请求抢带宽/并发名额，体感就是「这一轮变慢了」。
-    // ⚠️ 失败就整段放弃，不回写 —— 宁可气泡旧一点，也不能出现「气泡说 15:33、时间条还在 15:30」。
-    if (S.clockFlow !== false && !isRealClock() && !clockState.locked && S.apiKey) {
-      const _flowCtx = apiMsgs.filter(m => m.role !== 'system').slice(-4)
-        .map(m => '[' + (m.role === 'user' ? '他' : '她') + '] ' + String(m.content || '').slice(0, 700))
-        .join('\n\n');
+    {
       const _flowMsgs = added.slice();          // 这一轮的全部消息（分段时不止一条）
       const _flowChar = myCharId;
-      setTimeout(() => {
-        estimateClockBeat(_flowCtx).then(async (beat) => {
-          if (!beat) { dlog('clock', '节奏没判出来（模型没给 moment/short/scene），这一轮不推进'); return; }
-          const rate = Number(S.clockFlowRate);
-          const sec = Math.round((CLOCK_BEAT_SEC[beat] || 0) * (Number.isFinite(rate) && rate > 0 ? rate : 1));
-          // ⚠️ 回写是延迟执行的（1.2 秒 + 一次模型请求），这期间用户完全可能把这条删了。
-          //    不查就写，会把已删的消息 put 回去 —— 消息复活，时间也被推走。
-          //    一条都不剩就整段放弃：不推进时间、不写回，删了就是删了。
-          const _alive = [];
-          for (const m of _flowMsgs) {
-            try { if (await msgs.get(m.id)) _alive.push(m); } catch { /* 查不到就当它没了 */ }
-          }
-          if (!_alive.length) return;
-          const advanced = await applyClockFlow(sec);
-          if (!advanced) return;
-          // 推进之后的快照：这一轮所有消息都该显示【这一轮结束时】的时间
-          const stamp = storyStamp();
-          const lastMsg = _alive[_alive.length - 1];
-          for (const m of _alive) {
-            // ⚠️ 写的是 storyAfter，【不是】 story（0.5.9.10 修，用户报的「删了不回退」）。
-            //    story 的语义是「这一轮【开始时】的时间」，del / edit / rewind / regen 四个
-            //    分支都拿它回退（见 3935 那段）。0.5.9.9 为了修气泡显示，直接把 story 改成
-            //    推进【后】的时间 —— 于是删掉这条时回退到「推进后」，等于没退。
-            //    一个字段不能同时表示两个相反的时刻，这里拆开：story 管回退，storyAfter 管显示。
-            m.storyAfter = stamp;
-            if (m === lastMsg) m.dt = advanced;   // 一轮只记一份，记在最后一条上
-            try { await msgs.add(m); } catch { /* 单条写不进去不影响其余 */ }
-          }
-          if (curCharId !== _flowChar) return;    // 已经切走了，别往别的角色的聊天里画
-          const txt = fmtStory(stamp);
-          for (const m of _alive) {
-            const el = document.querySelector('#messages .msg[data-id="' + m.id + '"]');
-            if (!el) continue;
-            const st = el.querySelector('.story-time');
-            if (st && txt) st.textContent = txt;
-          }
-          const tEl = lastMsg && document.querySelector('#messages .msg[data-id="' + lastMsg.id + '"] .t');
-          if (tEl) tEl.insertAdjacentHTML('beforeend', clockFlowChip(advanced));
-        }).catch((e2) => { /* 推不动就算了，绝不影响这一轮，但留一行可查的 */ dlog('clock', '节奏判断/推进失败', e2); });
-      }, 1200);
+      /**
+       * 把当前 clockState 的时间写进这一轮所有消息，并更新屏幕上的那一行。
+       * @param {number} advanced 这一轮推进了多少秒（跨天时为 0：只回写、不记 dt、不画角标）
+       */
+      const _writeBackFlow = async (advanced) => {
+        // ⚠️ 回写是延迟执行的，这期间用户完全可能把这条删了。
+        //    不查就写，会把已删的消息 put 回去 —— 消息复活，时间也被推走。
+        //    一条都不剩就整段放弃：不写回，删了就是删了。
+        const _alive = [];
+        for (const m of _flowMsgs) {
+          try { if (await msgs.get(m.id)) _alive.push(m); } catch { /* 查不到就当它没了 */ }
+        }
+        if (!_alive.length) return;
+        const stamp = storyStamp();             // 这一轮【结束时】的时间
+        const lastMsg = _alive[_alive.length - 1];
+        for (const m of _alive) {
+          // ⚠️ 写的是 storyAfter，【不是】 story（0.5.9.10 修，用户报的「删了不回退」）。
+          //    story 的语义是「这一轮【开始时】的时间」，del / edit / rewind / regen 四个
+          //    分支都拿它回退（见 del 分支那段）。0.5.9.9 为了修气泡显示，直接把 story
+          //    改成推进【后】的时间 —— 于是删掉这条时回退到「推进后」，等于没退。
+          //    一个字段不能同时表示两个相反的时刻，这里拆开：story 管回退，storyAfter 管显示。
+          m.storyAfter = stamp;
+          if (m === lastMsg && advanced > 0) m.dt = advanced;   // 一轮只记一份，记在最后一条上
+          try { await msgs.add(m); } catch { /* 单条写不进去不影响其余 */ }
+        }
+        if (curCharId !== _flowChar) return;    // 已经切走了，别往别的角色的聊天里画
+        const txt = fmtStory(stamp);
+        for (const m of _alive) {
+          const el = document.querySelector('#messages .msg[data-id="' + m.id + '"]');
+          if (!el) continue;
+          const st = el.querySelector('.story-time');
+          if (st && txt) st.textContent = txt;
+        }
+        if (advanced <= 0) return;              // 跨天那轮不画 ⏱ 角标：跳天不是「这一轮走了多久」
+        const tEl = lastMsg && document.querySelector('#messages .msg[data-id="' + lastMsg.id + '"] .t');
+        if (tEl) tEl.insertAdjacentHTML('beforeend', clockFlowChip(advanced));
+      };
+
+      if (_clockJumpThisTurn) {
+        // ① 跨天了：老路已经把 clockState 推好，这里只负责让气泡跟上
+        dlog('clock', '这一轮跨天了，跳过 beat 推进，只回写气泡', storyStamp());
+        setTimeout(() => {
+          _writeBackFlow(0).catch((e2) => { dlog('clock', '跳天回写失败', e2); });
+        }, 300);
+      } else if (S.clockFlow !== false && !isRealClock() && !clockState.locked && S.apiKey) {
+        // ② 没跨天、开关开着：判一次节奏再加秒
+        const _flowCtx = apiMsgs.filter(m => m.role !== 'system').slice(-4)
+          .map(m => '[' + (m.role === 'user' ? '他' : '她') + '] ' + String(m.content || '').slice(0, 700))
+          .join('\n\n');
+        // ⚠️ 延后 1.2 秒再发：主回复刚结束，紧接着就是下一轮可能开始。
+        //    立刻发会和主请求抢带宽/并发名额，体感就是「这一轮变慢了」。
+        setTimeout(() => {
+          estimateClockBeat(_flowCtx).then(async (beat) => {
+            if (!beat) { dlog('clock', '节奏没判出来（模型没给 moment/short/scene），这一轮不推进'); return; }
+            const rate = Number(S.clockFlowRate);
+            const sec = Math.round((CLOCK_BEAT_SEC[beat] || 0) * (Number.isFinite(rate) && rate > 0 ? rate : 1));
+            const advanced = await applyClockFlow(sec);
+            if (!advanced) return;
+            await _writeBackFlow(advanced);
+          }).catch((e2) => { /* 推不动就算了，绝不影响这一轮，但留一行可查的 */ dlog('clock', '节奏判断/推进失败', e2); });
+        }, 1200);
+      }
     }
     // 她说完自动读出来（v1.21.56，开关默认关）。
     // ⚠️ 放在【整段都落库之后】：分段发送时逐段念会一顿一顿的，连起来念才像说话。
@@ -23943,7 +24152,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.13';
+const WEB_VERSION_FALLBACK = '0.5.9.14';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

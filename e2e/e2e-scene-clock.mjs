@@ -325,7 +325,11 @@ console.log('=== 时间推进：她自己的回复也能推动（0.5.9.5）===')
   await send('嗯');
   const c1 = await getClock();
   t('括号里写「第二天」→ 天数 +1', c1 && c1.day === 6, JSON.stringify(c1));
-  t('时段不跟着改（只认天数）', c1 && c1.phase === 'afternoon', c1 && c1.phase);
+  // 0.5.9.14：这里以前断言「时段不跟着改（只认天数）」。
+  // 那条断言描述的是旧实现的缺陷（只取 day、把 phase 丢掉），不是应然 —— 已改。
+  // 现在四个字段都推：她写了「一早」，时段就该是早上，钟点对齐到 morning 的起点。
+  t('时段跟着改（0.5.9.14 起四个字段都推）', c1 && c1.phase === 'morning', c1 && c1.phase);
+  t('钟点对齐到 morning 起点 5 点', c1 && c1.hour === 5, c1 && String(c1.hour));
 
   await offline(); await setClock({ day: 5, phase: 'afternoon' }); await enterChat();
   replyText = '（她想起昨天晚上的事）你说过的。';
@@ -334,10 +338,13 @@ console.log('=== 时间推进：她自己的回复也能推动（0.5.9.5）===')
   t('回忆句（昨天的晚上）不推进天数', c2 && c2.day === 5, JSON.stringify(c2));
 
   await offline(); await setClock({ day: 5, phase: 'afternoon' }); await enterChat();
-  replyText = '第二天再说吧。';
+  // 0.5.9.14：台词靠【引号】识别（0.5.8.6 的格式）。以前这条用的是没有引号的
+  // 「第二天再说吧。」—— 新实现把无引号的当叙述（否则会漏掉纯叙述的跳变），
+  // 那样这条用例测的就是一个她不会写出来的形态。改成她真实的写法。
+  replyText = '“第二天再说吧。”她低下头。';
   await send('嗯');
   const c3 = await getClock();
-  t('括号外（台词里）的「第二天」不推进', c3 && c3.day === 5, JSON.stringify(c3));
+  t('引号里的「第二天」不推进', c3 && c3.day === 5, JSON.stringify(c3));
 }
 
 t('全程没有页面报错', errs.length === 0, errs.slice(0, 3));

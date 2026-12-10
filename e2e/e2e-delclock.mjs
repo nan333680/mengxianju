@@ -102,6 +102,16 @@ t('回写写的是 storyAfter，不是 story（写回 story 会让删消息不�
 // 不先查就 put，会把已删的消息写回库（消息复活）并推走时间。
 t('回写前会确认消息还在库里（否则删掉的消息会被写回去）',
   src.includes('if (!_alive.length) return;') && src.includes('await msgs.get(m.id)'));
+// 0.5.9.14：跨天那一轮不走 beat 推进，但【必须】仍然回写。
+// 老路跳天只调 renderClock() 刷时间条、不碰气泡；新路要是被直接 return 掉，
+// 时间条会显示「第 3 天 19:00」而气泡还写「第 2 天 17:33」—— 就是 0.5.9.8 那个 bug 的翻版。
+t('跳天那一轮也会回写气泡（不能直接 return 掉）',
+  src.includes('if (_clockJumpThisTurn)') && src.includes('_writeBackFlow(0)'));
+// 跨天标志必须声明在 send() 顶层。写进第一个 try 里的话，第二个 try 里就是
+// 「Cannot find name」—— CI 只认语法错，静态检查照样绿，运行时才炸。
+// （函数体顶层是 2 空格缩进，try 里面是 4 空格，靠这个区分。）
+t('跨天标志声明在 send() 顶层，没写进 try 里',
+  src.includes('\n  let _clockJumpThisTurn = false;'));
 console.log('');
 console.log('通过 ' + pass + ' 项 / 失败 ' + fail + ' 项');
 await browser.close(); server.close();

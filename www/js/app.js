@@ -1114,8 +1114,9 @@ async function estimateClockBeat(ctx) {
 async function applyClockFlow(sec) {
   const n = Number(sec);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  if (isRealClock()) return 0;              // 门①：时间归手机管
-  if (clockState.locked) return 0;          // 门②：用户勾了「以我设定的时间为准」
+  // 两道门都记一行 —— 用户问「为什么时间没动」时，诊断页里直接能看出来是哪道门挡的。
+  if (isRealClock()) { dlog('clock', '推进跳过：当前跟现实走，时间归手机管'); return 0; }
+  if (clockState.locked) { dlog('clock', '推进跳过：这个角色勾着「以我设定的时间为准」'); return 0; }
   const buf = (Number(clockState.sec) || 0) + n;
   const addMin = Math.floor(buf / 60);
   const day0 = Number(clockState.day) || 1;
@@ -1134,6 +1135,7 @@ async function applyClockFlow(sec) {
   const phase = (hour !== null) ? phaseFromHour(hour) : clockState.phase;
   clockState = { ...clockState, day, phase, hour, minute: min, sec: buf % 60 };
   await saveClock();
+  dlog('clock', '推进 +' + n + ' 秒', { day, hour, minute: min, phase });
   return n;
 }
 
@@ -3942,10 +3944,15 @@ async function showMsgMenu(el) {
         // 静默失败是以前的老毛病：不满足条件就什么都不做，用户看到的是
         // 「点了删除，时间纹丝不动」—— 和「回退坏了」一模一样，分不出来。
         // 现在至少留一行日志：下次再有人报这个，直接看诊断页就知道是哪一条不满足。
-        console.warn('[删除] 时间没有回退：'
-          + (!m ? '取不到这条消息' : !m.story ? '它没有 story 字段（老数据）'
+        // ⚠️ 必须用 dlog，不能用 console.warn（0.5.9.12 修）：诊断页读的是 diagEntries()，
+        //    那是 dlog 写的环形缓冲；console.warn 只进 WebView 的控制台，手机上根本看不到。
+        //    0.5.9.11 写的就是 console.warn，用户打开诊断页当然什么都没有。
+        dlog('del', '时间没有回退', {
+          原因: !m ? '取不到这条消息' : !m.story ? '没有 story 字段（老数据）'
             : typeof m.story.day !== 'number' ? 'story.day 不是数字'
-            : '当前是「时间跟现实走」模式（那种模式下删除本来就不回退）'));
+            : '当前是「时间跟现实走」模式（那种模式下删除本来就不回退）',
+          id: (m && m.id) || '',
+        });
       }
       // ⚠️ 删中间那条要【把后来的接回去】（v0.5.1.5）。
       //
@@ -10224,7 +10231,7 @@ let namedInText = false;
       const _flowChar = myCharId;
       setTimeout(() => {
         estimateClockBeat(_flowCtx).then(async (beat) => {
-          if (!beat) return;
+          if (!beat) { dlog('clock', '节奏没判出来（模型没给 moment/short/scene），这一轮不推进'); return; }
           const rate = Number(S.clockFlowRate);
           const sec = Math.round((CLOCK_BEAT_SEC[beat] || 0) * (Number.isFinite(rate) && rate > 0 ? rate : 1));
           // ⚠️ 回写是延迟执行的（1.2 秒 + 一次模型请求），这期间用户完全可能把这条删了。
@@ -10260,7 +10267,7 @@ let namedInText = false;
           }
           const tEl = lastMsg && document.querySelector('#messages .msg[data-id="' + lastMsg.id + '"] .t');
           if (tEl) tEl.insertAdjacentHTML('beforeend', clockFlowChip(advanced));
-        }).catch(() => { /* 推不动就算了，绝不影响这一轮 */ });
+        }).catch((e2) => { /* 推不动就算了，绝不影响这一轮，但留一行可查的 */ dlog('clock', '节奏判断/推进失败', e2); });
       }, 1200);
     }
     // 她说完自动读出来（v1.21.56，开关默认关）。
@@ -23930,7 +23937,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.11';
+const WEB_VERSION_FALLBACK = '0.5.9.12';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

@@ -171,3 +171,4 @@ e2e-clockflow  # 剧情时间小步推进：只验设置壳子，真推进要调
 e2e-helper  # 工具文件，不是套件
 e2e-src  # 工具文件，不是套件
 e2e-clockdetect  # 剧情时间检测的规则表（纯 Node 抠源码跑，不开浏览器）
+e2e-streamrender  # 流式阶段的富渲染：内心层 / 未闭合星号 / 转义（纯 Node 抠源码跑）

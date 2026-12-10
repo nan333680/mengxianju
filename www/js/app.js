@@ -552,6 +552,34 @@ const INNER_RE = /(^|[^*])\*([^*\n]{1,300})\*(?!\*)/g;
 const INNER_OPEN = '<em class="inner-thought">';
 
 /**
+ * 流式阶段的渲染（0.5.9.15，Q3）。
+ *
+ * 为什么需要它：流式阶段原来写的是「acc 去掉所有星号之后的纯文本」。
+ * 落库后走 renderBody 变成 <em> 斜体 + 完整排版，
+ * 于是每次回复收尾都「刷新」一下。用户说的「输出分两段、中间刷新」里，
+ * 这一层跳变【每一轮都会发生】；重写回路只是叠在上面的第二层。
+ *
+ * 这里只做「成对的星号 → 内心层」这一步：
+ *   · 不做括号挖走 / 块级星号 / 行首孤星 —— 那要跑完整 renderBody，每帧太贵。
+ *     代价是落库重绘时这几样仍会有一次【小】跳变，确认可接受。
+ *   · 末尾没配上的星号【直接不显示】。不能让它漏在屏幕上 ——
+ *     用户定过规矩：要么渲染成心里话，要么干脆不显示，不能露出裸星号。
+ *     下一个 chunk 一到它就会闭合，所以是「晚半秒出现」，不是丢内容。
+ */
+function streamInnerHtml(s) {
+  const raw = String(s || '');
+  INNER_RE.lastIndex = 0;
+  let out = '', last = 0, m;
+  while ((m = INNER_RE.exec(raw))) {
+    // ⚠️ 三段（前缀 / 内容）都要 esc：模型完全可能在内心层里写 < 和 &。
+    out += esc(raw.slice(last, m.index)) + esc(m[1]) + INNER_OPEN + esc(m[2]) + '</em>';
+    last = m.index + m[0].length;
+  }
+  out += esc(raw.slice(last).replace(/\*/g, ''));
+  return out;
+}
+
+/**
  * 第 1 步（v0.5.4.5，v0.5.5 放宽）：块级强调。
  * 模型会把一对星号写成【独占一行】，那是 markdown 的块级写法，不是行内强调 ——
  * 行内规则要求星号在同一行，所以它一直没被接住：
@@ -9876,11 +9904,14 @@ let namedInText = false;
           //    上一轮排队的 rAF 一旦在新一轮之后执行，就会把旧文本写进新气泡。
           const _paintEl = bubble;
           const _paintTok = ++_paintSeq;
-          let _paintPending = false, _paintText = '';
+          // 0.5.9.15（Q3）：写的不再是纯文本，而是已经渲染好的 HTML（内心层带 <em>）。
+          //   落库后走的 renderBody 画出来的是同一个样子，收尾那一下就不"刷新"了。
+          let _paintPending = false, _paintHtml = '';
           const _paint = () => {
             if (_paintTok !== _paintSeq) return;   // 已经换了一轮：这一帧作废
             _paintPending = false;
-            if (_paintEl && _paintEl.isConnected) _paintEl.textContent = _paintText;
+            // innerHTML：内容已经在 streamInnerHtml 里 esc 过，这里可以直接写
+            if (_paintEl && _paintEl.isConnected) _paintEl.innerHTML = _paintHtml;
             followScroll();
           };
           const st1 = streamChat({
@@ -9901,15 +9932,15 @@ let namedInText = false;
             //    都以为【一个字都没收到】：半截不落库、只弹一句「已停止生成」，
             //    屏幕上刚吐出来的那半句当场消失。
             full = acc;
-            _paintText = String(acc).replace(/\*/g, '');
+            _paintHtml = streamInnerHtml(acc);
             if (!_paintPending) { _paintPending = true; requestAnimationFrame(_paint); }
           }
-          // ⚠️ 循环结束必须补最后一帧：最后一个 chunk 刚写进 _paintText，排队的那帧
+          // ⚠️ 循环结束必须补最后一帧：最后一个 chunk 刚写进 _paintHtml，排队的那帧
           //    可能还没跑。不补的话「最后几个字永远不上屏」只在按了停止之后才露馅。
           //    （中断那条路不用管：它会 remove 占位气泡、用 full 重建一条正式消息。）
           if (_paintPending && _paintTok === _paintSeq) {
             _paintPending = false;
-            if (_paintEl && _paintEl.isConnected) _paintEl.textContent = _paintText;
+            if (_paintEl && _paintEl.isConnected) _paintEl.innerHTML = _paintHtml;
           }
           // 包成单元素池：下面 take / 重写 / 落库全按「第 0 条」走。
           // usage 传 null —— 它已经由 onUsage 记过一次了，再给一份会被加两遍。
@@ -24152,7 +24183,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.14';
+const WEB_VERSION_FALLBACK = '0.5.9.15';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

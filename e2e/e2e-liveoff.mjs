@@ -205,9 +205,19 @@ t("L1 关掉后没有独白 / 判断 / 评审（0 次非流式）", onceReal1.le
 // 多出来的那条必须【确认是状态卡片】—— 不能只是被排除掉：
 // 否则以后任何一条来历不明的非流式请求都会从这里溜过去。
 const others1 = h1.once.filter(x => x.kind === "other");
-t("L1 多出来的那条非流式确实是状态卡片（不是别的东西）",
-  others1.length === 1 && others1[0].all.indexOf("只记一样东西") >= 0,
-  others1.length + " 条：" + others1.map(x => x.all.slice(0, 60)).join(" | "));
+// ⚠️ 0.5.9.8 起，other 里多了一条【已知的】请求：剧情时间小步推进的节奏判断
+//    （estimateClockBeat，CLOCK_BEAT_PROMPT，请求体里带 {"beat":"moment|short|scene"}）。
+//    但这条断言防的是「来历不明的非流式请求从这里溜过去」，所以不能笼统写成
+//    「允许 2 条」—— 必须【逐条认领】：每一条都得能说清自己是谁，数目再单独卡。
+//    跨天那一轮不会发节奏判断（跳天本身就算一大段时间），所以它允许是 0 条。
+const cardOnes1 = others1.filter(x => x.all.indexOf("只记一样东西") >= 0);
+const beatOnes1 = others1.filter(x => x.all.indexOf('"beat"') >= 0);
+t("L1 多出来的非流式每条都对得上号（状态卡片 + 时间节奏）",
+  others1.length === cardOnes1.length + beatOnes1.length
+  && cardOnes1.length === 1
+  && beatOnes1.length <= 1,
+  "共 " + others1.length + " 条：卡片 " + cardOnes1.length + " / 节奏 " + beatOnes1.length
+  + " ｜ " + others1.map(x => x.all.replace(/\s+/g, " ").slice(0, 80)).join(" | "));
 const gen1 = (h1.stream[0] || {}).all || "";
 t("L2 关掉后提示词里没有「你脑子里刚转过这几句」", gen1.indexOf("# 你脑子里刚转过这几句") < 0);
 t("L2 关掉后提示词里没有「你这会儿的状态」", gen1.indexOf("# 你这会儿的状态") < 0);

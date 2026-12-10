@@ -1107,7 +1107,7 @@ async function estimateClockBeat(ctx) {
     ],
     temperature: 0, maxTokens: 24, noThink: true, timeoutMs: 20000,
   });
-  const m = String(out || '').match(/"beat"s*:s*"(moment|short|scene)"/);
+  const m = String(out || '').match(/"beat"\s*:\s*"(moment|short|scene)"/);
   return m ? m[1] : null;
 }
 

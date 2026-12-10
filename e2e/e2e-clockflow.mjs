@@ -69,6 +69,16 @@ const after = await page.evaluate(async () => {
   return o && ('clockFlow' in o) ? o.clockFlow : 'missing';
 });
 t('关掉之后写进了设置', after === false, String(after));
+// 这条正则里的 \s 曾经丢成 s（源码写成 s*），模型一输出 {"beat": "moment"}
+// 带个空格就匹配不上 → 返回 null → 整条推进链无声跳过，而且不报任何错。
+// 这里直接从源码里把那条正则抠出来，用带空格 / 换行的样例打一遍。
+const beatRe = (() => {
+  const line = fs.readFileSync(R + '/www/js/app.js', 'utf8').split('\n').find(l => l.includes('.match(/') && l.includes('beat'));
+  const m = line && line.match(/\.match\(\/(.+?)\/\)/);
+  return m ? new RegExp(m[1]) : null;
+})();
+t('beat 正则从源码里抠得出来', !!beatRe, beatRe ? String(beatRe) : 'null');
+t('beat 正则能容忍空格和换行', !!beatRe && beatRe.test('{"beat": "moment"}') && beatRe.test('{"beat"\n  : "scene"}') && !beatRe.test('{"beat":"nope"}'), beatRe ? String(beatRe) : 'null');
 t('没有 JS 异常', errs.length === 0, errs.slice(0,3).join(' | '));
 console.log('');
 console.log('通过 ' + pass + ' 项 / 失败 ' + fail + ' 项');

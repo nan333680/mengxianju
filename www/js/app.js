@@ -2874,7 +2874,7 @@ function msgHtml(m, depth = 0) {
   // 起因（用户实测原话）：「旁白那个我感觉有些累赘了？感觉效果不大而且会卡角色的输出框导致看着怪」——
   // 它原来和角色气泡是同一套版式（头像 + 气泡），只是边框虚线，看着就像"一个没说话的人的空框"。
   if (!isMe && isGroup(curChar) && m.narration === true) {
-    const st0 = fmtStory(m.story);
+    const st0 = fmtStory(m.storyAfter || m.story);   // 和普通气泡一致：显示这一轮结束的时间
     // ⚠️ 类名里必须留着 ai（v0.4.1.6 自查）：别处（样式、e2e 的 DOM 断言）
     //    都按 .msg.ai 找"她说的话"，去掉它旁白就整条"消失"了。
     return '<div class="msg ai narr" data-id="' + esc(m.id) + '"><div class="bub narr-line">'
@@ -2938,7 +2938,9 @@ function msgHtml(m, depth = 0) {
   const dtChip = clockFlowChip(m.dt);
   // 右下角显示【剧情时间】。老消息没有 story 字段 → 整块不显示
   // （用户明确要的：看不到时间比看到"真实时间"更不误导）
-  const st = fmtStory(m.story);
+  // 气泡显示【这一轮结束时】的时间：推进过就有 storyAfter，老消息退回 story。
+  // ⚠️ 回退那几个分支仍然只认 story（开始时）—— 两个字段各有各的语义，别混。
+  const st = fmtStory(m.storyAfter || m.story);
   const time = st ? `<span class="story-time">${st}</span>` : '';
   // 复读角标（v0.5.5）：这一条跟前面某条的重合率超过阈值时才有。
   // 只说事实（跟第几条像、重合多少），不评价 —— 有时候她就是在重复一句口头禅，那没错。
@@ -10223,7 +10225,12 @@ let namedInText = false;
           const stamp = storyStamp();
           const lastMsg = _flowMsgs[_flowMsgs.length - 1];
           for (const m of _flowMsgs) {
-            m.story = stamp;
+            // ⚠️ 写的是 storyAfter，【不是】 story（0.5.9.10 修，用户报的「删了不回退」）。
+            //    story 的语义是「这一轮【开始时】的时间」，del / edit / rewind / regen 四个
+            //    分支都拿它回退（见 3935 那段）。0.5.9.9 为了修气泡显示，直接把 story 改成
+            //    推进【后】的时间 —— 于是删掉这条时回退到「推进后」，等于没退。
+            //    一个字段不能同时表示两个相反的时刻，这里拆开：story 管回退，storyAfter 管显示。
+            m.storyAfter = stamp;
             if (m === lastMsg) m.dt = advanced;   // 一轮只记一份，记在最后一条上
             try { await msgs.add(m); } catch { /* 单条写不进去不影响其余 */ }
           }
@@ -16079,7 +16086,7 @@ async function runChatSearch(q) {
           + '" data-mid="' + esc(h.m.id) + '">'
           + '<span class="sr-meta">'
           + (h.m.archived ? '<span class="sr-tag">归档</span>' : '')
-          + esc(fmtStory(h.m.story) || '')
+          + esc(fmtStory(h.m.storyAfter || h.m.story) || '')
           + '</span>'
           + searchHl(searchSnippet(h.m.content, q), q)
           + '</div>').join('')).join('');
@@ -23907,7 +23914,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.9';
+const WEB_VERSION_FALLBACK = '0.5.9.10';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

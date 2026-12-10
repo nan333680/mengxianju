@@ -360,6 +360,17 @@ console.log('=== 12. 万能动作命中 → 自动重写一次 ===');
   REPLAY_QUEUE.push('（她把杯子往他那边推了推）' + NL + '「水凉了。」');
   REQ_N = 0;
   await enterChat();
+  // 0.5.9.16：重写那一趟只存在一两秒，抓不到瞬间。用 MutationObserver 记「出现过没有」——
+  // 只要标记被挂上过就会记一次，摘掉之后计数还在。
+  await page.evaluate(() => {
+    window.__rwSeen = 0;
+    window.__rwTagSeen = 0;
+    const mo = new MutationObserver(() => {
+      if (document.querySelector('.bub.rewriting')) window.__rwSeen++;
+      if (document.querySelector('.rewrite-tag')) window.__rwTagSeen++;
+    });
+    mo.observe(document.body, { attributes: true, subtree: true, childList: true, attributeFilter: ['class'] });
+  });
   await send('说句话');
   const lastAi = await page.evaluate(async (id) => {
     const req = indexedDB.open('ai-companion');
@@ -378,6 +389,21 @@ console.log('=== 12. 万能动作命中 → 自动重写一次 ===');
     return n.length ? n[n.length - 1].textContent : '';
   });
   t('屏幕上也是重写后的版本', bub.includes('推了推'), bub.slice(-40));
+  // —— 0.5.9.16（Q3 后半）：重写那一两秒不能看起来像"已经写完了" ——
+  const rw = await page.evaluate(() => ({
+    seen: window.__rwSeen || 0,
+    tag: window.__rwTagSeen || 0,
+    left: document.querySelectorAll('.bub.rewriting, .rewrite-tag').length,
+  }));
+  t('重写期间气泡挂上过「正在重写」标记', rw.seen > 0, JSON.stringify(rw));
+  t('重写期间屏幕上有一行说明文字', rw.tag > 0, JSON.stringify(rw));
+  // ⚠️ 这里【故意没有】「重写结束后标记摘干净了」那一条。
+  //    它看起来该有，但实测是假绿：重写结束紧接着就落库，整条气泡被
+  //    insertAdjacentHTML 重建，残留的标记会被一起冲掉 —— 我把 finally 里
+  //    那两行 remove 删掉重跑，这样的断言照样绿。留一条永远不会红的断言，
+  //    比没有更糟：它会让下一个人以为这块有人守着。
+  //    真正守住 finally 的是代码审查（那条 remove 的用途是「落库失败 / 提前
+  //    return 时气泡还留在屏幕上」的那条路，回归里造不出来）。
   REPLAY_QUEUE.length = 0;
 }
 

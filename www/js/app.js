@@ -10134,6 +10134,22 @@ let namedInText = false;
         const _why = _echo ? '提示词复述'
           : (bad.length ? '命中万能动作 ' + bad.join(' / ') : '缺星号那一层');
         console.warn('[重写] ' + _why + ' —— 要求重写一次');
+        // 0.5.9.16（Q3 后半）：这一两秒里内容还会整条换掉，得让用户看出来。
+        // R32 的施工要求原话：「第二趟运行期间，气泡状态要明确是【正在重写】，
+        // 不能停在【看起来已经写完了】」。以前这里什么都不做 —— 用户看到的是
+        // 「已经写完 + 按钮变成停止」，然后内容突然全变，困惑就是这么来的。
+        // ⚠️ 只在气泡还在屏幕上时挂：它可能已经被下一轮冲掉了。
+        // ⚠️ bubble 是占位气泡里的 .gen-text（不是整条 .bub）——
+        //    要变淡的是整条气泡，所以往上取 .bub。写在 span 上也看不出效果。
+        const _rwEl = bubble && bubble.isConnected ? bubble.closest('.bub') : null;
+        let _rwTag = null;
+        if (_rwEl) {
+          _rwEl.classList.add('rewriting');
+          _rwTag = document.createElement('div');
+          _rwTag.className = 'rewrite-tag';
+          _rwTag.textContent = tt('正在重写这一条…');
+          _rwEl.appendChild(_rwTag);
+        }
         try {
           // ⚠️ 复述这一路【不把原稿发回去】（0.5.8.12）：原稿本身就是那 2388 字的泄漏示范，
           //    带上它等于把要它别学的东西再喂一遍，输入还翻倍（第一趟已经 13024 token）。
@@ -10200,6 +10216,12 @@ let namedInText = false;
           const headOk = finishReason === 'stop' && !!full.trim();
           if (e.name === 'AbortError' && !headOk) throw e;
           console.warn('[重写] 放弃重写，保留首版：' + (e && e.message));
+        } finally {
+          // 不管采用 / 保留 / 中断，这个标记都必须摘掉。
+          // ⚠️ 用 finally 不用顺序执行：上面 catch 里那条 throw e 会直接跳出这个块，
+          //    漏摘的话标记会留在屏幕上（换行、变灰都还在），看着像卡住了。
+          if (_rwEl) _rwEl.classList.remove('rewriting');
+          if (_rwTag) _rwTag.remove();
         }
       }
     }
@@ -24183,7 +24205,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.15';
+const WEB_VERSION_FALLBACK = '0.5.9.16';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

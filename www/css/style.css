@@ -169,6 +169,11 @@ body{
 /* 心里话（0.5.3.4 三通道）：括号里是外面（动作/神态/环境），一对星号是里面（没说出口的）。
    用斜体 + 稍淡把两层分开 —— 【不用颜色】区分：主题色一换就容易撞底色。
    <em> 默认就是斜体，这里写明确是为了不依赖浏览器默认样式。 */
+/* 重写那一趟（0.5.9.16）：这一两秒里内容会整条换掉，得让用户看出来。
+   只压透明度 + 一行小字，不换底色不加边框 —— 一屏里可能好几条气泡，改太多会吵。
+   标记的添加/摘除在 app.js 的重写回路里，用 finally 保证一定摘掉。 */
+.bub.rewriting{ opacity:.6; transition:opacity .16s ease; }
+.rewrite-tag{ margin-top:6px; font-size:11px; opacity:.75; color:var(--fg3); letter-spacing:.3px; }
 .inner-thought{ font-style:italic; opacity:.82; }
 /* 自己那一侧气泡是亮紫底，.82 的白字会发灰，收一点 */
 .msg.me .bub .inner-thought{ opacity:.92; }

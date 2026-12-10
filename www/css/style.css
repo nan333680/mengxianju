@@ -64,9 +64,14 @@ body{
      速度在中间突然掉下来，看着就像「流畅一半卡一下再流畅一半」——不是掉帧，是曲线形状。 */
   transition:transform .34s cubic-bezier(.42,0,.58,1);
   backface-visibility:hidden;
-  /* 提前给每页一个独立合成层：移动时只做合成，不用重画内容
-     （页面里那个左缘投影如果每次滑动都重新栅格化，就会掉帧） */
-  will-change:transform;
+  /* ⚠️ 0.5.9.7：这里原来常驻一行 will-change:transform，已删。
+     MDN 对 will-change 的原话是「applying a non-auto value on a very large
+     element should be avoided」—— .view 是 inset:0 的整屏元素，一挂
+     will-change，整个聊天页（滚动区 + 40% 不透明的气泡 + 背景图）就全被锁进
+     同一个大合成层。安卓 WebView 滚动时子树重绘跟不上，留下残影 ——
+     用户实测「速度越快拖影范围越长」，正好是「每帧位移越大、残留越长」的形状，
+     和 overscroll 拉伸（拉动距离决定变形量、与速度无关）不是一回事。
+     转场不需要它：transition + backface-visibility:hidden 各自的层照样生效。 */
 }
 /* 所有在场页面 z-index 一律相同：谁盖谁完全由 DOM 顺序决定（后面的盖前面的）。
    这样滑动过程中不需要改 z-index，也就不会逼浏览器重组合成层——改 z-index 正是
@@ -2444,7 +2449,7 @@ input[type="range"] { touch-action: pan-y; }
    .bg-img 用负 inset 把图放大一圈，模糊后四边不留白边，所以不需要 scale。 */
 #chat-bg{ position:absolute; inset:0; z-index:-2; overflow:hidden; pointer-events:none; }
 #chat-bg .bg-img{ position:absolute; inset:-14px; background-image:var(--bg-img);
-  background-size:cover; background-position:center; filter:blur(var(--bg-blur)); }
+  background-size:cover; background-position:center; filter:var(--bg-filter, none); }
 #chat-bg .bg-dim{ position:absolute; inset:0; background:var(--bg-dim-color); opacity:var(--bg-dim); }
 
 .bg-thumb{ width:60px; height:100px; border-radius:10px; border:1px dashed var(--line);

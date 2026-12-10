@@ -1714,7 +1714,13 @@ async function applyChatBg(force) {
   const _ba = Number(S.bubbleAlpha);
   st.setProperty('--bubble-alpha', String(Number.isFinite(_ba) ? Math.max(0, Math.min(100, _ba)) / 100 : 1));
   st.setProperty('--bg-dim', img ? String((Number(S.bgDim) || 0) / 100) : '0');
-  st.setProperty('--bg-blur', (Number(S.bgBlur) || 0) + 'px');
+  const _blurPx = Number(S.bgBlur) || 0;
+  st.setProperty('--bg-blur', _blurPx + 'px');
+  // 0.5.9.7：模糊是 0 的时候输出 filter:none，而不是 blur(0px)。
+  // 非 none 的 filter 按规范就建一个堆叠上下文和包含块（CSS Filter Effects），
+  // 在安卓上多半还连带一个合成层 —— 而用户 bgBlur=0，这一层纯属白留，
+  // 滚动时只是多一层要合成。零收益的东西不留在渲染路径上。
+  st.setProperty('--bg-filter', _blurPx > 0 ? 'blur(' + _blurPx + 'px)' : 'none');
 
   const th = document.getElementById('s-bg-thumb');
   if (th) {
@@ -23716,7 +23722,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.6';
+const WEB_VERSION_FALLBACK = '0.5.9.7';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

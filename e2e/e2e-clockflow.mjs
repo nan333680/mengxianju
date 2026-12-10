@@ -45,6 +45,20 @@ const has = await page.evaluate(() => {
 t('设置页有「让她的话推动时间」开关', has.exists === true);
 t('默认是开着的', has.checked === true, String(has.checked));
 t('倍率三档渲染出来了', has.segBtns === 3, String(has.segBtns) + ' | ' + has.segText);
+// 0.5.9.9：开关文案不能指定性别（这一段之前做过中性化，0.5.9.8 又写回「她的话」）。
+const flowLabel = await page.evaluate(() => {
+  const sw = document.getElementById('s-clockflow');
+  const lab = sw ? sw.closest('label') : null;
+  return lab ? (lab.textContent || '').trim() : '';
+});
+t('「推动时间」的开关文案不含性别词', !!flowLabel && !/[她他]/.test(flowLabel), flowLabel);
+// 0.5.9.9：⏱ 角标单独一个开关 —— 嫌挤的人关它就行，不用把整个推进关掉。
+const chipSw = await page.evaluate(() => {
+  const el = document.getElementById('s-clockflow-chip');
+  return el ? { exists: true, checked: el.checked } : { exists: false };
+});
+t('有「显示每一轮走了多久」开关', chipSw.exists === true);
+t('角标默认显示', chipSw.checked === true, String(chipSw.checked));
 // 关掉再打开，看有没有存下去
 await page.evaluate(() => { const el=document.getElementById('s-clockflow'); el.checked=false; el.dispatchEvent(new Event('change',{bubbles:true})); });
 await sleep(600);

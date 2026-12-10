@@ -192,6 +192,9 @@ const DEFAULTS = {
   // 流速倍率。模型只给节奏档位（moment / short / scene），秒数由下表换算 ——
   // 也就是说「每轮走多久」是这里定的，不是模型算的。用户觉得快/慢就拧这一个数。
   clockFlowRate: 1,
+  // 每条消息右下角那个 ⏱ 角标要不要显示（0.5.9.9 用户要的）。
+  // 关掉只影响显示，时间条照常推进 —— 两件事分开，免得「嫌挤」的人只能整个功能都关。
+  clockFlowChip: true,
   // —— 活人感 v2 总开关（0.5.3.6）——
   // 开：独白 + 判断各一次（并行），然后一条流式正文。回复里会有「没说出口的那一层」。
   // 关：完全回到 0.5.3.5 那条老路 —— 一次请求、一条流式、350ms 逐条上屏；
@@ -1136,6 +1139,7 @@ async function applyClockFlow(sec) {
 
 /** 那一轮推进了多少秒的角标（挂在消息右下角，和用量角标同一行）*/
 function clockFlowChip(sec) {
+  if (S.clockFlowChip === false) return '';
   const n = Math.round(Number(sec) || 0);
   if (!n) return '';
   const txt = n >= 60 ? '+' + (n / 60).toFixed(n % 60 ? 1 : 0) + 'm' : '+' + n + 's';
@@ -10188,29 +10192,53 @@ let namedInText = false;
     // 不 await —— 它是一次额外请求（约 200 token），不该让这一轮的收尾等它。
     // 门槛全在函数里：单聊、v2 开着、素材够、距上次 12 小时以上，不满足一次都不发。
     if (LIVE) maybeReflect(myCharId).catch(() => { /* 反思失败不影响任何东西 */ });
-    // 剧情时间小步推进（0.5.9.8）。
-    // ⚠️ 不 await：这是一次几百 token 的小请求，不能拖住这一轮的收尾
-    //    （后面还有落库、按钮复位）。结果回来再补角标和时间条，晚一两秒无所谓。
-    // ⚠️ 只在「回复真的成了」的时候跑 —— 半段/中断/失败那几条路都在这儿之前 return 了。
+    // 剧情时间小步推进（0.5.9.9）。
+    //
+    // ⚠️ 仍然【不 await】—— 一次几百 token 的小请求不能拖住收尾（后面还有按钮复位）。
+    //    代价是：消息落库时用的是【推进前】的 clockState，气泡里那行时间一开始是旧的。
+    //    所以推进成功后必须【回写】：把这一轮所有消息的 story 换成新时间，再逐条更新 DOM。
+    //    0.5.9.8 只补了 ⏱ 角标、没回写 story，用户看到的就是「时间条走到 15:33，气泡还写 15:30」。
+    //
+    // ⚠️ 为什么走「回写」而不是「先推进后落库」：后者要在落库前 await 这次请求，
+    //    用户点完发送要多等一两秒才看见「发送」键回来 —— 正是他这轮报的「卡、顿」。
+    //    回写是同一份数据换个时序，不增加任何等待。
+    //
+    // ⚠️ 延后 1.2 秒再发：主回复刚结束，紧接着就是下一轮可能开始。
+    //    立刻发会和主请求抢带宽/并发名额，体感就是「这一轮变慢了」。
+    // ⚠️ 失败就整段放弃，不回写 —— 宁可气泡旧一点，也不能出现「气泡说 15:33、时间条还在 15:30」。
     if (S.clockFlow !== false && !isRealClock() && !clockState.locked && S.apiKey) {
       const _flowCtx = apiMsgs.filter(m => m.role !== 'system').slice(-4)
         .map(m => '[' + (m.role === 'user' ? '他' : '她') + '] ' + String(m.content || '').slice(0, 700))
         .join('\n\n');
-      const _flowMsg = added.length ? added[added.length - 1] : null;
+      const _flowMsgs = added.slice();          // 这一轮的全部消息（分段时不止一条）
       const _flowChar = myCharId;
-      estimateClockBeat(_flowCtx).then(async (beat) => {
-        if (!beat) return;
-        const rate = Number(S.clockFlowRate);
-        const sec = Math.round((CLOCK_BEAT_SEC[beat] || 0) * (Number.isFinite(rate) && rate > 0 ? rate : 1));
-        const advanced = await applyClockFlow(sec);
-        if (!advanced || !_flowMsg) return;
-        // 记在【这一轮最后一条】上：一轮就是一次推进，分段的几条不该各记一份
-        _flowMsg.dt = advanced;
-        try { await msgs.add(_flowMsg); } catch { /* 记不上不影响这轮 */ }
-        if (curCharId !== _flowChar) return;   // 生成完就切走了，别往别人的聊天里画
-        const tEl = document.querySelector('#messages .msg[data-id="' + _flowMsg.id + '"] .t');
-        if (tEl) tEl.insertAdjacentHTML('beforeend', clockFlowChip(advanced));
-      }).catch(() => { /* 推不动就算了，绝不影响这一轮 */ });
+      setTimeout(() => {
+        estimateClockBeat(_flowCtx).then(async (beat) => {
+          if (!beat) return;
+          const rate = Number(S.clockFlowRate);
+          const sec = Math.round((CLOCK_BEAT_SEC[beat] || 0) * (Number.isFinite(rate) && rate > 0 ? rate : 1));
+          const advanced = await applyClockFlow(sec);
+          if (!advanced) return;
+          // 推进之后的快照：这一轮所有消息都该显示【这一轮结束时】的时间
+          const stamp = storyStamp();
+          const lastMsg = _flowMsgs[_flowMsgs.length - 1];
+          for (const m of _flowMsgs) {
+            m.story = stamp;
+            if (m === lastMsg) m.dt = advanced;   // 一轮只记一份，记在最后一条上
+            try { await msgs.add(m); } catch { /* 单条写不进去不影响其余 */ }
+          }
+          if (curCharId !== _flowChar) return;    // 已经切走了，别往别的角色的聊天里画
+          const txt = fmtStory(stamp);
+          for (const m of _flowMsgs) {
+            const el = document.querySelector('#messages .msg[data-id="' + m.id + '"]');
+            if (!el) continue;
+            const st = el.querySelector('.story-time');
+            if (st && txt) st.textContent = txt;
+          }
+          const tEl = lastMsg && document.querySelector('#messages .msg[data-id="' + lastMsg.id + '"] .t');
+          if (tEl) tEl.insertAdjacentHTML('beforeend', clockFlowChip(advanced));
+        }).catch(() => { /* 推不动就算了，绝不影响这一轮 */ });
+      }, 1200);
     }
     // 她说完自动读出来（v1.21.56，开关默认关）。
     // ⚠️ 放在【整段都落库之后】：分段发送时逐段念会一顿一顿的，连起来念才像说话。
@@ -20207,6 +20235,13 @@ function bindSettings() {
     await saveSettings({ clockFlow: e.target.checked });
   };
   renderClockFlowRate();
+  // ⏱ 角标的显示开关（0.5.9.9 用户要的）：关掉只影响显示，时间条照常推进。
+  // ⚠️ 关掉之后立刻重画一次 —— 不然用户关完看到聊天里角标还在，会以为是没生效。
+  $('s-clockflow-chip').checked = S.clockFlowChip !== false;
+  $('s-clockflow-chip').onchange = async e => {
+    await saveSettings({ clockFlowChip: e.target.checked });
+    renderMessagesIfIdle();
+  };
   $('s-clock-detail').onchange = async e => {
     await saveSettings({ clockDetail: e.target.checked });
     renderClock();          // 聊天栏立刻跟着变
@@ -23872,7 +23907,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.8';
+const WEB_VERSION_FALLBACK = '0.5.9.9';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

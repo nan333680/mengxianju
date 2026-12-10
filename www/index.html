@@ -973,7 +973,7 @@
           </label>
           <p class="hint-text" data-i18n-en-html="Follows the real phone clock; the season follows the month. &quot;Day N&quot; starts from the moment you switch it on. Switching it off returns to manual; switching it back on resumes from when you turned it off.">按手机真实时钟走，季节随月份变。「第几天」从打开时算第 1 天。关闭后回到手动，重新打开接着上次时间继续。</p>
 
-          <label class="field row" data-i18n-nodes><span data-i18n-en="Let the story move the clock">让她的话推动时间</span>
+          <label class="field row" data-i18n-nodes><span data-i18n-en="Let the story move the clock">让角色的回复推动时间</span>
             <input id="s-clockflow" type="checkbox">
           </label>
           <p class="hint-text" data-i18n-en-html="After each reply, one small request decides the pace (a glance / a line or two / a whole scene) and the clock moves a bit. Costs one small request per reply. Ignored when the clock is locked or set to follow the real clock. Each message shows how far it moved.">每回复一次，判断这一轮属于哪种节奏（一个眼神 / 一两句 / 一场戏），时间条跟着往前走一点。每轮多一次小请求。锁住时间的角色、以及「时间跟现实走」时都不生效。每条消息右下角会显示这次走了多久。</p>
@@ -982,6 +982,11 @@
             <div class="seg" id="clockflow-rate"></div>
           </div>
           <p class="hint-text" data-i18n-en-html="Multiplies the per-reply advance. 0.5x makes the story time pass slower, 2x faster.">每一轮推进多少的倍率。0.5 倍更慢，2 倍更快。</p>
+
+          <label class="field row" data-i18n-nodes><span data-i18n-en="Show how far each reply moved">显示每一轮走了多久</span>
+            <input id="s-clockflow-chip" type="checkbox">
+          </label>
+          <p class="hint-text" data-i18n-en-html="The ⏱ mark at the lower right of each message. Turn it off if it clutters the chat - the clock still advances.">每条消息右下角那个 ⏱ 角标。嫌挤可以关掉，时间条照常往前走。</p>
 
           <button class="pick-row slim" id="s-ranges-open">
             <span data-i18n-en="Hours for each time of day">每个时段对应几点</span>

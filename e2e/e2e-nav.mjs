@@ -205,6 +205,18 @@ await sleep(500);
 await page.click('#btn-edit-back'); await sleep(500);
 await page.click('#btn-chars-back'); await sleep(500);
 
+console.log('=== 页面容器上不许有常驻 will-change（0.5.9.7 拖影的真因）===');
+// .view 是 inset:0 的整屏元素。挂 will-change:transform 会把整个子树
+//（滚动区 + 40% 不透明气泡 + 背景图）锁进同一个合成层，安卓 WebView 滚动时
+// 子树重绘跟不上 —— 用户实测「速度越快拖影范围越长」。
+// 这条断言守的是「别有人为了转场流畅顺手把它加回去」。
+const wc = await page.evaluate(() => {
+  const v = document.getElementById('view-chat');
+  const cs = getComputedStyle(v);
+  return { willChange: cs.willChange };
+});
+t('.view 没有常驻 will-change（整屏元素挂它会锁死子树合成层）', wc.willChange === 'auto', JSON.stringify(wc));
+
 t('全程无 JS 错误', errs.length === 0, errs.slice(0,3).join(' | '));
 console.log('');
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');

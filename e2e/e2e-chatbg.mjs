@@ -55,6 +55,14 @@ t('没图时暗化 / 模糊 / 清除都是灰的', none.sliders.every(x => x ===
 t('没图时气泡不透明度仍然可调（v0.5.7.6）', none.alphaDisabled === false, String(none.alphaDisabled));
 // 这条是用户报的那个 bug 的护栏：遮罩层还在、opacity 却是 0 → 画面不会被压黑
 t('没图时遮罩层实际不透明度是 0（清除后不发黑）', none.dimOpacity === '0', none.dimOpacity);
+// 0.5.9.7：模糊是 0 时必须输出 filter:none，不能是 blur(0px) ——
+// 非 none 的 filter 按规范就建堆叠上下文和包含块（CSS Filter Effects），
+// 安卓上多半还连带一个合成层。bgBlur=0 的人白白多一层要合成。
+const f0 = await page.evaluate(() => {
+  const el = document.querySelector('#chat-bg .bg-img');
+  return el ? getComputedStyle(el).filter : 'no-el';
+});
+t('模糊 0 时 .bg-img 的 filter 是 none（不是 blur(0px)）', f0 === 'none', f0);
 
 console.log('=== 塞一张图进库，重载 ===');
 const dataUrl = await page.evaluate(() => {

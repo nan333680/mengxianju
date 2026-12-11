@@ -80,7 +80,10 @@ async function main() {
   t('输入框内容左缘与正文左缘同线（1400 视口，±2）', b.compTextLeft !== null && Math.abs(b.textLeft - b.compTextLeft) <= 2, 'text=' + b.textLeft + ' comp=' + b.compTextLeft)
 
   // 气泡上限（需要真实库才有 .bub）
-  const bub = await ev("JSON.stringify((function(){var m=document.querySelector('#messages .msg .bub');if(!m)return {err:'no-bub'};var w=m.getBoundingClientRect().width;var c=document.getElementById('messages').getBoundingClientRect().width;return {bubWidth:Math.round(w), colWidth:Math.round(c), ratio:Math.round(w/c*1000)/1000}})())")
+  // ⚠️ 不能拿库里【现成】的气泡量比例：短消息的气泡按内容撑开（"嗯。"只有 60px），
+  //    永远到不了上限。第一次就是这么红的（60/131 = 0.455）。
+  //    正确做法是造一条超长文本，逼它顶到上限再量。
+  const bub = await ev("JSON.stringify((function(){var host=document.getElementById('messages');if(!host)return {err:'no-messages'};var d=document.createElement('div');d.className='msg ai';var b=document.createElement('div');b.className='bub';var t=document.createElement('div');t.className='t';t.textContent=new Array(400).join('测');b.appendChild(t);d.appendChild(b);host.appendChild(d);var w=b.getBoundingClientRect().width;var c=host.getBoundingClientRect().width;d.remove();return {bubWidth:Math.round(w), colWidth:Math.round(c), ratio:Math.round(w/c*1000)/1000}})())")
   const bb = JSON.parse(bub)
   if (bb.err) { console.log('  跳过 气泡上限（库里没有消息：' + bb.err + '）') }
   else {

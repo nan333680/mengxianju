@@ -1,0 +1,60 @@
+# Desktop —— 桌面端（Electron）自己的 CI
+#
+# 为什么单独一个 workflow 文件，而不是塞进 ci.yml：
+#   1. ci.yml 明确 paths-ignore: desktop/**（只改桌面端不烧那 18~20 分钟全量）。
+#      paths 和 paths-ignore 不能在同一个 trigger 里，硬塞进去就得二选一。
+#   2. 桌面端套件要 electron 本体（npm ci 在 desktop/ 下装 ~100MB），
+#      和「跑 www 的那 197 套」不是一套账。混在一起谁慢都得一起背。
+#
+# 覆盖的是 ci.yml 的盲区：改了 desktop/（外壳、preload、自定义协议、三栏布局）
+# 以前【一次自动检查都不会发生】，全靠记性手跑。
+#
+# ⚠️ 这里只放【能在这台 runner 上确定跑得过】的套件。分档理由写在 run-suites.mjs 里：
+#   ci 档：e2e-seam（--hidden，纯几何）/ e2e-rail-narrow（窗口测量，不取帧）/ e2e-sync-ui（事件 + 真实 HTTP）
+#   留本地：shot-seam（capturePage 要屏幕合成，runner 上不稳）、verify-package（要 electron-builder 产物）
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'www/**'      # 桌面端跑的就是 www/ 那份，改 www 也要过一遍
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'www/**'
+  workflow_dispatch:
+
+jobs:
+  suites:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 根依赖（ci-check 要用）
+        run: npm ci --no-audit --no-fund
+
+      - name: 静态检查
+        run: node tools/ci-check.mjs
+
+      # electron 的二进制下载走它自己的缓存目录，不走 npm 缓存。
+      # 不缓存的话每次 push 都要重下 ~100MB。
+      - name: 缓存 electron 二进制
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\electron\Cache
+          key: electron-cache-${{ hashFiles('desktop/package-lock.json') }}
+          restore-keys: electron-cache-
+
+      - name: 桌面端依赖（electron / electron-builder / qrcode）
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: 桌面端套件（串行；并行会抢端口）
+        run: node desktop/tools/run-suites.mjs

@@ -96,14 +96,41 @@ async function main() {
   ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
   for (let i = 0; i < 100; i++) { if (await ev("!!document.getElementById('mxj-h-left')")) break; await sleep(300) }
-  await sleep(2600)
+  // ⚠️ 这里原来是固定 await sleep(2600)。冷启动（首次跑、以及 CI 上【每次】都是首次）
+  //    会超过它 —— 后续测量读到还没落定的布局，第 1 段五条一起红。
+  //    实测：改文件后第一次跑 17/22，之后连跑 7 次全绿 —— 就是这类 flaky。
+  //    改成等「右栏宽度连续 3 次采样不变」，既盖冷启动也盖首屏动画。
+  {
+    const railW = async () => await ev("(function(){var r=document.getElementById('mxj-pose');return r?Math.round(r.getBoundingClientRect().width*10)/10:-1})()")
+    const t0 = Date.now()
+    let last = -2, same = 0, waited = 0
+    while (Date.now() - t0 < 30000) {
+      const w = await railW()
+      if (w > 100 && w === last) same++
+      else same = 0
+      last = w
+      if (same >= 3) break
+      await sleep(250)
+      waited += 250
+    }
+    console.log('  等首屏落定 ' + waited + 'ms（右栏宽 ' + last + '）')
+  }
 
   console.log('=== 1. 右栏 166：设置菜单要能读 ===')
   await dragRightTo(166)
   // ⚠️ 拖完要【打开设置面板】。原来这步藏在 setColw 里，改成拖拽之后丢了 ——
   //    面板停在"此刻"，菜单项一条都没有，第 1 段五条一起假红（count=0）。
   await ev("(function(){var b=document.getElementById('btn-settings');if(b){b.click();return 'ok'}return 'no'})()")
-  await sleep(1200)
+  // 同理：等菜单项真的渲染出来，不赌固定 1.2 秒（冷启动下设置页要重绘一整栏）
+  {
+    let count = 0, waited = 0
+    for (let i = 0; i < 120; i++) {
+      try { count = JSON.parse(await ev(READ)).heads.length } catch (e) { count = 0 }
+      if (count >= 5) break
+      await sleep(100); waited += 100
+    }
+    console.log('  等设置菜单 ' + waited + 'ms（' + count + ' 项）')
+  }
   const n = JSON.parse(await ev(READ))
   console.log('  DIAG ' + JSON.stringify(n))
   t('前提：菜单项渲染出来了', n.heads.length >= 5, 'count=' + n.heads.length)

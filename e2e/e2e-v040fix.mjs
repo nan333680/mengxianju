@@ -48,8 +48,10 @@ t('预设报告有「把正则收进来」按钮', SRC.includes('id="stp-add-reg
 // 它没有冒号，前缀表装不下，得单独列一份。
 // ⚠️ 这里原来是精确字面量匹配（'[...stRegex' 那段），v0.5.7.4 往数组里加了 bgImg 就误红。
 //    断言的本意是「stRegex 在这个数组里」，不是「数组里只有它」—— 改成不排他的匹配。
+// ⚠️ 断言更新（v0.5.9.19，R35 §三 A/D2）：BACKUP_EXACT_KEYS 搬到了 kvscope.js。
+//    守的东西没变（stRegex 必须跟着备份走），换的是读哪个文件。
 t('酒馆正则跟着备份走（漏了它"导出全部数据"就是半个备份）',
-  /const BACKUP_EXACT_KEYS = \[[^\]]*'stRegex'[^\]]*\]/.test(SRC));
+  /const BACKUP_EXACT_KEYS = \[[^\]]*'stRegex'[^\]]*\]/.test(SRC + fs.readFileSync(WWW + '/js/kvscope.js', 'utf8')));
 t('群聊不会导成角色卡', SRC.includes('群聊导不成角色卡'));
 
 console.log('=== 2. 造一个开着「精确时间」的角色，钟点定在 09:30 ===');

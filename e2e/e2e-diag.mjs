@@ -134,7 +134,13 @@ console.log('=== 7. 复制不抛、清空真清 ===');
   await sleep(400);
   const es = await entries();
   t('清空之后一条都不剩', es.length === 0, es.length);
-  t('日志区也空了', (await page.evaluate(() => (document.getElementById('diag-log') || {}).value || '')).length === 0);
+  // ⚠️ 断言更新（v0.5.9.19）：诊断页第一屏现在先显示「同步记录」那一块（跨进程留痕，
+  //    见 R35 §三 D3）—— 它【不该】被「清空日志」一起清掉，那是上一次同步失败的现场。
+  //    旧断言要求整个 textarea 归空，从这一版起永远不成立。改成：运行日志那部分没了，
+  //    而同步记录那一块还在（要是被误清，这条也会红）。
+  const diagAfterClear = await page.evaluate(() => (document.getElementById('diag-log') || {}).value || '');
+  t('运行日志清空了，但同步记录那一块还在（那是跨进程的现场，不该被清）',
+    diagAfterClear.includes('同步记录') && !/\d\d:\d\d:\d\d/.test(diagAfterClear), diagAfterClear.slice(0, 120));
   const hint = await page.evaluate(() => (document.getElementById('diag-hint') || {}).textContent || '');
   t('折叠角标回到「—」', hint.trim() === '—', hint);
   await page.evaluate(() => { const b = document.getElementById('diag-close'); if (b) b.click(); });

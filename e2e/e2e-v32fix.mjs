@@ -194,7 +194,8 @@ console.log('=== #1 regen 护栏 / #2 #3 #9 #10 #11 ===');
   //   清空聊天只清 WIPE_CHAT_PREFIXES（= 备份白名单去掉 'arc:'）—— 新键默认保留。
   t('#11 删角色一处用全量白名单', (src.split("...BACKUP_KV_PREFIXES, 'memTidyBackup:'").length - 1) === 1);
   t('#11 清空聊天一处用 WIPE_CHAT_PREFIXES', (src.split("...WIPE_CHAT_PREFIXES, 'memTidyBackup:'").length - 1) === 1);
-  t('#11 常量含 memArchiveLastAt', src.includes("'memArchiveLastAt:',"));
+  // ⚠️ 断言更新（v0.5.9.19）：白名单搬到 kvscope.js，守的东西没变。
+  t('#11 常量含 memArchiveLastAt', (src + readCode(WWW + '/js/kvscope.js')).includes("'memArchiveLastAt:',"));
 }
 
 console.log('');

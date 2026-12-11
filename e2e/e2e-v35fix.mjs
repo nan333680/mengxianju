@@ -167,7 +167,8 @@ console.log('=== P1-1 队列去重 + 诊断键 ===');
   // ⚠️ 断言更新（v1.21.36）：memQueueLen 已按复审 #7 删除 ——
   // 它是死键（renderMemHealth 一直直接数 memDeleted，从不读它）。
   t('memQueueLen 死键已删除', !src.includes("await kv.set('memQueueLen:'"));
-  t('memNeedTidy 已进清理清单', src.includes("'memZeroRetry:', 'memNeedTidy:'"));
+  // ⚠️ 断言更新（v0.5.9.19）：白名单搬到 kvscope.js，守的东西没变。
+  t('memNeedTidy 已进清理清单', (src + readCode(WWW + '/js/kvscope.js')).includes("'memZeroRetry:', 'memNeedTidy:'"));
 }
 
 console.log('');

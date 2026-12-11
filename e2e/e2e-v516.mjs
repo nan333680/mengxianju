@@ -51,7 +51,12 @@ t('离开这条线时把临时放回的再收回去（v0.5.1.7）',
 
 console.log('');
 console.log('=== 3. 备份带上分支叶子 ===');
-const bp = bodyOf(appJs, 'const BACKUP_KV_PREFIXES', 900);
+// ⚠️ 断言更新（v0.5.9.19，R35 §三 A/D2）：这张白名单整段搬到了 www/js/kvscope.js。
+//    旧断言在 app.js 里切 BACKUP_KV_PREFIXES 的正文 —— 搬家之后那里只剩一句注释，
+//    切出来是空的，于是一堆「某某键在不在白名单里」的断言全部误红。
+//    守的东西一个字没变（那些键必须还在白名单里），只是换了文件。
+const scopeJs = fs.readFileSync(R + '/www/js/kvscope.js', 'utf8');
+const bp = bodyOf(appJs, 'const BACKUP_KV_PREFIXES', 900) + bodyOf(scopeJs, 'const BACKUP_KV_PREFIXES', 2400);
 t("★ 备份前缀含 'branch:'（丢了它 = 备份恢复后所有消息都看不见）",
   bp.includes("'branch:'"), bp.slice(0, 300));
 t('清聊天时也清叶子（branch 跟着走，不是白名单）',

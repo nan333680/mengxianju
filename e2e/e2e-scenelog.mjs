@@ -470,8 +470,9 @@ t('回滚时把 doneBy / doneAt 一起清掉了',
 // 但不钉住的话下次动备份表很容易把它漏掉（psyche: 当初就是这么漏的）。
 console.log('=== 7d. 台账进备份 ===');
 const srcApp = fs.readFileSync(R + '/www/js/app.js', 'utf8');
+// ⚠️ 断言更新（v0.5.9.19，R35 §三 A/D2）：白名单搬到 kvscope.js，守的东西没变。
 t('备份表包含伏笔台账（漏了就是「正文备份走、伏笔全丢」）',
-  /BACKUP_KV_PREFIXES\s*=\s*\[[\s\S]*?'threads:'[\s\S]*?\]/.test(srcApp), '');
+  /BACKUP_KV_PREFIXES\s*=\s*\[[\s\S]*?'threads:'[\s\S]*?\]/.test(srcApp + fs.readFileSync(R + '/www/js/kvscope.js', 'utf8')), '');
 t('清空聊天不连带清掉伏笔台账',
   /WIPE_CHAT_PREFIXES\s*=\s*BACKUP_KV_PREFIXES\.filter\(p =>[^;]*'threads:'/.test(srcApp), '');
 

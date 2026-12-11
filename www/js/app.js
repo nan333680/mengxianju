@@ -502,7 +502,26 @@ let hardLongWarned = false;
 // 而这层收益早就递减到零 —— 模型两轮都不肯写，第三轮更不会。
 // 所以补不到两次就停手，只靠提示词；一旦哪条真写出了星号，历史里有了先例，
 // innerSeen 自己会变 true，也就用不着这条路了。
-const innerMiss = new Map();
+// ⚠️ 0.5.9.20（Q1b）：从内存 Map 改成 localStorage 持久化。
+//    原来杀掉 App 重开就清零 —— 于是「连续两次补不到就停手」这个上限形同虚设：
+//    每次重开都重新赌两次【完整请求】（输入还更长），用户白等，钱也白花。
+//    ⚠️ 不进 kv：kv 会被同步走，两端会互相污染对方的重试计数。
+const INNER_MISS_KEY = 'mxj.innerMiss';
+function innerMissGet(cid) {
+  if (!cid) return 0;
+  try {
+    const o = JSON.parse(localStorage.getItem(INNER_MISS_KEY) || '{}');
+    return Number(o && o[cid]) || 0;
+  } catch { return 0; }
+}
+function innerMissSet(cid, n) {
+  if (!cid) return;
+  try {
+    const o = JSON.parse(localStorage.getItem(INNER_MISS_KEY) || '{}') || {};
+    if (n > 0) o[cid] = n; else delete o[cid];
+    localStorage.setItem(INNER_MISS_KEY, JSON.stringify(o));
+  } catch { /* 记不住就退回内存行为，不影响这一轮 */ }
+}
 // 「本轮更改」的余温（v0.4.2.2）：上一轮他提的要求，这一轮还作数一次。
 // null = 没有；{ arg, msgId } = 上一轮那一条（msgId 用来点 ✕ 取消时回写落库消息）。
 // ⚠️ 只延续【一轮】：每轮发完就重算 —— 本轮没再提，这个变量当场清空。
@@ -10222,8 +10241,13 @@ let namedInText = false;
       // 不加这层的话，星号通道纯靠采样运气 —— 实测同一套提示词能跑出 0/8，也能跑出 6/8。
       // 只补一次：补完就进历史，往后它自己会照着写（历史才是最强的范例）。
       // ⚠️ 有放弃上限（0.5.3.4 复查）：连续两次补不到就只靠提示词，见上面 innerMiss 的注释。
-      const _miss = innerMiss.get(myCharId) || 0;
-      const _needInner = !innerSeen && _miss < 2 && !/\*[^*\n]{1,300}\*/.test(full);
+      const _miss = innerMissGet(myCharId) || 0;
+      // ⚠️ 0.5.9.20（Q1a）：续写轮（cont）不补这一层。
+      //    「两段剧情连着」时第一段落库、2.5 秒后自动发第二段 —— 第二段是一次【新请求】，
+      //    会重新走一遍这个判定。而两段连着恰好说明这是一场戏拆成两段写的、同一口气，
+      //    更容易两段都没写星号 → 于是连赌两次，用户等到的是两倍时长。
+      //    续写本来就是「接着刚才那口气往下写」，不该再为格式重来一次。
+      const _needInner = !cont && !innerSeen && _miss < 2 && !/\*[^*\n]{1,300}\*/.test(full);
       // 第三个重写条件（0.5.8.12）：她把「本轮段」的说明整段抄成了回复。
       //
       // 为什么不干脆判失败、直接弹错误卡：这一条还没写完就放弃，等于把他那一句白发了。
@@ -10315,11 +10339,11 @@ let namedInText = false;
             full = alt;
             // ⚠️ 不往气泡里写（v2 视觉）：重写版提前显示出来、随后又被打字动画顶掉，
             //    正好就是用户说的「先出一遍、消失、再出一遍」。气泡全程只留三个点。
-            innerMiss.delete(myCharId);
+            innerMissSet(myCharId, 0);
             console.warn('[重写] 采用重写版（' + full.length + ' 字）');
             dlog('rewrite', '采用重写版', { 原稿: _origLen, 重写: full.length, 字数差: full.length - _origLen });
           } else {
-            if (_needInner) innerMiss.set(myCharId, _miss + 1);
+            if (_needInner) innerMissSet(myCharId, _miss + 1);
             console.warn('[重写] 重写版仍不合格或为空，保留原样'
               + (_needInner ? '（缺星号那一层已连续 ' + (_miss + 1) + ' 次没补到）' : ''));
             dlog('rewrite', '放弃重写，保留原版', {
@@ -10600,24 +10624,39 @@ let namedInText = false;
       const _writeBackFlow = async (advanced) => {
         // ⚠️ 回写是延迟执行的，这期间用户完全可能把这条删了。
         //    不查就写，会把已删的消息 put 回去 —— 消息复活，时间也被推走。
-        //    一条都不剩就整段放弃：不写回，删了就是删了。
-        const _alive = [];
-        for (const m of _flowMsgs) {
-          try { if (await msgs.get(m.id)) _alive.push(m); } catch { /* 查不到就当它没了 */ }
-        }
-        if (!_alive.length) return;
+        //    一条都不剩就整段放弃：不写回，删了就是删了（0.5.9.11 那条规矩不变）。
+        //
+        // ⚠️ 0.5.9.20（Q2）：只查「在不在」是不够的 —— 还得【读最新那份再改字段】。
+        //    原来这里拿到 _flowMsgs 里的旧对象、改两个字段、整条 put 回去。
+        //    而 msgs.add 就是 objectStore.put（整条覆盖），这一轮结束之后、回写之前的
+        //    那 1.2 秒 + 一次 beat 请求里，用户完全可能点了「换一个版本」：
+        //    regenAsVariant 在 busy 一落就 msgs.add({ ...first, variants, vIdx })，落在 0.25 秒前后，
+        //    而这里落在 2 秒前后 —— 顺序固定是「先写版本表、后被整条覆盖」，
+        //    于是版本数组被抹回一版，用户看到「‹ 1/2 › 又变回去了」。
+        //    判据：**延迟写回永远不许 put 一个捕获时的对象。**
         const stamp = storyStamp();             // 这一轮【结束时】的时间
-        const lastMsg = _alive[_alive.length - 1];
-        for (const m of _alive) {
-          // ⚠️ 写的是 storyAfter，【不是】 story（0.5.9.10 修，用户报的「删了不回退」）。
-          //    story 的语义是「这一轮【开始时】的时间」，del / edit / rewind / regen 四个
-          //    分支都拿它回退（见 del 分支那段）。0.5.9.9 为了修气泡显示，直接把 story
-          //    改成推进【后】的时间 —— 于是删掉这条时回退到「推进后」，等于没退。
-          //    一个字段不能同时表示两个相反的时刻，这里拆开：story 管回退，storyAfter 管显示。
-          m.storyAfter = stamp;
-          if (m === lastMsg && advanced > 0) m.dt = advanced;   // 一轮只记一份，记在最后一条上
-          try { await msgs.add(m); } catch { /* 单条写不进去不影响其余 */ }
+        const rows = [];
+        for (const m of _flowMsgs) {
+          let cur = null;
+          try { cur = await msgs.get(m.id); } catch { cur = null; }   // 查不到 = 被删了
+          if (!cur) continue;
+          cur.storyAfter = stamp;
+          rows.push(cur);
         }
+        if (!rows.length) return;
+        // 一轮只记一份 dt，记在【最后一条还活着的】消息上（被删的那条别顶替它）
+        if (advanced > 0) rows[rows.length - 1].dt = advanced;
+        for (const r of rows) {
+          try { await msgs.add(r); } catch { /* 单条写不进去不影响其余 */ }
+        }
+        const _alive = rows;
+        const lastMsg = _alive[_alive.length - 1];   // 界面部分用（⏱ 角标挂在它身上）
+        // ⚠️ 写的是 storyAfter，【不是】 story（0.5.9.10 修，用户报的「删了不回退」）。
+        //    story 的语义是「这一轮【开始时】的时间」，del / edit / rewind / regen 四个
+        //    分支都拿它回退（见 del 分支那段）。0.5.9.9 为了修气泡显示，直接把 story
+        //    改成推进【后】的时间 —— 于是删掉这条时回退到「推进后」，等于没退。
+        //    一个字段不能同时表示两个相反的时刻，这里拆开：story 管回退，storyAfter 管显示。
+        //    （写入已经在上面的 rows 循环里做完了，这里只剩界面部分。）
         if (curCharId !== _flowChar) return;    // 已经切走了，别往别的角色的聊天里画
         const txt = fmtStory(stamp);
         for (const m of _alive) {
@@ -16777,7 +16816,7 @@ const rangeOf = (k) => (S.clockRanges && S.clockRanges[k]) || DEFAULTS.clockRang
 
 /**
  * 按钟点反查该属于哪个时段。
- * 用【用户自己设的时段划分】（设置 → 时段划分），不是硬编码范围——
+ * 用【用户自己设的时间设置】（设置 → 时间设置），不是硬编码范围——
  * 否则改了划分之后，这里会和界面上显示的对不上。
  * 注意：必须定义在 rangeOf【之后】——const 有暂时性死区，
  * 放在前面的话第一次调用就会 ReferenceError。
@@ -23854,7 +23893,7 @@ $('btn-new-char').onclick = () => openPresetPicker();
     closePhaseModal();      // 先关弹窗：即使下面存失败，界面也是干净的（改动没丢，草稿还在手里）
     await saveSettings({ clockRanges: next });
     refreshClockHint();
-    toast('时段划分已保存', 2200);
+    toast('时间设置已保存', 2200);
   };
   // 设置页里「加一条」是按人物动态生成的（见 renderMem），这里不绑定。
   // 角色编辑页那份是固定的一个输入框，绑在这里。
@@ -24260,7 +24299,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.19';
+const WEB_VERSION_FALLBACK = '0.5.9.20';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

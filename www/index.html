@@ -580,7 +580,7 @@
         <div class="field" data-i18n-nodes><span data-i18n-en="Follow the real clock">时间跟现实走</span>
           <div class="seg" id="e-clock"></div>
         </div>
-        <p class="hint-text" data-i18n-en-html="Defaults to <b>following the global setting</b> (Settings - Time of day). Force on/off overrides it for this character.">默认<b data-i18n-en="Follow global">跟随全局</b>（⚙ → 时段划分）。强制开/关优先于全局。</p>
+        <p class="hint-text" data-i18n-en-html="Defaults to <b>following the global setting</b> (Settings - Time settings). Force on/off overrides it for this character.">默认<b data-i18n-en="Follow global">跟随全局</b>（⚙ → 时间设置）。强制开/关优先于全局。</p>
         </div>
       </div>
     </section>
@@ -957,7 +957,9 @@
       <!-- v1.21.57：这一块整体收成折叠（原来平铺两个开关 + 8 行时间输入框，占掉大半屏）。
            「每个时段对应几点」搬进弹窗 #phase-modal，这里只留一个入口。 -->
       <button class="fold-head" id="clock-fold">
-        <span data-i18n-en="Time of day">时段划分</span>
+        <!-- v0.5.9.20（Q3）：这块叫「时段划分」名不副实 —— 里面还有「时间跟现实走」
+     「让角色的回复推动时间」「⏱ 角标」，名字比内容窄。改成「时间设置」。 -->
+<span data-i18n-en="Time settings">时间设置</span>
         <em class="fold-num" id="clock-hint">—</em>
         <i class="fold-arrow">▾</i>
       </button>

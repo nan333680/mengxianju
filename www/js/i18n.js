@@ -316,7 +316,7 @@ const EXTRA_ZH = {
   "测试一下能不能搜": "Test the search",
   "它自己不会生效": "It does not take effect by itself",
   "已记住的事": "Remembered",
-  "时段划分": "Time of day",
+  "时间设置": "Time settings",
   "显示具体时间（时:分）": "Show exact time (hh:mm)",
   "打开后，聊天栏的时间会精确到几点几分；记忆也能设到「第几天几点」。": "When on, the time bar shows the exact hour and minute, and memories can be dated to the hour.",
   "按手机真实时钟走": "Follows the phone clock",

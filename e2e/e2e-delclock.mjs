@@ -96,12 +96,20 @@ t('没有 JS 异常', errs.length === 0, errs.slice(0,3).join(' | '));
 //    所以真正守得住这个 bug 的是下面这条【源码断言】—— 回写必须写 storyAfter。
 //    （负向验证过：把 m.storyAfter = stamp 改成 m.story = stamp，这条当场红。）
 const src = fs.readFileSync(WWW + '/js/app.js', 'utf8');
+// ⚠️ 断言更新（v0.5.9.20，Q2）：不再绑变量名 m。
+//    旧断言写死 'm.storyAfter = stamp'，而 Q2 的修法把回写改成「先从库里读最新那份，
+//    再改它的字段」—— 改的是读回来的 cur，因为拿捕获时的旧对象整条 put 会抹掉版本表。
+//    守的东西一个字没变（写 storyAfter、不写 story），所以改成按字段匹配、不绑变量名。
+//    负向验证：把 .storyAfter = stamp 改成 .story = stamp，这条当场红。
 t('回写写的是 storyAfter，不是 story（写回 story 会让删消息不回退）',
-  src.includes('m.storyAfter = stamp') && !src.includes('m.story = stamp'));
+  /\.storyAfter\s*=\s*stamp/.test(src) && !/\.story\s*=\s*stamp/.test(src));
 // 回写是延迟 1.2 秒 + 一次请求之后才跑的，这期间用户可能已经把消息删了。
 // 不先查就 put，会把已删的消息写回库（消息复活）并推走时间。
+// ⚠️ 同上：'if (!_alive.length) return;' 在 0.5.9.20 变成了 'if (!rows.length) return;'
+//    （_alive 现在等于从库里读回来的 rows）。守的是「查不到就跳过」这个行为，
+//    所以改钉那条 continue：if (!cur) continue;
 t('回写前会确认消息还在库里（否则删掉的消息会被写回去）',
-  src.includes('if (!_alive.length) return;') && src.includes('await msgs.get(m.id)'));
+  src.includes('await msgs.get(m.id)') && /if \(!cur\) continue;/.test(src));
 // 0.5.9.14：跨天那一轮不走 beat 推进，但【必须】仍然回写。
 // 老路跳天只调 renderClock() 刷时间条、不碰气泡；新路要是被直接 return 掉，
 // 时间条会显示「第 3 天 19:00」而气泡还写「第 2 天 17:33」—— 就是 0.5.9.8 那个 bug 的翻版。

@@ -91,6 +91,9 @@ import { parseStChat, toMessages } from './stchat.js';
 // 出正文 / 出分镜 / 出场记在 scenegen.js，两边都不碰 DOM 也不碰数据库。
 import { SCENE_LENGTHS, USER_MODES, USER_MODE_NAME, SCENE_STATUS, GUARDRAILS_MAX, TEMP_CAST_MAX, TRASH_DAYS, PREV_CTX_MAX, emptyScene, emptyBeat, beatCountFor, clampBeats, normalizeScene, sceneNames, countChars, checkQuality, sceneWordCount, sceneFilled, textToBlocks, dialogueToNarration, newSceneId } from './scene.js';
 import { genProse, genBeatPlan, genLog, genTempCast } from './scenegen.js';
+// 备份 / 同步共用的 kv 白名单，以及「空头像不覆盖」的唯一实现（v0.5.9.19，R35 §三 A/C/D2）。
+// ⚠️ BACKUP_KV_PREFIXES 是【import 来的】，下面 WIPE_CHAT_PREFIXES 从它派生；别在本文件重新定义一份。
+import { BACKUP_KV_PREFIXES, isBackupKey, keepAvatar } from './kvscope.js';
 
 // 语义复读判定线（0.5.3.6）：bge-small 余弦 >= 0.92 基本等于「同一件事又说一遍」。
 // 和 prose.js 里按字数重合的 REPEAT_WARN 是两套阈值，两个角标可以同时出现在一条消息上。
@@ -1550,7 +1553,7 @@ async function saveScene(v) {
   if (!c) return false;
   const t = String(v || '').trim();
   if (t) c.scene = t; else delete c.scene;
-  await chars.put(c);
+  await chars.put({ ...c, updatedAt: Date.now() });
   if (curChar) { if (t) curChar.scene = t; else delete curChar.scene; }
   renderSceneBar();
   return true;
@@ -2192,7 +2195,7 @@ async function migrateGlobalProfileToChars() {
     if (c.myEnv === undefined && ge) patch.myEnv = ge;
     if (!Object.keys(patch).length) continue;
     // 单个角色写失败不该挡住启动
-    try { await chars.put({ ...c, ...patch }); Object.assign(c, patch); n++; } catch { failed++; }
+    try { await chars.put({ ...c, ...patch, updatedAt: Date.now() }); Object.assign(c, patch); n++; } catch { failed++; }
   }
   // ⚠️ 同 migrateFollowKeysToGlobal（v0.3.1 复查）：写入失败被吞掉、标记却无条件落下 ——
   //    那个角色永久停在旧行为（「他的设定 / 他的居处」是空的），而闸门已经关了。
@@ -2234,7 +2237,7 @@ async function migrateFollowKeysToGlobal() {
     try {
       const next = { ...c };
       for (const k of hit) delete next[k];
-      await chars.put(next);
+      await chars.put({ ...next, updatedAt: Date.now() });
       for (const k of hit) delete c[k];
       n++;
     } catch { failed++; }   // 跳过，但【记下来】—— 下面据此决定闸门落不落
@@ -6147,6 +6150,67 @@ async function connScanNow(plugin) {
   connRemember(raw);
 }
 
+// ── 同步留痕（v0.5.9.19，R35 §三 D3 / R38 §四①）─────────────────────────
+//
+// 背景：2026-12-11 用户报了一次「同步失败」，然后【什么记录都没有】——
+//   桌面端日志每次启动清空，手机端那句只显示三秒，用户也没截图。
+//   于是那件事到现在定不了性（Q3 结案：数据不存在，不再追）。
+//   所以这不是调试代码，是要补的能力：下次失败必须留下能读的东西。
+//
+// 为什么不用 dlog：dlog 是纯内存 200 条环形（diag.js 的 RING），关掉 App 就空。
+//   而这类情形是「几周后」才来问 —— 那时进程重启过 N 次，当事人早不在了。
+//   dlog 照记（它是「此刻的现场」），这里专门留【跨进程】的那一份。
+//
+// 为什么是 10 条而不是 1 条：R36 §五 建议只留最后一条，怕它变成第二个 dlog。
+//   但 §四 第 5 条要求把「本地角色数 / 合并后角色数」记在这份记录里，
+//   而且要能看出「上次同步是什么时候、成没成」。10 条够看出模式，
+//   又不至于让人以为它是日志 —— 一次同步只占一行。
+//
+// ⚠️ 不进 kv：kv 会被同步走，两端会互相污染日志。
+// ⚠️ url 只记固定路径 /mxj/sync，【不带任何凭证】：配对码在 query 里，
+//    而这份记录是要被用户复制出来贴到群里的。
+const SYNC_LOG_KEY = 'mxj.sync.log';
+const SYNC_LOG_MAX = 10;
+
+function syncLogPush(rec) {
+  try {
+    const old = JSON.parse(localStorage.getItem(SYNC_LOG_KEY) || '[]');
+    const arr = Array.isArray(old) ? old : [];
+    arr.push(rec);
+    while (arr.length > SYNC_LOG_MAX) arr.shift();
+    localStorage.setItem(SYNC_LOG_KEY, JSON.stringify(arr));
+  } catch { /* 留痕失败不许把同步本身带崩 */ }
+}
+
+function syncLogAll() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SYNC_LOG_KEY) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch { return []; }
+}
+
+/** 诊断页用：拼成几行纯文本。用户不用截图，下次打开就能看。 */
+function syncLogText() {
+  const arr = syncLogAll();
+  if (!arr.length) return '同步记录：还没有（这个版本起才会记）';
+  const two = (n) => String(n).padStart(2, '0');
+  const stamp = (t) => {
+    const d = new Date(t);
+    return two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  };
+  const lines = arr.slice().reverse().map((r) => {
+    const bits = [];
+    if (r.status) bits.push('HTTP ' + r.status);
+    if (r.charsLocal != null) bits.push('本地角色 ' + r.charsLocal);
+    if (r.charsMerged != null) bits.push('合并后 ' + r.charsMerged);
+    if (r.charsLocal != null && r.charsMerged != null && r.charsLocal !== r.charsMerged) bits.push('⚠ 角色数不一致');
+    if (r.msgsTotal) bits.push('消息 ' + (r.partial ? r.msgsSent + '/' : '') + r.msgsTotal);
+    if (r.why) bits.push(String(r.why).slice(0, 120));
+    return stamp(r.at) + '  ' + (r.ok ? '成功' : '【失败】') + '  ' + (r.cred === 'key' ? '凭证头' : '配对码') + '  ' + bits.join(' · ');
+  });
+  return '同步记录（最近 ' + arr.length + ' 条，新的在上）：\n' + lines.join('\n');
+}
+
 /**
  * 同步一次：手机推 PC。契约见 docs/跨端约定.md 第八节。
  *
@@ -6173,6 +6237,32 @@ async function connSyncNow() {
   const btn = $('btn-conn-sync');
   if (btn) btn.disabled = true;
   setSt(t('connect.sync-running'));
+
+  // 这几个在 try 里赋值，但 catch 里也要能读到（失败要留痕，而且要说清楚发了几条）。
+  // ⚠️ 别挪回 try 里面 —— 挪回去 catch 就看不见 local/total，记录会退化成一行「失败了」。
+  let local = null;
+  let sent = 0;
+  let total = 0;
+  let partial = false;
+  let res = null, data = null;
+
+  /** 记一条同步结果。res/data 缺省时按当前状态取（catch 里可能一个都没有）。 */
+  const logSync = (okk, why, statusOverride) => syncLogPush({
+    at: Date.now(),
+    ok: !!okk,
+    // ⚠️ catch 那条路要传 0：网络层抛错时 res 里可能还留着【上一次】分支赋的 413
+    //    （减量分支先把 res 置成 {status:413} 再去 post 的），照抄 res 会记成「HTTP 413」——
+    //    用户按这个去查 413，永远查不到真正的原因（Q3 就是这么丢的）。
+    status: statusOverride != null ? statusOverride : ((res && res.status) || 0),
+    url: '/mxj/sync',
+    why: why ? String(why).slice(0, 200) : '',
+    cred: hasKey ? 'key' : 'pair',
+    charsLocal: local && Array.isArray(local.chars) ? local.chars.length : null,
+    charsMerged: (okk && data && data.merged && Array.isArray(data.merged.chars)) ? data.merged.chars.length : null,
+    msgsSent: sent,
+    msgsTotal: total,
+    partial: !!partial,
+  });
 
   // 发一次。带哪个凭证由闭包里的 hasKey 决定 —— 配对那一发之后 hasKey 会变，所以
   // 不能把 header 写死在函数外面。
@@ -6225,11 +6315,9 @@ async function connSyncNow() {
     //    allIds() 只取 key 不取记录（十万条也只是几十万个短字符串），它的长度【就是】总数，
     //    所以原来「为了拿一个 M 把全库读一遍」的事也一并省掉了。
     const allIdList = await msgs.allIds().catch(() => null);
-    const total = allIdList ? allIdList.length : 0;
-    let local = null;
-    let sent = total;
-    let partial = false;
-    let res, data;
+    total = allIdList ? allIdList.length : 0;
+    sent = total;
+    // local / res / data / partial 已在函数顶部声明 —— 留痕要用，catch 里也读得到。
 
     if (total > FULL_SNAPSHOT_MAX) {
       // 条数已经过线：直接进减量分支，连 snapshot({}) 都不调
@@ -6265,10 +6353,14 @@ async function connSyncNow() {
         localStorage.removeItem(CONN_KEY_KEY);   // 废凭证必须真删，留着只会一直 401
         setSt(t('connect.sync-expired'));
         toast(t('connect.sync-expired'), 4200);
+        // 401 这两支是【最可能真实发生】的失败（配对码过期 / 已经用过一次），
+        // 而 Q3 那次查不下去的很可能就在这一类里 —— 不记的话它们仍然无痕（R38 §四①）。
+        logSync(false, '401 长期凭证过期或已被撤销' + (err ? '：' + err : ''));
       } else {
         _pairToken = '';
         setSt(t('connect.sync-badtoken'));
         toast(t('connect.sync-badtoken'), 4200);
+        logSync(false, '401 配对码无效或已用过' + (err ? '：' + err : ''));
       }
       return;   // 不自动重试：拿废凭证刷只会一直 401，而且「等一会儿自己好」是错的预期
     }
@@ -6277,6 +6369,7 @@ async function connSyncNow() {
       const why = (data && (data.hint || data.error)) || ('HTTP ' + res.status);
       const line = t(res.status === 413 ? 'connect.sync-too-big' : 'connect.sync-failed').replace('{why}', why);
       setSt(line); toast(line, 4200);
+      logSync(false, why);
       return;
     }
 
@@ -6307,10 +6400,14 @@ async function connSyncNow() {
         .replace('{kv}', String(stats.kvWritten || 0));
       setSt(line); toast(line, 3600);
     }
+    // 成功也记一条：§四 第 5 条要的就是「本地角色数 vs 合并后角色数」这一对，
+    // 而且有了成功记录，用户才看得出「上次同步是什么时候」。
+    logSync(true, '');
   } catch (e) {
     const why = String((e && e.message) || e);
     const line = t('connect.sync-failed').replace('{why}', why);
     setSt(line); toast(line, 3400);
+    logSync(false, why, 0);   // 0 = 网络层抛错，不是任何 HTTP 状态
   } finally {
     renderConnect();   // 按钮的 disabled 要跟着 key / token 的状态走
   }
@@ -7313,7 +7410,7 @@ function bindPresetActions(data, box) {
       + '<p class="hint-text">' + esc(add.slice(0, 160)) + (add.length > 160 ? '…' : '') + '</p>', '加进去');
     if (!ok) return;
     const now = typeof curChar.persona === 'string' ? curChar.persona : '';
-    await chars.put({ ...curChar, persona: now ? (now + '\n\n' + add) : add });
+    await chars.put({ ...curChar, persona: now ? (now + '\n\n' + add) : add, updatedAt: Date.now() });
     await loadChars();
     // ⚠️ 必须把 curChar 换成刚读回来的那份（v0.4.0）：loadChars 只重填 allChars，
     //    curChar 还指着【改之前】的那个对象。下一个保存动作（改参数、开开关…）
@@ -14508,14 +14605,14 @@ async function saveCharEdit() {
     if (!data.myEnv && c.myEnv === undefined) delete data.myEnv;
     const nextC = { ...c, ...data, appearanceLive: '' };
     for (const k of FOLLOW_KEYS) if (data[k] === undefined) delete nextC[k];
-    await chars.put(nextC);
+    await chars.put({ ...nextC, updatedAt: Date.now() });
   } else {
     // 新建角色同理（v0.5.5.2）：这一项空着就【不写这个键】—— 让它保持 undefined，
     // 以后在设置页填了「我的设定」，没单独写过的角色都会回落用到。
     if (!data.myProfile) delete data.myProfile;
     if (!data.myEnv) delete data.myEnv;
     const c = { id: uid(), ...data, presetKey: editPresetKey, createdAt: Date.now() };
-    await chars.put(c);
+    await chars.put({ ...c, updatedAt: Date.now() });
     id = c.id;
     curCharId = c.id;
   }
@@ -14535,7 +14632,7 @@ async function saveCharEdit() {
       // 这一页没给的三态键要退回跟随全局，否则其他角色身上的旧快照原样留着。
       const nextC = { ...c };
       for (const k of FOLLOW_KEYS) delete nextC[k];
-      await chars.put({ ...nextC, ...params });
+      await chars.put({ ...nextC, ...params, updatedAt: Date.now() });
     }
     toast('已覆盖：所有角色都同步成这套设置');
   } else {
@@ -14723,7 +14820,7 @@ async function refreshGroupPersona(c) {
   //    表现是"下一轮说话的人莫名其妙换了一个"，而且没有任何提示。
   const n = groupMembers(c).length;
   if (n > 0 && (Number(c.turnIndex) || 0) >= n) { c.turnIndex = 0; dirty = true; }
-  if (dirty) await chars.put(c);
+  if (dirty) await chars.put({ ...c, updatedAt: Date.now() });
   return c;
 }
 
@@ -15219,7 +15316,7 @@ async function advanceGroupTurn(c, speaker) {
   c.lastSpeakerId = speaker.id;
   // 点名的有效期就是【这一轮】—— 用掉就清掉，否则她会一直被钉在那儿
   if (c.pinId) c.pinId = '';
-  try { await chars.put(c); } catch { /* 记不上最多下一轮还是她，不致命 */ }
+  try { await chars.put({ ...c, updatedAt: Date.now() }); } catch { /* 记不上最多下一轮还是她，不致命 */ }
   if (curChar && curChar.id === c.id) curChar = c;
 }
 
@@ -15242,7 +15339,7 @@ function renderGroupRoster() {
       if (i < 0) return;
       curChar.turnIndex = i;
       curChar.pinId = ms2[i].id;   // 钉住她这一轮 —— 她就算被设成"少开口"也照说
-      try { await chars.put(curChar); } catch { /* 记不住只影响下一轮 */ }
+      try { await chars.put({ ...curChar, updatedAt: Date.now() }); } catch { /* 记不住只影响下一轮 */ }
       renderGroupRoster();
       toast('下一轮轮到「' + (ms2[i].name || '') + '」', 2000);
     };
@@ -15554,7 +15651,7 @@ async function saveGroupSettings(silent) {
     delete g.maxTokens;
   }
   await refreshGroupPersona(g);
-  await chars.put(g);
+  await chars.put({ ...g, updatedAt: Date.now() });
   await loadChars();
   if (curCharId === g.id) { curChar = allChars.find(x => x.id === g.id) || g; renderGroupRoster(); }
   renderCharList();
@@ -15612,7 +15709,7 @@ async function askRemoveMember(cid) {
   cur.turnIndex = 0;
   cur.pinId = '';
   await refreshGroupPersona(cur);
-  await chars.put(cur);
+  await chars.put({ ...cur, updatedAt: Date.now() });
   await loadChars();
   if (curCharId === cur.id) { curChar = allChars.find(x => x.id === cur.id) || cur; renderGroupRoster(); }
   await renderGroupSettings();
@@ -15658,7 +15755,7 @@ function pickGroupMembers() {
       for (const k of Object.keys(map0)) if (!keep0.has(k)) delete map0[k];
       cur.memberCfg = map0;
       await refreshGroupPersona(cur);
-      await chars.put(cur);
+      await chars.put({ ...cur, updatedAt: Date.now() });
       await loadChars();
       renderCharList();
       if (curCharId === cur.id) { curChar = allChars.find(x => x.id === cur.id) || cur; renderGroupRoster(); }
@@ -15701,7 +15798,7 @@ async function memberCfgWrite(gid, cid, patch) {
   if (memberCfgEmpty(one)) delete map[cid]; else map[cid] = one;
   cur.memberCfg = map;
   await refreshGroupPersona(cur);
-  await chars.put(cur);
+  await chars.put({ ...cur, updatedAt: Date.now() });
   await loadChars();
   if (curCharId === cur.id) { curChar = allChars.find(x => x.id === cur.id) || cur; renderGroupRoster(); }
   return cur;
@@ -16229,7 +16326,7 @@ function openGroupChatCreator() {
       g.memberCfg = {};
       for (const id of ids) g.memberCfg[id] = { joinedAt: Date.now() };
       g.persona = composeGroupPersona(g);
-      await chars.put(g);
+      await chars.put({ ...g, updatedAt: Date.now() });
       await loadChars();
       renderCharList();
       await selectChar(g.id);
@@ -20201,7 +20298,7 @@ function bindSettings() {
         // 但老版本/导入进来过一份快照的话，全局改了对那个群同样无效 —— 一并改掉。
         if (ch.longMemory === undefined || ch.longMemory === null) continue;
         if (!!ch.longMemory === on) continue;    // 已经是这个值的不用写
-        await chars.put({ ...ch, longMemory: on });
+        await chars.put({ ...ch, longMemory: on, updatedAt: Date.now() });
         synced++;
       }
       if (synced) {
@@ -20440,7 +20537,7 @@ function bindSettings() {
       for (const c of diff) {
         try {
           const nx = { ...c }; delete nx.verbosity;
-          await chars.put(nx); delete c.verbosity; n++;
+          await chars.put({ ...nx, updatedAt: Date.now() }); delete c.verbosity; n++;
         } catch { /* 单个失败不挡其他的 */ }
       }
       if (n) console.log('[0.5.8.8] 回复长度退回跟随全局：' + n + ' 个角色（原值见 kv verbosityBroadcastBackup）');
@@ -21827,72 +21924,13 @@ window.addEventListener('mem-changed', () => {
 });
 
 // ================= 数据导入导出 =================
-// 备份要带上的 kv 键（记账 / 情景状态）。
-//
-// ⚠️ 不带这些的话，「完全还原」只还原一半：
-//   memRolling  —— 滚动摘要。丢了 = 已归档的老对话永久失忆（归档原文不进上下文，
-//                  上下文里那一段本来就是它）。换机后她完全不记得之前发生过什么。
-//   memSummed   —— "哪些消息已经总结过"。丢了会把整段历史重嚼一遍（白花 token + 记忆重复）。
-//   memSumAt / memDedupeAt —— 记忆节奏水位。丢了节奏从头算，导入后可能立刻触发一次总结。
-//   msgSeq      —— 累计序号。
-//   clock / greeted / memArchive* / memDeleted —— 剧情时间、开场白标记、归档记账。
-//
-// 不含：settings（单独一个字段）、memTidyBackup（"撤销上次整理"的临时快照，跨设备没意义）、
-//       lastCharId（本机打开哪个角色，不该被备份覆盖）、sendCount（统计）。
-const BACKUP_KV_PREFIXES = [
-  'msgSeq:', 'memSummed:', 'memSumAt:', 'memDedupeAt:', 'memArchiveAt:', 'memArchiveLastAt:',
-  'memDeleted:', 'memRolling:', 'clock:', 'greeted:',
-  // v1.21.35 新增：0 产出批次的重试计数（P0-1 的配套键，漏了会留孤儿）
-  'memZeroRetry:', 'memNeedTidy:',
-  // v0.5.0.2：剧情卡。「导出全部数据」漏了它，换台机器导入回来卡就没了 ——
-  // 而它是用户手写的、写起来最费时的东西（方向 + 五拍的四个字段）。
-  // 它是两段式 'arc:<charId>'，导入时的 remap 逐段试，charId 会被换成新 id。
-  'arc:',
-  // v0.5.1.6：活动分支叶子 'branch:<charId>'（外部评审 §三）。
-  //
-  // 漏了它的后果不是"少个设置"，是【屏幕上的对话变了】：
-  //   · 完全还原：叶子为空 → pickLeaf 退回 ts 最大的那条。你正在看的那条支
-  //     不一定是时间最晚的，导入后直接落到另一条上；
-  //   · 仅聊天记录（合并）：本机旧叶子还在，导进来的对话挂在非活动分支上 ——
-  //     数据在库里、屏幕上一条都看不见，用户只会以为"导入失败了"。
-  // 消息的 parentId 早就跟着 messages 走了，只有"我现在看的是哪条叶子"没走。
-  'branch:',
-  // v0.5.1.7：切支时"被放回来的归档"记账 'unarch:<charId>'。
-  // 它是这条支自己的折叠状态，不带过去的话导入后线是完整的、却少了"更早"的折叠 ——
-  // 表现是整条历史一次全铺开，长对话直接把屏幕撑爆。
-  'unarch:',
-  // v0.5.3.7 补（数据静默丢失级）：
-  //   psyche:<charId>（群聊是 psyche:<组id>:<成员id>）—— 这是【她这个人】的一部分：
-  //     「你瞒着他的」「你自己这两天」「你心里认定的」「还没消的」，全都是长期内容，
-  //     不是本轮读数。以前不在备份表里 → 换台机器导回来，她还是她，但心里的东西
-  //     全没了，用户只会觉得「性格突然变了」，而且没有任何提示。
-  //     三段键也没问题：导入时的 remap 逐段试，组 id 和成员 id 都会被换成新的。
-  //   hard:<charId> —— 用户手写的一句死命令，和剧情卡同类（写起来最费时的那种）。
-  //     但它【不进清空聊天表】，理由同 arc: —— 那是他手写的东西，清聊天不该顺手删。
-  'psyche:',
-  'hard:',
-  // v0.5.7.3 补（数据静默丢失级）：伏笔台账 'threads:<charId>'。
-  //   漏了它的后果很贼：正文（payload.scenes = scenes.all()）照常备份走，
-  //   台账没走 —— 换台机器导回来，每一场的场记还在，但「还悬着什么」一条不剩。
-  //   用户看到的是「续写突然不记得前面埋的线了」，而备份界面上写着「完全还原」。
-  //   逐段 remap 天然支持：两段键 <prefix>:<charId>，导入时第二段会被换成新 id。
-  'threads:',
-  // v0.5.9 补（数据静默丢失级）：状态卡片 'pose:<charId>'（0.5.8.10 起）。
-  //   漏了它的后果：换台机器导回来，她现在什么样整条没了 —— 下一轮从空白重记，
-  //   表现是「衣着 / 身上 / 手里 / 身边」忽然跳回空或上一轮的旧值，而且没有任何提示。
-  //   它和 arc: / hard: 不同：那两个是他手写的东西，清聊天不该跟着删；
-  //   pose: 是【这段对话里她此刻的样子】的记账，清空聊天之后它描述的是一场
-  //   已经不存在的戏 —— 所以让它留在 WIPE_CHAT_PREFIXES 里（跟着一起清）。
-  'pose:'
-];
-
-// ⚠️ 有几个键【没有冒号】，前缀表装不下它们（v0.4.0）。
-//    酒馆正则那份表就是：用户从卡/预设里收进来、又逐条开关过的东西，
-//    是【他自己的设置】，换台机器导回去当然要跟着走 ——
-//    漏了它，"导出全部数据"就成了半个备份，而且没人会发现少了什么。
-// bgImg 是聊天背景（v0.5.7.4）。它不进 WIPE_CHAT_PREFIXES（那是前缀表，没有一条命中 bgImg），
-// 所以「清空聊天」不会删掉背景图 —— 那是想要的。
-const BACKUP_EXACT_KEYS = ['stRegex', 'bgImg'];
+// ⚠️ v0.5.9.19：这张表【搬走了】—— 见 www/js/kvscope.js（R35 §三 A / D2）。
+// 搬出去的理由不是「文件太大」，是同步要用同一套判断：
+//   白名单原来只在 app.js 里服务备份，而同步核心（sync-core.js）碰不到它。
+//   最省事的做法是复制一份过去 —— 于是同一个白名单在两个文件里各写一份，
+//   改一处、另一处不动，谁都不会发现。那正是 R34 §四.2 的静默分叉。
+// 现在 kvscope.js 导出 isBackupKey / isSyncKey / keepAvatar / BACKUP_KV_PREFIXES，本文件 import 用。
+// 下面这段 WIPE_CHAT_PREFIXES 仍留在这里派生 —— 它只服务「清空聊天」，不服务备份和同步。
 
 /** 清空聊天时要【一起】清掉的键（v0.5.0.2）。
  *  就是备份表去掉 arc：那几个全是「这段对话的记账」，对话没了它们毫无意义。
@@ -21908,10 +21946,8 @@ const WIPE_CHAT_PREFIXES = BACKUP_KV_PREFIXES.filter(p => p !== 'arc:' && p !== 
 //    不该把「上次在另一台手机打了一半的字」也搬过来。
 WIPE_CHAT_PREFIXES.push('draft:');
 
-function isBackupKey(k) {
-  const s = String(k || '');
-  return BACKUP_EXACT_KEYS.includes(s) || BACKUP_KV_PREFIXES.some(p => s.startsWith(p));
-}
+// isBackupKey 原在这里，v0.5.9.19 搬到 www/js/kvscope.js（上方 import）。别再写回来 ——
+// 两份白名单就是两份人工核对，那正是上一段说的事。
 
 // ================= 角色卡（实验，v1.21.40）=================
 // 解析、CRC、PNG chunk 全在 www/js/charcard.js；这里只管落库与写文件。
@@ -21993,7 +22029,7 @@ async function importCharacterCard(card, avatarDataUrl = '') {
     alternateGreetings: Array.isArray(card.alternate_greetings)
       ? card.alternate_greetings.map(String).filter(Boolean).slice(0, 20) : [],
   };
-  await chars.put(c);
+  await chars.put({ ...c, updatedAt: Date.now() });
 
   let wroteEntries = 0;
   if (card.entries && card.entries.length) {
@@ -22551,20 +22587,18 @@ async function applyImport(data, p, file) {
       // 因为 put 是整条覆盖，而外部生成的角色文件（比如手写的设定包）
       // 通常不带头像 —— 一导就把本机设好的抹成 null。
       // 和上面 myAvatar 那条一个道理：空值不覆盖。
-      const keepAvatar = (target) => {
-        if (c.avatar) return c;                       // 备份里有，用它
-        if (target && target.avatar) return { ...c, avatar: target.avatar };  // 备份没有，留本机的
-        return c;
-      };
+      // ⚠️ v0.5.9.19：这里原来是单参闭包 keepAvatar(target)，靠外层 for 的 c 活着。
+      // 现在改用 kvscope.js 的双参版本（上面 import 的），c 显式传进去 ——
+      // 「空值不覆盖」只有【一个实现】，同步的 applyDelta 用的也是它。
       if (byId.has(c.id)) {
-        try { await chars.put(keepAvatar(byId.get(c.id))); charIdMap.set(c.id, c.id); }
+        try { await chars.put(keepAvatar(c, byId.get(c.id))); charIdMap.set(c.id, c.id); }
         catch { charFail++; }
       } else {
         const same = c.name ? byName.get(String(c.name).trim()) : null;
         if (same) {
           // 认领：保留本机 id，内容整个换成备份的
           try {
-            await chars.put({ ...keepAvatar(same), id: same.id });
+            await chars.put({ ...keepAvatar(c, same), id: same.id });
             charIdMap.set(c.id, same.id); claimed++;
           } catch { charFail++; }
         } else {
@@ -22648,7 +22682,7 @@ async function applyImport(data, p, file) {
       const gid = remap(c.id);
       if (!liveIds.has(gid)) continue;                 // 这个群这次没导进来
       // ⚠️ 用 chars.get 读回来再写，不直接 put 备份那条：
-      //    认领分支写进去的是 { ...keepAvatar(same), id: same.id }，它保留了本机头像。
+      //    认领分支写进去的是 { ...keepAvatar(c, same), id: same.id }，它保留了本机头像。
       //    拿备份的 c 拼会把那次保头像的处理丢掉。
       const cur0 = await chars.get(gid);
       if (!cur0) continue;
@@ -22693,7 +22727,7 @@ async function applyImport(data, p, file) {
       if (same) continue;                              // 一个都没变就别多写一次
       try {
         // 成员变了就把轮次指针收回 0：它是个【下标】，留着会指到别人身上
-        await chars.put({ ...cur0, memberIds: next, memberCfg: cfgNext, turnIndex: 0 });
+        await chars.put({ ...cur0, memberIds: next, memberCfg: cfgNext, turnIndex: 0, updatedAt: Date.now() });
         // 人设是按成员名单算出来的，名单变了要跟着重算（否则群里还写着旧名单）
         const g2 = await chars.get(gid);
         if (g2) await refreshGroupPersona(g2);
@@ -23426,7 +23460,7 @@ $('btn-new-char').onclick = () => openPresetPicker();
     if (!editingId) { toast('先保存角色，外貌才有归属'); return false; }
     const c = await chars.get(editingId);
     if (!c) { toast('角色不存在了'); return false; }
-    await chars.put({ ...c, appearanceLive: $('e-look').value, appearanceOn: $('e-look-on').checked });
+    await chars.put({ ...c, appearanceLive: $('e-look').value, appearanceOn: $('e-look-on').checked, updatedAt: Date.now() });
     await loadChars();
     if (curCharId === editingId) curChar = allChars.find(x => x.id === editingId) || curChar;
     return true;
@@ -23460,7 +23494,7 @@ $('btn-new-char').onclick = () => openPresetPicker();
     if (!ok) return;
     try {
       const kept = (k, d) => (k || d);
-      await chars.put({ ...c, appearanceLive: '', appearanceOn: $('e-look-on').checked });
+      await chars.put({ ...c, appearanceLive: '', appearanceOn: $('e-look-on').checked, updatedAt: Date.now() });
       await loadChars();
       if (curCharId === editingId) curChar = allChars.find(x => x.id === editingId) || curChar;
       // 文本框还原成长期基线
@@ -23514,7 +23548,7 @@ $('btn-new-char').onclick = () => openPresetPicker();
           const cur = await chars.get(gid);
           if (cur) {
             cur.avatar = dataUrl;
-            await chars.put(cur);
+            await chars.put({ ...cur, updatedAt: Date.now() });
             await loadChars();
             renderCharList();
             if (curCharId === gid) await selectChar(gid);
@@ -23759,7 +23793,7 @@ $('btn-new-char').onclick = () => openPresetPicker();
       const c = await chars.get(id);
       if (!c) continue;
       c[field] = text;
-      await chars.put(c);
+      await chars.put({ ...c, updatedAt: Date.now() });
     }
     // 内存里那份也同步，否则下次打开弹窗看到还是"已有 N 字"的旧值
     for (const c of allChars) if (ids.includes(c.id)) c[field] = text;
@@ -23801,7 +23835,7 @@ $('btn-new-char').onclick = () => openPresetPicker();
   $('diag-copy').onclick = async () => {
     // 复制的是「元信息 + 全文」，不是 textarea 里那份 —— textarea 只显示，
     // 用户手动全选复制容易漏掉头部的版本号，而那一行恰恰是最需要的。
-    const txt = diagLogText(diagMeta());
+    const txt = syncLogText() + '\n\n' + diagLogText(diagMeta());
     try {
       await navigator.clipboard.writeText(txt);
       toast('已复制 ' + diagEntries().length + ' 条日志');
@@ -24226,7 +24260,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.18';
+const WEB_VERSION_FALLBACK = '0.5.9.19';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';
@@ -24269,6 +24303,13 @@ function diagMeta(info) {
     库: 'v' + DB_VERSION,
     内核: navigator.userAgent,
     日志: ents.length + ' 条（异常 ' + errN + ' 条）',
+    // 同步记录是【跨进程】的（localStorage），diag 的环形日志是内存的 —— 两者分开报，
+    // 否则「打开诊断页只看到 3 条日志」会让人以为上次失败没记下来。
+    同步: (() => {
+      const a = syncLogAll();
+      if (!a.length) return '还没有记录（这个版本起才会记）';
+      return '最近 ' + a.length + ' 条，其中失败 ' + a.filter(r => !r.ok).length + ' 条';
+    })(),
   };
 }
 
@@ -24278,8 +24319,10 @@ async function renderDiagModal() {
   // 用 textContent 而不是 innerHTML：UA 里可能有 < > 之类的字符，
   // 而且这一页是给"出了问题"的情况看的，不该再引入渲染依赖。
   $('diag-meta').textContent = Object.entries(meta).map(([k, v]) => k + '：' + v).join('\n');
+  // 同步记录排在最前面（v0.5.9.19）：它是【杀掉 App 重开也还在】的那一份，
+  // 而 diag-log 只覆盖「这次启动以来」—— 出了同步问题的人先看上面那几行。
   const ta = $('diag-log');
-  ta.value = diagEntries().length ? diagLogText(meta) : '';
+  ta.value = syncLogText() + '\n\n' + (diagEntries().length ? diagLogText(meta) : '');
   ta.scrollTop = ta.scrollHeight;   // 最新的在最后，打开就滚到底
 }
 

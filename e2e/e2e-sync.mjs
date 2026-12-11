@@ -39,6 +39,10 @@ const dsrv = http.createServer((req, res) => {
     res.end(JSON.stringify(obj));
   };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+  // 模拟「桌面端本地接口断了 / 网线掉了」：直接掐 socket，让 fetch 在【网络层】抛错，
+  // 而不是返回一个 4xx/5xx。这两条在 connSyncNow 里走的是完全不同的分支
+  // （catch 而不是 !res.ok），Q3 最可能就是这一类 —— 必须单独验。
+  if (desk.dead) { req.destroy(); return; }
   const u = new URL(req.url, 'http://x');
   if (req.method !== 'POST' || u.pathname !== '/mxj/sync') return send(404, { ok: false, error: 'unknown-route' });
 
@@ -298,6 +302,61 @@ const jRes = await page.evaluate(async () => {
 t('J msgsAdded 不虚高（库里本来就是这 100 条，没有一条是新的）', jRes.stats.msgsAdded === 0, String(jRes.stats.msgsAdded));
 t('J 本地归档标记没被对面那份覆盖掉', jRes.archivedKept, jRes.archivedKept ? '保住了' : '被覆盖了');
 t('J 条数不变（100 进 100 出）', jRes.total === 100, String(jRes.total));
+
+// ===== K 同步留痕：失败和成功都落盘，杀掉重开还看得到 =====
+// 起因（R35 §三 D3 / R38 §四①）：2026-12-11 用户报过一次「同步失败」，
+// 然后什么记录都没有 —— 桌面端日志每次启动清空，手机端那句 3 秒就没了。
+// 所以这一节验的不是文案，是「下次失败能不能查到」。
+// ⚠️ 三处出口都要盖：401（两支）、!res.ok、catch。只盖后两处的话 401 仍然无痕。
+// 先制造一次【网络层】失败（catch 分支），这是 Q3 最可能的那一类
+console.log('\n--- K0 网络层直接断 ---');
+desk.dead = true;
+await page.click('#btn-conn-sync'); await sleep(2000);
+desk.dead = false;
+const k0log = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('mxj.sync.log') || '[]'); } catch { return []; } });
+// ⚠️ 要【按特征找】那一条，不能取"最后一条"：撤掉 catch 的留痕之后，
+//    localStorage 里仍然躺着上一次成功/401 的记录，取最后一条的话这条断言照样绿 ——
+//    负向验证时就是这么发现的（第一版写成 k0last，撤掉 logSync 它没红）。
+const k0net = k0log.find((x) => Number(x.status) === 0);
+t('K0 网络层抛错也留了记录（catch 分支）', !!k0net, '共 ' + k0log.length + ' 条');
+t('K0 网络层抛错记 status 0，不是 401/500', !!k0net, k0net ? ('status=' + k0net.status) : '没有 status 0 的记录');
+t('K0 记录里带着错误原文（不然还是查不下去）', !!k0net && String(k0net.why || '').length > 0, String((k0net || {}).why || '').slice(0, 70));
+
+console.log('\n--- K 同步留痕 ---');
+const kLog = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('mxj.sync.log') || '[]'); } catch { return []; } });
+t('K 有同步记录', kLog.length >= 1, kLog.length + ' 条');
+// 按 status 精确找 401 那条（理由同 K0：localStorage 里还有别的记录）
+const k401 = kLog.find((x) => Number(x.status) === 401);
+t('K 前面那次 401 留下了记录', !!k401, k401 ? ('at=' + k401.at) : '没有 401 记录，共 ' + kLog.length + ' 条');
+t('K 401 那条标成了失败', !!k401 && k401.ok === false, k401 && String(k401.ok));
+t('K 失败记录说清了是哪一种 401', !!k401 && /401/.test(String(k401.why || '')), k401 && String(k401.why || '').slice(0, 40));
+const kOk = kLog.find((x) => x.ok && x.charsMerged != null);
+t('K 成功那次也记了，且带合并后的角色数', !!kOk, kOk ? ('本地 ' + kOk.charsLocal + ' / 合并后 ' + kOk.charsMerged) : '没有成功记录');
+// 凭证绝不能进这份记录：它是给用户复制出来贴群的
+const kRaw = JSON.stringify(kLog);
+t('K 记录里没有配对码', !kRaw.includes('PAIRTOKEN'), '');
+t('K 记录里没有 syncKey 的值', !kRaw.includes(KEYS[PAIR1]) && !kRaw.includes(KEYS[PAIR2]), '');
+t('K url 只记固定路径 /mxj/sync', kLog.every((x) => x.url === '/mxj/sync'), [...new Set(kLog.map((x) => x.url))].join(','));
+
+// §四 第 8 条：杀掉 App 重开仍读得到。localStorage 是落盘的，
+// 这里用 reload 等价模拟（同进程，但整页 JS 状态全丢，和新开一次是同一件事）。
+await page.reload({ waitUntil: 'networkidle0' });
+await page.waitForSelector('#btn-settings');
+const kLog2 = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('mxj.sync.log') || '[]'); } catch { return []; } });
+t('K reload 之后记录还在（§四 第 8 条）', kLog2.length === kLog.length, kLog.length + ' → ' + kLog2.length);
+
+// 诊断页里看得到 —— 用户不用截图，下次自己打开就行
+await page.click('#btn-settings'); await sleep(400);
+await page.evaluate(() => { const b = document.querySelector('#btn-diag-open'); if (b) b.click(); });
+await sleep(700);
+const kDiag = await page.evaluate(() => {
+  const ta = document.querySelector('#diag-log');
+  const meta = document.querySelector('#diag-meta');
+  return { log: ta ? ta.value : '', meta: meta ? meta.textContent : '' };
+});
+t('K 诊断页里能看到「同步记录」', /同步记录/.test(kDiag.log), (kDiag.log.split('\n')[0] || '').slice(0, 40));
+t('K 诊断页里那条 401 标成了失败', /【失败】/.test(kDiag.log), '');
+t('K 诊断页的元信息里报了同步条数', /同步：/.test(kDiag.meta), (kDiag.meta.match(/同步：[^\n]*/) || [''])[0]);
 
 t('全程没有 JS 错误', errs.length === 0, errs.slice(0, 3).join(' | '));
 

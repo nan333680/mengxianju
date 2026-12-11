@@ -17,6 +17,9 @@
 //   最近几天的聊天记录被换成更旧的数据」。同步如果也 wipe，会重复同一个错。
 
 import { chars, msgs, kv } from '/js/db.js'
+// 白名单和头像保护的唯一源头（v0.5.9.19，R35 §三 A/C）。
+// ⚠️ 别在这里再写一份 —— 备份与同步两张表各写一份，正是 R34 §四.2 的静默分叉。
+import { isSyncKey, keepAvatar } from './kvscope.js'
 
 const TOMB_PREFIX = 'deleted:'   // kv: deleted:<charId> = { <msgId>: <ts>, ... }
 
@@ -32,8 +35,10 @@ export async function snapshot(opts) {
     if (limit) list = list.slice(-limit)
     msgMap[c.id] = list
   }
+  // ⚠️ 出口必须过滤（v0.5.9.19，P0）：原来是 kv.entries() 全量，
+  //    连 settings（里面是 apiKey / searchKey）一起 post 到对端 —— 明文局域网。
   let kvArr = []
-  try { kvArr = await kv.entries() } catch (e) { kvArr = [] }
+  try { kvArr = (await kv.entries()).filter((e) => e && isSyncKey(e.k)) } catch (e) { kvArr = [] }
   return { v: 1, at: Date.now(), chars: allChars, msgs: msgMap, kv: kvArr }
 }
 
@@ -79,8 +84,7 @@ export function findCycles(list) {
  * 反过来的话，A 删了 msg1、B 新增了 msg2(parentId=msg1)，
  * 先并 msg2 再删 msg1 → msg2 变孤儿被 branch.js 接到链尾，对话结构直接变形。
  */
-export function merge(local, remote, opts) {
-  const o = opts || {}
+export function merge(local, remote) {
   const L = local || { chars: [], msgs: {}, kv: [] }
   const R = remote || { chars: [], msgs: {}, kv: [] }
   const tombstones = tombMap(L)
@@ -91,13 +95,14 @@ export function merge(local, remote, opts) {
   }
 
   // ── 角色：同 id 按 updatedAt 取新 ──
-  // ⚠️ characters 表没有 updatedAt（db.js:189 的 put 不带时间戳）。
-  // 老数据读出来当 0 —— 两端都是老数据时这一条没有判断力，见 opts.prefer：
-  // 首次同步必须让用户选一边为主，之后才走增量。
-  // prefer 只在【首次同步】有意义：两端都是老数据（updatedAt 全 0）时，
-  // 按时间戳比较没有判断力。它必须是【设备级】的（存配置文件），不能进 kv ——
-  // kv 会被同步走，两端都记住「上次选的是谁」，下次合并时 prefer 可能相反。
-  const prefer = o.prefer || L.prefer || R.prefer || null
+  // v0.5.9.19 起【没有 prefer 了】（R35 §三 B4 / R34 §十二）：
+  //   prefer 原本是「首次同步以哪边为主」的设备级开关，用来兜「两端 updatedAt 都是 0、
+  //   按时间戳没有判断力」那一段。第 1 步给每个写点都盖了 updatedAt 之后，
+  //   b === a 的含义从「没有判据」变成「真的同时改过」—— 那时该留副本（第 3 步），
+  //   不该朝一个【没有 UI 的开关】倒。所以连根删掉，不留死回退：
+  //   留着它，将来谁把 prefer 塞进快照，这段死代码就活了。
+  // ⚠️ 老库里可能还躺着 updatedAt: 0 的记录（48/48 都是）。那种情况下这一条
+  //   仍然「保留 local」—— 那不是判据，是没数据可判。补齐戳要跑第 1 步的写点。
   const charById = new Map()
   for (const c of L.chars || []) if (c && c.id) charById.set(c.id, c)
   for (const c of R.chars || []) {
@@ -107,7 +112,7 @@ export function merge(local, remote, opts) {
     const a = Number(cur.updatedAt) || 0
     const b = Number(c.updatedAt) || 0
     if (b > a) charById.set(c.id, c)
-    else if (b === a && prefer === 'remote') charById.set(c.id, c)
+    // b === a（含两端都是 0）时保留 local —— 不选边，也不许改写。
   }
 
   // ── 消息：先应用 tombstone，再做并集 ──
@@ -142,10 +147,17 @@ export function merge(local, remote, opts) {
   }
 
   // ── kv：tombstone 并集 + 其余以 remote 为准 ──
+  // ⚠️ 入口也要过滤（v0.5.9.19，P0 的另一半）：只修出口只保证「我不发射」，
+  //    不保证「我不接收」—— 版本错配期（只升了一端）旧版推上来的快照里 kv 仍是全量，
+  //    带 settings、带 apiKey，这里会无条件并进 merged，再被 applyDelta 写进库。
+  // ⚠️ 但【只能滤 R，绝对不能滤 L】。merged 是要写回本地库的，滤掉 L 等于
+  //    「本机已有、但不在白名单里的键」在合并结果里消失 —— 同步顺手删了本地数据。
+  //    这条规则见 applyDelta 顶部 ① 那段注释，同一个道理。
   const kvMap = new Map()
   for (const e of L.kv || []) if (e && e.k) kvMap.set(e.k, e.v)
   for (const e of R.kv || []) {
     if (!e || !e.k) continue
+    if (!isSyncKey(e.k)) continue                       // 只挡"进来的"
     if (e.k.startsWith(TOMB_PREFIX)) continue          // tombstone 单独处理
     kvMap.set(e.k, e.v)                                 // remote 覆盖 local
   }
@@ -248,13 +260,20 @@ export async function applyDelta(local, merged) {
     if (!c || !c.id) continue
     const cur = localChar.get(c.id)
     if (cur && JSON.stringify(cur) === JSON.stringify(c)) continue
-    try { await chars.put(c); stats.charsWritten++ } catch (e) {}
+    // ⚠️ 空 avatar 不许覆盖本机已有的（v0.5.9.19，Q2-a）。
+    //    put 是整条覆盖，而远端那份可能是不带头像的旧记录 —— 空值一进来就把本机设好的抹掉。
+    //    和导入那条路用【同一个实现】，别在这儿再写一份。
+    try { await chars.put(keepAvatar(c, cur)); stats.charsWritten++ } catch (e) {}
   }
 
   // kv：值不同才写
   const localKv = new Map(((local && local.kv) || []).map((e) => [e.k, e.v]))
   for (const e of (merged && merged.kv) || []) {
     if (!e || !e.k) continue
+    // 第二道闸（v0.5.9.19）：主修在 merge 的入口，这里是防线 ——
+    // 它是【所有】kv 写入的唯一出口，挡在这里能拦住「将来谁又新增一条写 kv 的路」。
+    // ⚠️ 两道闸有主次：只做这一道的话，脏键会先进 merged（进而进日志、进统计）。
+    if (!isSyncKey(e.k)) continue
     if (JSON.stringify(localKv.get(e.k)) === JSON.stringify(e.v)) continue
     try { await kv.set(e.k, e.v); stats.kvWritten++ } catch (e2) {}
   }

@@ -75,7 +75,10 @@ const need = ['app.js', 'api.js', 'db.js', 'persona.js', 'presets.js', 'charcard
   //    App 白屏了才知道 —— 这份列表是硬编码的，加文件的人得自己记得补。
   'memaudit.js', 'mempick.js', 'innerthought.js', 'cadence.js', 'scenectx.js', 'reflect.js', 'theme.js',
   // v0.5.9.1：app.js 的同步段 import 它（连接页要用）。少了照样白屏，所以也得进这份清单。
-  'sync-core.js'];
+  'sync-core.js',
+  // v0.5.9.19：app.js 顶层 import 它（备份/同步共用的白名单），sync-core 也 import 它。
+  // 少了 app.js 第一行就炸 —— 比白屏还彻底，直接什么都不出。
+  'kvscope.js'];
 const miss = need.filter(f => !fs.existsSync(path.join(ROOT, 'www/js', f)));
 if (miss.length) { console.log('   ✗ 少了：' + miss.join(', ')); process.exit(1); }
 console.log('   ✓ ' + need.length + ' 个都在');

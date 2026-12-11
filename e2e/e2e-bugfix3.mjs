@@ -39,6 +39,8 @@ await page.reload({waitUntil:'networkidle0'}); await sleep(500);
 await sleep(400)   // [提速] 原 1800：探针实测 reload 后 app 就绪只要 ~1ms;
 
 const src = readCode(WWW + '/js/app.js');
+// v0.5.9.19：按角色存的键那张白名单搬到了 kvscope.js（R35 §三 D2），下面要读它。
+const scopeSrc = readCode(WWW + '/js/kvscope.js');
 
 console.log('=== 1. 天气识别不再被单字误判（实测判定）===');
 // 把天气规则从源码里抠出来，在页面里跑（detectClock 依赖模块内变量，够不到）
@@ -82,7 +84,14 @@ console.log('=== 2. 删角色会清干净所有按角色存的 KV ===');
 // 后来又加了 msgSeq / memSumAt / memArchiveAt 三个按角色存的键，现在一共 7 个
 // ⚠️ 断言更新（v1.21.32）：键清单已改成【从 BACKUP_KV_PREFIXES 常量派生】，
 // 不再是硬编码数组 —— 这正是复审 #11 要求的"根治漂移"。
-t('源码里所有按角色存的键都会清', src.includes("...BACKUP_KV_PREFIXES, 'memTidyBackup:']") && src.includes("'memArchiveLastAt:',"),
+// ⚠️ 断言更新（v0.5.9.19，R35 §三 A/D2）：前半句不变，后半句换了文件。
+//    旧断言：app.js 源码里要出现 "'memArchiveLastAt:'," —— 那是 BACKUP_KV_PREFIXES 数组原文的一项。
+//    从 0.5.9.19 起不成立：那张表整段搬进了 www/js/kvscope.js，app.js 只剩 import 和派生。
+//    守的东西一个字没变（「按角色存的键删角色时要一起清」），变的只是它在哪个文件里：
+//      · 前半句仍钉 app.js —— WIPE_CHAT_PREFIXES 是在那里从 BACKUP_KV_PREFIXES 派生的；
+//      · 后半句改钉 kvscope.js —— 前缀表里必须真有 memArchiveLastAt 这一项。
+t('源码里所有按角色存的键都会清（派生源在 app.js、清单在 kvscope.js）',
+  src.includes("...BACKUP_KV_PREFIXES, 'memTidyBackup:']") && scopeSrc.includes("'memArchiveLastAt:',"),
   (src.match(/for \(const k of \[[^\]]+\]/) || [''])[0]);
 // 实测：删一个角色，看这四个键还在不在
 await page.evaluate(async () => {

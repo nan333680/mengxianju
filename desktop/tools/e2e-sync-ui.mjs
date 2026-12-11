@@ -26,7 +26,10 @@ const EXE = PACKAGED ? path.join(PACKAGED, '梦弦居.exe') : path.join(ROOT, 'n
 const LAUNCH = PACKAGED ? [] : [ROOT]
 const PORT = 9441
 const work = mkdtempSync(path.join(tmpdir(), 'mxj-syncui-'))
-const DD = path.join(work, 'dd')
+// 默认用一个空的临时库（只验界面/Q1）。
+// 设 MXJ_DATA=<真实库的副本> 就换成那份库 —— 那份里有 branch: / memRolling: / settings，
+// 才能验「P0 的入口过滤真的挡住了、又没滤过头」。⚠️ 必须是副本，别指向真库。
+const DD = process.env.MXJ_DATA || path.join(work, 'dd')
 const UD = path.join(work, 'ud')
 mkdirSync(DD, { recursive: true })
 mkdirSync(UD, { recursive: true })
@@ -147,6 +150,29 @@ async function main() {
   //    轮询"等到未配对"一上来就满足，照样绿。负向验证抓到过这个。
   ok('A10 解除配对后状态行自己退回「未配对」（退回前须是已配对）',
     /已配对/.test(t1) && /未配对/.test(t2), 'before=' + JSON.stringify(t1) + ' after=' + JSON.stringify(t2))
+
+  // ── P0：跨端外流（只在 MXJ_DATA 指向真实库副本时跑）───────────
+  if (process.env.MXJ_DATA) {
+    // 本地库里有 settings（含 apiKey）、branch:、memRolling: 等等。
+    // 这一发假装是旧版手机推上来的"脏快照"：带 settings，还带一个金丝雀。
+    const dirty = JSON.stringify({
+      snapshot: {
+        v: 1, at: Date.now(), chars: [], msgs: {},
+        kv: [{ k: 'settings', v: { apiKey: 'LEAKCANARY', searchKey: 'LEAKCANARY' } }, { k: 'stRegex', v: { canary: 1 } }]
+      }
+    })
+    const pr2 = JSON.parse(await ev('(async()=>{try{return JSON.stringify(await window.mxjBridge.sync.pair())}catch(e){return JSON.stringify({error:String(e)})}})()'))
+    const resp2 = await fetch('http://127.0.0.1:' + st.syncPort + '/mxj/sync?t=' + (pr2 && pr2.token), { method: 'POST', headers: { 'content-type': 'application/json' }, body: dirty })
+    const raw2 = await resp2.text()
+    let rd2 = {}
+    try { rd2 = JSON.parse(raw2) } catch (e) {}
+    const kv2 = (rd2 && rd2.merged && rd2.merged.kv) || []
+    const keys2 = kv2.map((e) => e && e.k)
+    ok('A11 P0：远端推上来的 settings 没有进合并结果', keys2.indexOf('settings') < 0, 'keys=' + kv2.length)
+    ok('A12 只滤 R 不滤 L：本地自己的 branch:/memRolling: 仍在', keys2.some((k) => String(k).startsWith('branch:')) && keys2.some((k) => String(k).startsWith('memRolling:')), 'keys=' + kv2.length)
+    ok('A13 P0：响应里没有远端凭证的金丝雀', raw2.indexOf('LEAKCANARY') < 0, 'body=' + raw2.length + 'B')
+    ok('A14 白名单放行的键没有被滤过头（stRegex 还在）', keys2.indexOf('stRegex') >= 0, 'keys=' + kv2.length)
+  }
 
   console.log('\n汇总：' + pass + ' 通过 / ' + fail + ' 失败')
   if (fail) process.exitCode = 1

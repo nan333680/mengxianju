@@ -235,6 +235,36 @@ async function main() {
     JSON.stringify(w.heads.map((h) => h.t + ':' + h.hasSub + '/' + h.subShown)))
   t('R8 宽栏里标题仍然横排', w.heads.every((h) => h.h < 30), JSON.stringify(w.heads.map((h) => h.h)))
   t('R9 宽栏不加窄栏标记', w.narrow === false, 'narrow=' + w.narrow)
+
+  console.log('=== 4. 拖分栏时的提示条：不显示数值，只在触底时说一句人话 ===')
+  // 拖到 320（不触底）→ 拖动【结束】后提示条必须消失
+  {
+    const gone = await ev("(function(){var t=document.getElementById('mxj-colw-tip');return t?{on:t.classList.contains('on'),txt:(t.textContent||'').trim()}:null})()")
+    t('R13 拖动结束后提示条不留在屏幕上', !gone || gone.on === false, JSON.stringify(gone))
+  }
+  // 拖到极限：中栏顶到 MID_MIN，提示条要说人话
+  {
+    const tip = await dragRightToMinAndRead()
+    t('R14 触底时提示条出现', !!(tip && tip.on), JSON.stringify(tip))
+    t('R15 提示条不含数字（内部布局参数不给用户看）', !!(tip && !/[0-9]/.test(tip.txt || '')), JSON.stringify(tip))
+    t('R16 提示条说的是人话', !!(tip && /最窄/.test(tip.txt || '')), JSON.stringify(tip))
+  }
+}
+
+/** 把右栏一路拖到中栏触底，读拖动【过程中】的提示条。 */
+async function dragRightToMinAndRead() {
+  const start = JSON.parse(await ev("(function(){var h=document.getElementById('mxj-h-right');var r=h.getBoundingClientRect();return JSON.stringify({x:Math.round(r.left+7),y:Math.round(window.innerHeight/2)})})()"))
+  await raw('Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', clickCount: 1 })
+  let last = null
+  for (let i = 0; i < 60; i++) {
+    await raw('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x - i * 40, y: start.y, button: 'left', buttons: 1 })
+    await sleep(40)
+    last = await ev("(function(){var t=document.getElementById('mxj-colw-tip');return t?{on:t.classList.contains('on'),txt:(t.textContent||'').trim()}:null})()")
+    if (last && last.on) break
+  }
+  await raw('Input.dispatchMouseEvent', { type: 'mouseReleased', x: start.x - 60 * 40, y: start.y, button: 'left', clickCount: 1 })
+  await sleep(300)
+  return last
 }
 
 main().then(() => { try { ws.close() } catch {} try { proc.kill() } catch {} try { rmSync(rootDir, { recursive: true, force: true }) } catch {}

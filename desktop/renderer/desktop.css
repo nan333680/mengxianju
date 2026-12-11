@@ -530,6 +530,14 @@
      topbar/composer 用 padding-inline 把内容推到同一个位置，背景则铺满整栏。 */
   #view-chat #messages{ width:100%; max-width:var(--mxj-read); margin-inline:auto; }
 
+  /* 气泡上限 76% → 84%（仅桌面端）。
+   * 76% 是【手机布局】的闸门：手机屏上一个气泡占 76% 才不至于顶满。
+   * 搬到桌面上就变成了第二道闸门 —— 正文列已经用 --mxj-read 限过一次宽，
+   * 气泡再乘 76%，右侧就永远空着那 24%。用户说的「还是有些空」有一半来自这里。
+   * 行宽没有变长：真正决定一行多少字的是正文列（≤1100），不是这个百分比。
+   * ⚠️ 只覆盖桌面端的这条，别去改 www/css 的 .bub（那是手机端的）。 */
+  #view-chat #messages .msg .bub{ max-width:84% !important; }
+
   /* 顶栏降高度：63 → 47。
      ⚠️ 修复单给的 min-height:48px 在【当前内容】下不起作用 —— 顶栏高是内容撑的
         （.title-txt 两行文字 = 43px，上下各 10px 内边距），min-height 只是下限，

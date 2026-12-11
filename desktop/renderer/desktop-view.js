@@ -426,15 +426,20 @@ function colwLoad() {
   colwApply()
 }
 
+// 拖分栏时的提示条。
+//
+// ⚠️ 2026-12-11 改：**不再显示数值**（原来打「左 41 · 中 1665 · 右 1」）。
+//    那是内部布局参数，用户拿它没有任何用，反而抢注意力 —— VS Code / Figma / DevTools
+//    拖分栏都是零数值、只把分隔线高亮。唯一需要解释的状态是「到底了」，
+//    因为那时拖动没反应，不说明白会以为卡住。
+//    ⚠️ 别再把它改回数值显示。
 function colwTip(tip, ev, atMin) {
+  if (!atMin) { tip.classList.remove('on'); return }   // 没触底就不显示
   const W = window.innerWidth
-  const l = colwEff('left'), r = colwEff('right')
-  const space = Math.max(0, W - l - r)
-  tip.textContent = '左 ' + l + ' · 中 ' + space + ' · 右 ' + r
-  tip.classList.toggle('sm', atMin)
+  tip.textContent = '中栏最窄了'
   tip.classList.add('on')
-  // 贴着手柄、但不能顶出右边缘（否则靠近右边的那个手柄看不到数值）
-  tip.style.left = Math.min(ev.clientX + 16, W - 190) + 'px'
+  // 贴着手柄、但不能顶出右边缘
+  tip.style.left = Math.min(ev.clientX + 16, W - 120) + 'px'
   tip.style.top = Math.min(ev.clientY + 18, window.innerHeight - 40) + 'px'
 }
 

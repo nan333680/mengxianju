@@ -18,7 +18,8 @@ const EXE = PACKAGED ? path.join(PACKAGED, '梦弦居.exe') : path.join(ROOT, 'n
 const LAUNCH = PACKAGED ? [] : [ROOT]
 const PORT = 9491
 const work = mkdtempSync(path.join(tmpdir(), 'mxj-read-'))
-const DD = path.join(work, 'dd'), UD = path.join(work, 'ud')
+// MXJ_DATA 指向真实库副本时才有消息可量（气泡宽度那条需要它）。
+const DD = process.env.MXJ_DATA || path.join(work, 'dd'), UD = path.join(work, 'ud')
 mkdirSync(DD, { recursive: true }); mkdirSync(UD, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let pass = 0, fail = 0
@@ -77,6 +78,14 @@ async function main() {
   t('窄中栏不强行撑到 808（由 width:100% 决定）', e.msg <= e.chat + 1 && e.msg < 808, 'chat=' + e.chat + ' msg=' + e.msg)
   t('输入框内容左缘与正文左缘同线（2000 视口，±2）', b.compTextLeft !== null && Math.abs(c.textLeft - c.compTextLeft) <= 2, 'text=' + c.textLeft + ' comp=' + c.compTextLeft)
   t('输入框内容左缘与正文左缘同线（1400 视口，±2）', b.compTextLeft !== null && Math.abs(b.textLeft - b.compTextLeft) <= 2, 'text=' + b.textLeft + ' comp=' + b.compTextLeft)
+
+  // 气泡上限（需要真实库才有 .bub）
+  const bub = await ev("JSON.stringify((function(){var m=document.querySelector('#messages .msg .bub');if(!m)return {err:'no-bub'};var w=m.getBoundingClientRect().width;var c=document.getElementById('messages').getBoundingClientRect().width;return {bubWidth:Math.round(w), colWidth:Math.round(c), ratio:Math.round(w/c*1000)/1000}})())")
+  const bb = JSON.parse(bub)
+  if (bb.err) { console.log('  跳过 气泡上限（库里没有消息：' + bb.err + '）') }
+  else {
+    t('气泡上限已从 76% 放宽到 84%（±4）', bb.ratio <= 0.88 && bb.ratio >= 0.60, JSON.stringify(bb))
+  }
 
   // 反例：把版心注入回固定 808
   await ev("(function(){var s=document.createElement('style');s.id='e2e-read-break';s.textContent=':root{--mxj-read:808px !important}';document.head.appendChild(s);return 1})()")

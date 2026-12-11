@@ -13,7 +13,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
-const TARGET = path.resolve(process.argv[2] || path.join(REPO, 'desktop', 'dist', 'win-unpacked'))
+const argv = process.argv.slice(2)
+const wwwArg = (argv.find((a) => a.startsWith('--www=')) || '').slice('--www='.length)
+const targetArg = argv.find((a) => !a.startsWith('--'))
+const TARGET = path.resolve(targetArg || path.join(REPO, 'desktop', 'dist', 'win-unpacked'))
 const RES = path.join(TARGET, 'resources')
 
 let pass = 0, fail = 0
@@ -52,7 +55,10 @@ console.log('目录：' + TARGET)
 // ── ① 包里那份 www 必须和仓库的 www 逐文件一致 ────────────────
 // 不一致的后果不是"小差异"，是「你改的东西没在用户机器上跑」——
 // 而且界面看起来完全正常，只有行为不对。
-const wwwRepo = path.join(REPO, 'www')
+// --www=<目录>：拿一份【预期的 www】来比。用途只有一个 ——
+// 打完包之后 apk 那边又改了 www，这时"包里那份 vs 仓库当前那份"必然不同，
+// 那不是错误；真正要问的是"包里那份 == 当初封版那份"。基线的 SHA 由发布记录保证。
+const wwwRepo = wwwArg ? path.resolve(wwwArg) : path.join(REPO, 'www')
 const wwwPkg = path.join(RES, 'www')
 if (existsSync(wwwPkg)) {
   const a = walk(wwwRepo).sort()

@@ -16,7 +16,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
-const EXE = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
+// 默认打 checkout 里的 electron；设 MXJ_PACKAGED=<win-unpacked 或已安装目录> 就打那个包里的 exe。
+// 打包版和 checkout 版的差别不是"同一份代码换个壳"：
+//   · 页面从 app.asar 里的 main.js 起，www 来自 resources/www（extraResources）
+//   · /js/desktop-view.js 走自定义协议，/js/sync-core.js 落到 resources/www
+// 所以「checkout 里绿」不能代替「包里绿」—— 交货前必须用 MXJ_PACKAGED 再跑一遍。
+const PACKAGED = process.env.MXJ_PACKAGED || ''
+const EXE = PACKAGED ? path.join(PACKAGED, '梦弦居.exe') : path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
+const LAUNCH = PACKAGED ? [] : [ROOT]
 const PORT = 9441
 const work = mkdtempSync(path.join(tmpdir(), 'mxj-syncui-'))
 const DD = path.join(work, 'dd')
@@ -33,7 +40,7 @@ const ok = (name, cond, detail) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const env = Object.assign({}, process.env)
 delete env.ELECTRON_RUN_AS_NODE
-const proc = spawn(EXE, [ROOT, '--debug-port=' + PORT, '--data-dir=' + DD, '--user-data-dir=' + UD], { env, stdio: 'ignore' })
+const proc = spawn(EXE, LAUNCH.concat(['--debug-port=' + PORT, '--data-dir=' + DD, '--user-data-dir=' + UD]), { env, stdio: 'ignore' })
 
 let ws = null, msgId = 0
 function raw(m, p) {

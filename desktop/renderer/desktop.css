@@ -164,7 +164,7 @@
         见本文件下面「顶栏左侧不跟正文居中」那段），但标题属于内容。
         「相对窗口还是相对版心居中」不用纠结：窗口中心 693，
         版心中心 (1386−808)/2 + 808/2 也是 693，重合。 */
-  #view-settings main{ width:100%; max-width:808px; margin-inline:auto; }
+  #view-settings main{ width:100%; max-width:var(--mxj-read); margin-inline:auto; }
   #view-settings .topbar .title{ justify-content:center; }
 
   /* 「我的设置」也收到 808 —— 它和全局设置是【同级页】（两页元素在同一个 DOM 里，
@@ -174,7 +174,7 @@
      用户说的「空、单调」主要来自这里，不是配色。
      ⚠️ 只做「收窄」这一半。修订2 提的另外两条（值不拉到最右、宽屏两栏）
         是布局重构，不混在修 bug 里做。 */
-  #view-mine main{ width:100%; max-width:808px; margin-inline:auto; }
+  #view-mine main{ width:100%; max-width:var(--mxj-read); margin-inline:auto; }
   #view-mine .topbar .title{ justify-content:center; }
 
   /* ── 气泡：交还给 style.css（0.0.10-14）────────────────────
@@ -317,7 +317,24 @@
            所以这是"把推理中的风险去掉"，不是"修一个正在发生的 bug"。
      ⚠️ padding 用 3.5 不是 4：左栏按钮 40 + 7 + 边框 0.667 = 47.667。写 4 的话是 48.667,
         比盒子高 0.667（DPR 1.5 下 1 个物理像素）—— 那才是真的会撑开。 */
-  :root{ --mxj-band: 48px; }
+  :root{
+    --mxj-band: 48px;
+    /* 版心（聊天正文 / 全局设置 / 我的设置 共用一个宽度，切页不跳）。
+     * 808 是原来的固定值 —— 它的理由是「三个页面切页版心不跳」，
+     * 不是可读性（作者自己在 R43 §一 否证过「满宽不可读」）。
+     * 但固定 808 在宽屏上会留下 450px 的两侧空白：用户原话
+     * 「聊天气泡不跟随布局拖动，拉得只剩聊天框时气泡只在中间」。
+     *
+     * 改成跟着【中栏】走，上限 1100：
+     *   · 下限 808：窄窗口下 width:100% 本来就小于 808，clamp 不生效 ⇒ 老行为不变
+     *   · 上限 1100：中栏再宽也不再放，气泡 76% 的闸门仍把文字行宽压在 ~778px
+     *
+     * ⚠️ 用 76% 而不是 76vw。百分比相对【父容器】（中栏），vw 相对【视口】——
+     *    左右两栏拉宽时视口没变、中栏变窄，用 vw 会算出比容器还大的值。
+     *    那正是 vue-advanced-chat#573 那个 bug 的形状。
+     */
+    --mxj-read: clamp(808px, 76%, 1100px);
+  }
   #view-chars header{
     padding-top:3.5px !important; padding-bottom:3.5px !important;
     height:var(--mxj-band) !important; overflow:hidden;
@@ -511,7 +528,7 @@
 
      808 = 760 内容 + 24×2 内边距：#messages 的【正文左缘】落在 206+24 处，
      topbar/composer 用 padding-inline 把内容推到同一个位置，背景则铺满整栏。 */
-  #view-chat #messages{ width:100%; max-width:808px; margin-inline:auto; }
+  #view-chat #messages{ width:100%; max-width:var(--mxj-read); margin-inline:auto; }
 
   /* 顶栏降高度：63 → 47。
      ⚠️ 修复单给的 min-height:48px 在【当前内容】下不起作用 —— 顶栏高是内容撑的
@@ -528,8 +545,8 @@
        没有它 padding 变成负值（无效）→ 内容贴边（M4 就是测这个）。
        右侧比左侧多 10px：#messages 有竖向滚动条、顶栏没有，
        不补的话 ⚙ 和输入框右缘会比正文右缘多出正好一个滚动条的宽度。 */
-    padding-left: max(24px, calc((100% - 808px) / 2 + 24px));
-    padding-right: max(34px, calc((100% - 808px) / 2 + 34px));
+    padding-left: max(24px, calc((100% - var(--mxj-read)) / 2 + 24px));
+    padding-right: max(34px, calc((100% - var(--mxj-read)) / 2 + 34px));
   }
 
   /* ⚠️ 顶栏左侧【不跟正文】居中 —— 只有它这一条，输入框不在此列。

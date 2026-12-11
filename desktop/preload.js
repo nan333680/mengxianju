@@ -24,12 +24,27 @@ contextBridge.exposeInMainWorld('mxjBridge', {
   sync: {
     /** 生成一次性配对链接：{ok, primary, all:[{ip,name,virt,url}], token, port, ttlSec, firewallHint} */
     pair: () => ipcRenderer.invoke('sync:pair'),
-    /** 读/写「首次同步以哪边为主」。设备级，不进 kv。v 省略 = 读 */
-    prefer: (v) => ipcRenderer.invoke('sync:prefer', v),
+    // ⚠️ 这里原来有一条 prefer(v) 的桥接（"首次同步以哪边为主"）。对应的 handler
+    //    2026-12-11 删了（R35 §三 F1），桥接必须跟着删：handler 没了桥接还在的话，
+    //    调用会 reject「No handler registered」，那是一个只在真点下去时才炸的悬空引用。
     /** { paired, expiresAt, daysLeft, path } —— 已经配对过没有、还有几天 */
     status: () => ipcRenderer.invoke('sync:status'),
     /** 解除配对：真删 sync.json 里的 syncKey，手机下次同步立即 401 */
-    unpair: () => ipcRenderer.invoke('sync:unpair')
+    unpair: () => ipcRenderer.invoke('sync:unpair'),
+    /**
+     * 配对状态变化推送（主进程 → 渲染层，Q1）。
+     * 手机扫码配对成功、或本机解除配对之后，主进程会推一次；cb 拿到的是 status 的同一个对象。
+     *
+     * ⚠️ 只推、不重放：注册晚了不会补一次当前状态，所以调用方要在注册之后
+     *    自己再读一次 status（desktop-view.js 的 paintPairStatus 就是这么用的）。
+     * ⚠️ cb 里抛异常不能把事件通道带崩，所以包了 try —— 一个界面的错不该让同步停摆。
+     */
+    onChanged: (cb) => {
+      if (typeof cb !== 'function') return () => {}
+      const h = (_e, s) => { try { cb(s) } catch (e) {} }
+      ipcRenderer.on('sync:changed', h)
+      return () => { try { ipcRenderer.removeListener('sync:changed', h) } catch (e) {} }
+    }
   },
   app: {
     /** { version, dataDir, platform } —— agent 和设置页都要 */

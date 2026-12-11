@@ -1442,6 +1442,45 @@ function help() {
   }
 }
 
+// ── 配对状态行：模块级（Q1）─────────────────────────────
+//
+// ⚠️ 这两个原来【定义在 renderHttpPanel 里面】，是局部闭包 ——
+//    所以它们只在面板重建时重跑一次。手机扫码配对成功的那一发发生在主进程的
+//    HTTP 请求里，渲染层收不到任何通知，状态行就一直停在「未配对」，
+//    用户要关掉连接页再进（重建面板）才看得到。这就是 Q1。
+//
+//    修法不是"多刷几次"，是让状态行有一个【不依赖面板重建】的入口：
+//      · paintPairStatus(s)  拿到主进程刚推来的状态，直接写 DOM
+//      · refreshSyncStatus() 主动读一次，然后走同一条写路径
+//    两个都必须自己按 id 找元素，不能抓闭包里的 stEl —— 面板重建后那个引用是死的。
+
+/** 把一份 sync status 写进状态行。元素不在（没进连接页）就什么都不做。 */
+function paintPairStatus(s) {
+  const el = document.getElementById('mxj-sync-status')
+  if (!el) return
+  el.innerHTML = s && s.paired
+    ? '配对状态：<b style="color:#7ed957">已配对</b> · 还有 ' + s.daysLeft + ' 天到期（过期后要重新扫码）'
+    : '配对状态：未配对'
+}
+
+/** 主动读一次状态再画。读失败只影响这一行，不往上抛。 */
+async function refreshSyncStatus() {
+  const el = document.getElementById('mxj-sync-status')
+  if (!el) return
+  try {
+    paintPairStatus(await window.mxjBridge.sync.status())
+  } catch (e) { el.textContent = '配对状态读取失败' }
+}
+
+// 注册【一次】。⚠️ 不要放进 renderHttpPanel —— 那里每重建一次就多注册一个，
+// 同步两次之后同一件事会响应两遍（监听器泄漏，而且看不出来）。
+// onChanged 不重放历史，所以注册之后立刻自己读一次当前状态。
+try {
+  if (window.mxjBridge && window.mxjBridge.sync && window.mxjBridge.sync.onChanged) {
+    window.mxjBridge.sync.onChanged((s) => paintPairStatus(s))
+  }
+} catch (e) { /* 桥没挂上就是手机壳那边的场景，桌面端不该因为这个整页停摆 */ }
+
 // ── 设置页：本地接口开关（需要 preload 桥）──────────────
 // 为什么这个必须走 preload：开关和端口主进程要读，而主进程读不到 localStorage。
 // 面板每次都重建（设置页可能被 app.js 重绘），所以 tick 里检查一次存在性。
@@ -1532,16 +1571,7 @@ function renderHttpPanel(st) {
   // ── 门2：配对状态 + 解除配对 ──────────────────────────
   // 「解除配对」必须一击生效且状态行立刻变「未配对」——
   // 不能等下次同步才发现已撤销，那中间可能已经同步过一轮了。
-  const stEl = document.getElementById('mxj-sync-status')
-  const refreshSyncStatus = async () => {
-    if (!stEl) return
-    try {
-      const s = await window.mxjBridge.sync.status()
-      stEl.innerHTML = s && s.paired
-        ? '配对状态：<b style="color:#7ed957">已配对</b> · 还有 ' + s.daysLeft + ' 天到期（过期后要重新扫码）'
-        : '配对状态：未配对'
-    } catch (e) { stEl.textContent = '配对状态读取失败' }
-  }
+  // 面板刚建出来：读一次当前状态（事件只管"变化"，不重放历史）
   refreshSyncStatus()
   const unp = document.getElementById('mxj-sync-unpair')
   if (unp) unp.onclick = async () => {

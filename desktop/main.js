@@ -225,8 +225,9 @@ function readBody(req, limit) {
   })
 }
 
-// 同步的设备级配置（prefer 等）。和 http.json 同目录、同样不进 kv ——
-// prefer 进 kv 会被同步走，两端都记住「上次选的是谁」，下次合并时可能相反。
+// 同步的设备级配置（syncKey 等）。和 http.json 同目录、同样不进 kv ——
+// 凭证进 kv 会被同步走，两端互相把对方的凭证推来推去（P0 就是这么发生的）。
+// ⚠️ 文件里可能还留着老版本写的一个偏好字段：没人读，故意不清理（R35 §五）。
 const SYNC_CONF = IS_TEST
   ? path.join(os.tmpdir(), 'mengxianju-desktop-probe-sync.json')
   : path.join(app.getPath('userData'), 'sync.json')
@@ -299,6 +300,24 @@ function syncPairStatus() {
     daysLeft: rec ? Math.max(0, Math.ceil((rec.expiresAt - Date.now()) / 86400000)) : null,
     path: SYNC_CONF
   }
+}
+
+/**
+ * 配对状态变了就推一次，别让渲染层去轮询（R35 §三 G）。
+ *
+ * ⚠️ 为什么需要它（Q1 的真因）：状态行原来只由 renderHttpPanel 内部那个闭包刷新，
+ *    而那个闭包只在【面板重建】时重跑一次 —— 于是手机扫码配对成功之后，
+ *    桌面端的状态行一直停在"未配对"，用户要关掉连接页再进才看得到。
+ *    配对成功发生在 HTTP 请求里（手机那一发），主进程知道，渲染层不知道，所以只能推。
+ *
+ * ⚠️ 这是桌面端【第一条】主进程 → 渲染层的推送（这之前 webContents.send 在这个文件里是 0 处），
+ *    所以验收必须真走 preload 那一跳（preload.js 的 sync.onChanged），
+ *    在渲染层直接调 paintPairStatus 冒充事件是不算的（R35 §九 #5）。
+ */
+function pushSyncChanged() {
+  try {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('sync:changed', syncPairStatus())
+  } catch (e) { log('[sync] 推状态失败：' + e.message) }
 }
 
 // ── 同步配对：一次性 token ────────────────────────────────
@@ -382,7 +401,10 @@ async function callSync(remoteSnap) {
     'const S=window.__mxjSync;if(!S)return JSON.stringify({ok:false,error:"no-sync-core"});' +
     'const local=await S.snapshot();' +
     'const remote=JSON.parse(' + JSON.stringify(json) + ');' +
-    'const merged=S.merge(local,remote,{prefer:' + JSON.stringify(readSyncConf().prefer || null) + '});' +
+    // 不再传 prefer：.merge 的三参是合并策略，而"没判据时倒向哪边"这个开关
+    // 2026-12-11 连同那个 IPC 一起删了（R35 §三 B4 / §七 J）。
+    // 现在同 id 冲突按 updatedAt 判（第 1 步），两端都没戳时保留本地那份。
+    'const merged=S.merge(local,remote);' +
     'const stats=await S.applyDelta(local,merged);' +
     'return JSON.stringify({ok:true,merged,stats})' +
     '})()'
@@ -455,6 +477,9 @@ async function httpHandler(req, res) {
       // 配对成功 → 顺带签发持久 syncKey。之后手机带 X-MXJ-Sync-Key 头同步，不用再扫码。
       // 重新配一次会覆盖旧的：单设备模型，手机丢了就重配，比多设备管理简单也安全。
       const issued = issueSyncKey()
+      // 推了之后，桌面端那个连接页的状态行会【当场】变成「已配对 · 还有 N 天」，
+      // 不用关掉再进（Q1）。必须在 send() 之前推：send 之后就 return 了。
+      pushSyncChanged()
       return send(200, Object.assign({}, r, { syncKey: issued.key, syncKeyExpiresAt: issued.expiresAt }))
     }
     // ⚠️ 带 header 同步的响应里【不回】syncKey —— 每次同步都回传一次凭证，
@@ -622,19 +647,17 @@ function initHttp() {
   })
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), dataDir: DATA_DIR, platform: process.platform, mode: MODE }))
 
-  ipcMain.handle('sync:prefer', (_e, v) => {
-    if (v === undefined) return { prefer: readSyncConf().prefer || null, path: SYNC_CONF }
-    if (v !== null && v !== 'local' && v !== 'remote') return { ok: false, error: 'bad-arg', want: "null | 'local' | 'remote'" }
-    writeSyncConf({ prefer: v })
-    log('[sync] prefer = ' + v)
-    return { ok: true, prefer: v }
-  })
+  // ⚠️ 这里原来有一个 prefer 的 handler（首次同步以哪边为主）。2026-12-11 连根删了
+  //    （R35 §三 B4 / §七 J）：补了 updatedAt 之后，「两端都没戳」不再是"没有判据"，
+  //    留着它等于给一条死路留入口。sync.json 里残留的那个键不清理 ——
+  //    没人读它，写迁移的风险比留一个无害的键大（R35 §五）。
 
   // 门2：配对状态查询 + 解除配对。
   // 「解除配对」必须一击生效且立刻可见 —— 状态行不能等下次同步才发现已撤销。
   ipcMain.handle('sync:status', () => syncPairStatus())
   ipcMain.handle('sync:unpair', () => {
     revokeSyncKey()
+    pushSyncChanged()
     return Object.assign({ ok: true }, syncPairStatus())
   })
 
@@ -714,7 +737,14 @@ const VIEW_DIR = path.join(__dirname, 'renderer')
 const VIEW_FILE = 'desktop-view.js'
 const VIEW_URL = '/js/' + VIEW_FILE
 // renderer/ 下可以被页面 import 的模块白名单。只认这几个文件名，不做目录遍历。
-const VIEW_FILES = ['desktop-view.js', 'sync-core.js']
+//
+// ⚠️ 'sync-core.js' 故意【不在】这个白名单里（2026-12-11，R35 §三 H）。
+//    desktop/renderer/sync-core.js 曾经是 www/js/sync-core.js 的逐字节副本，
+//    靠人工核对维持"两份一样"—— 那是静默分叉的温床（R34 §四.2）。
+//    现在只留 www 那一份：desktop-view.js 的 './sync-core.js' 会解析成 /js/sync-core.js，
+//    不在白名单里就落到下面的 ROOT（= www），请求一个字节都不用改。
+//    ⚠️ 别把它加回来：加回来会让 www 的改动对桌面端静默失效。
+const VIEW_FILES = ['desktop-view.js']
 
 /**
  * 给 <html> 打一个 class="mxj-desktop"。

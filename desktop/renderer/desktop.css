@@ -42,7 +42,22 @@
     height: 100% !important;
     /* grid item 默认 min-height:auto，会顶住不收缩 —— 少了这行 .messages 照样不滚动 */
     min-height: 0;
-    z-index: auto !important;
+    /* ⚠️ 必须是 0，不能是 auto —— 这一行是「全屏页返回键点不到」的唯一修法。
+     *
+     * position:relative + z-index:auto ⇒ 【不创建层叠上下文】。
+     * 于是 .topbar 自己的 z-index:10 会逃到根层叠上下文，
+     * 而全屏页 .view 是 z-index:2 —— 10 > 2，左栏顶栏（宽 383）就盖住了
+     * 全屏页左上角那个返回键。用户进去以后点不动返回 = 卡死。
+     *
+     * 改成 0 之后三个 grid item 各自成为层叠上下文，把 .topbar 的 10 关在里面，
+     * 全屏页 2 > 0 就压在上面了。
+     *
+     * 为什么以前没这问题：www/css/style.css 的 .view 原来有 will-change:transform，
+     * 它会创建层叠上下文，替桌面端做了这层隔离。0.5.9.7 为修安卓滚动拖影删掉了
+     * （理由正确，MDN：大区域常驻 will-change 会锁成一层）。隔离现在由桌面端自己给。
+     * ⚠️ 不要把 will-change 加回来 —— 那是安卓拖影的病因。
+     */
+    z-index: 0 !important;
   }
 
   /* DOM 顺序是 chat < chars < drawer，但视觉上 chars 在左、chat 在中 */

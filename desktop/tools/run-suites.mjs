@@ -26,6 +26,7 @@ const SUITES = [
   { key: 'seam', file: 'e2e-seam.mjs', tier: 'ci', what: '分栏线 / 三条顶栏 / 拖动 / 视图切换' },
   { key: 'rail', file: 'e2e-rail-narrow.mjs', tier: 'ci', what: '右栏 166 下四个面板的排版' },
   { key: 'syncui', file: 'e2e-sync-ui.mjs', tier: 'ci', what: 'Q1 配对状态实时推送 + P0 入口过滤' },
+  { key: 'hit', file: 'e2e-hit-test.mjs', tier: 'ci', what: '全屏页返回键能不能点中（elementFromPoint）' },
   { key: 'shot', file: 'shot-seam.mjs', tier: 'local', what: '真窗口截图 + 悬停（需要屏幕合成）' },
   { key: 'pkg', file: 'verify-package.mjs', tier: 'local', what: '交货核对（需要 dist 里的 asar）' }
 ]

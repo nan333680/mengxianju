@@ -93,20 +93,12 @@ t('B4 删掉的那条依然不复活（查不到就 continue）', /if \(!cur\) c
 t('B5 一轮只记一份 dt，记在最后一条活着的消息上', /rows\[rows\.length - 1\]\.dt\s*=\s*advanced/.test(wb));
 
 // ══════════════════════════════════════════════════════════════
-console.log('=== C. Q1a：续写轮不补心理层 ===');
-t('C1 _needInner 带 !cont', /const _needInner = !cont && /.test(src));
-// ⚠️ 这条要查【原文】不是 readCode：readCode 会把注释剥掉，而这里守的正是那段注释
-//    还在不在（「!cont」看着像个多余条件，没有理由说明迟早会被人删掉）。
-const rawApp = fs.readFileSync(WWW + '/js/app.js', 'utf8');
-t('C2 那行上面写着为什么（防止以后被当成多余条件删掉）', /续写轮（cont）不补这一层/.test(rawApp));
+// ⚠️ C / D 两段【已经撤掉】：它们守的是 0.5.9.20 的「!cont 挡续写轮」和
+//    「innerMiss 落盘」—— 而 0.5.9.21 把整个「缺星号那一层」的重写条件连根关掉了，
+//    那两个东西都不存在了，断言留着就是假绿。
+//    现在这一块由 e2e-v521.mjs 的 A 段接手（_needInner 零命中、innerMiss 已删）。
+//    撤掉而不是改绿：条件没了还留一条「它是对的」的断言，只会误导后来的人。
 
-console.log('=== D. Q1b：innerMiss 跨进程不再清零 ===');
-t('D1 有 innerMissGet', /function innerMissGet\(/.test(src));
-t('D2 有 innerMissSet', /function innerMissSet\(/.test(src));
-t('D3 落在 localStorage（不是内存 Map）', /localStorage\.setItem\(INNER_MISS_KEY/.test(src));
-t('D4 旧的内存 Map 已经没有了', !/const innerMiss = new Map\(\)/.test(src));
-
-// ══════════════════════════════════════════════════════════════
 console.log('=== E. Q3：设置页那个折叠头改名（真 DOM）===');
 await page.evaluate(() => { const b = document.querySelector('#btn-settings'); if (b) b.click(); });
 await sleep(500);

@@ -496,32 +496,9 @@ let hardSaveP = null;
 /** 绝对指令的字数上限（0.5.3.7）：它原样进提示词，几千字会把上下文整段吃掉 */
 const HARD_MAX = 2000;
 let hardLongWarned = false;
-// 「缺星号那一层」连续没补到的次数（0.5.3.4 复查）：charId → 次数。
-// 为什么要有放弃机制：只要历史里一条星号都没有，`_needInner` 每轮都为真，
-// 于是【每一轮】都多发一次完整请求（输入还更长），实测连续两轮请求数都是 2。
-// 而这层收益早就递减到零 —— 模型两轮都不肯写，第三轮更不会。
-// 所以补不到两次就停手，只靠提示词；一旦哪条真写出了星号，历史里有了先例，
-// innerSeen 自己会变 true，也就用不着这条路了。
-// ⚠️ 0.5.9.20（Q1b）：从内存 Map 改成 localStorage 持久化。
-//    原来杀掉 App 重开就清零 —— 于是「连续两次补不到就停手」这个上限形同虚设：
-//    每次重开都重新赌两次【完整请求】（输入还更长），用户白等，钱也白花。
-//    ⚠️ 不进 kv：kv 会被同步走，两端会互相污染对方的重试计数。
-const INNER_MISS_KEY = 'mxj.innerMiss';
-function innerMissGet(cid) {
-  if (!cid) return 0;
-  try {
-    const o = JSON.parse(localStorage.getItem(INNER_MISS_KEY) || '{}');
-    return Number(o && o[cid]) || 0;
-  } catch { return 0; }
-}
-function innerMissSet(cid, n) {
-  if (!cid) return;
-  try {
-    const o = JSON.parse(localStorage.getItem(INNER_MISS_KEY) || '{}') || {};
-    if (n > 0) o[cid] = n; else delete o[cid];
-    localStorage.setItem(INNER_MISS_KEY, JSON.stringify(o));
-  } catch { /* 记不住就退回内存行为，不影响这一轮 */ }
-}
+// ⚠️ 0.5.9.21：原来这里有一套「缺星号那一层就自动重写一次」的计数（innerMiss）。
+//    整体关掉了 —— 理由见重写条件那段注释（app.js 的 _needInner）。
+//    计数条件没了，这套持久化也就是死代码，一并删掉，不留着占地方。
 // 「本轮更改」的余温（v0.4.2.2）：上一轮他提的要求，这一轮还作数一次。
 // null = 没有；{ arg, msgId } = 上一轮那一条（msgId 用来点 ✕ 取消时回写落库消息）。
 // ⚠️ 只延续【一轮】：每轮发完就重算 —— 本轮没再提，这个变量当场清空。
@@ -3138,6 +3115,17 @@ function msgHtml(m, depth = 0) {
       + '<button data-sw="-1" title="上一版">‹</button>'
       + '<span>' + (vi + 1) + ' / ' + vsN + '</span>'
       + '<button data-sw="1" title="下一版">›</button>'
+      + '</div>';
+  }
+  // 自动重写过（0.5.9.21）：重写是静默替换用户刚读到的东西 —— 必须让人知道，
+  // 而且要说清变长了还是变短了（他抱怨的正是「重写还变短了」）。
+  if (m && m.rw && typeof m.rw === 'object') {
+    const from = Number(m.rw.from) || 0;
+    const to = Number(m.rw.to) || 0;
+    const diff = to - from;
+    inner += '<div class="rw-badge" title="' + esc(String(m.rw.why || '')) + '">'
+      + tt('重写过') + ' · ' + from + ' → ' + to + ' '
+      + (diff < 0 ? '（少了 ' + Math.abs(diff) + ' 字）' : (diff > 0 ? '（多了 ' + diff + ' 字）' : '（字数没变）'))
       + '</div>';
   }
   // token 角标：总开关关掉时整条不渲染（历史记录里的 usage 仍然留着，随时能开回来）
@@ -10234,20 +10222,24 @@ let namedInText = false;
     //
     // 代价：命中一次就多一次完整请求，钱和等待都翻倍。用户明确说不计代价。
     // 只做 1 次：第二次的边际收益很低，而每多一次就要多等十几秒。
+    // 这一条被自动重写过吗（0.5.9.21）。采用重写版时记下来，落库时挂到消息上 ——
+    // 重写是【静默替换】用户刚读到的内容，不告诉他是谁换的比不重写更糟。
+    let _rwInfo = null;
     if (!abortCtl.signal.aborted) {
       const _th = templateHits(full);
       const bad = [...new Set(_th)];
-      // 第二个重写条件（0.5.3.4）：这段对话里还没有过「心里那一层」，这一条又写不出来。
-      // 不加这层的话，星号通道纯靠采样运气 —— 实测同一套提示词能跑出 0/8，也能跑出 6/8。
-      // 只补一次：补完就进历史，往后它自己会照着写（历史才是最强的范例）。
-      // ⚠️ 有放弃上限（0.5.3.4 复查）：连续两次补不到就只靠提示词，见上面 innerMiss 的注释。
-      const _miss = innerMissGet(myCharId) || 0;
-      // ⚠️ 0.5.9.20（Q1a）：续写轮（cont）不补这一层。
-      //    「两段剧情连着」时第一段落库、2.5 秒后自动发第二段 —— 第二段是一次【新请求】，
-      //    会重新走一遍这个判定。而两段连着恰好说明这是一场戏拆成两段写的、同一口气，
-      //    更容易两段都没写星号 → 于是连赌两次，用户等到的是两倍时长。
-      //    续写本来就是「接着刚才那口气往下写」，不该再为格式重来一次。
-      const _needInner = !cont && !innerSeen && _miss < 2 && !/\*[^*\n]{1,300}\*/.test(full);
+      // ⚠️ 0.5.9.21：这一条【整体关掉】了（0.5.3.4 起一直开着）。
+      //
+      // 原来：这段对话里还没出现过「没说出口那一层」，而这一条也没写 → 自动重写一次，
+      // 追加的要求是「补一句，单独用一对 * 包住」。
+      //
+      // 关掉的原因（用户实测 + 脑的定位）：那个追加要求把模型的任务从
+      // 「写一场长戏」变成「补一句心里话」，注意力一移，整条就掉回长篇档的正常长度 ——
+      // 用户看到的是「她重写了一遍，还变短了」，而且他根本没让它重写。
+      // 收益（星号那一层）远小于代价（钱、时间、内容被换掉且不告诉人）。
+      //
+      // ⚠️ 另外两条重写条件【保留】：命中模板动作、把本轮段说明抄成了回复 —— 那两个是真错误。
+      // ⚠️ innerSeen 不要跟着删：它还会被传给提示词（persona 那边用），是独立的一件事。
       // 第三个重写条件（0.5.8.12）：她把「本轮段」的说明整段抄成了回复。
       //
       // 为什么不干脆判失败、直接弹错误卡：这一条还没写完就放弃，等于把他那一句白发了。
@@ -10257,17 +10249,14 @@ let namedInText = false;
       const _echo = looksLikePromptEcho(full);
       // v0.5.5.3：原来还有第四个条件 —— 评审说「两条以上毛病」或给了重写方向。
       // 评审撤了，这条跟着走。
-      if (_th.length || _needInner || _echo) {
+      if (_th.length || _echo) {
         const asks = [];
         if (bad.length) asks.push('用了「' + bad.join('」「')
           + '」，这些是模板动作，不是这个角色此刻真会做的 —— 把这些写法全换掉，'
           + '写她这会儿手里在拿什么、身上哪儿不舒服、刚才那个动作还没做完');
-        if (_needInner) asks.push('整条里没有那一层没说出口的心里话 —— 补一句，'
-          + '单独用一对 * 包住（形如 *……*，一句就够，不要用两个星号）');
         if (_echo) asks.push('你上一条把系统给你的那段说明整段抄了出来 —— '
           + '那些是给你看的参考，不是你要写的内容');
-        const _why = _echo ? '提示词复述'
-          : (bad.length ? '命中万能动作 ' + bad.join(' / ') : '缺星号那一层');
+        const _why = _echo ? '提示词复述' : ('命中万能动作 ' + bad.join(' / '));
         console.warn('[重写] ' + _why + ' —— 要求重写一次');
         // 原稿字数：采用/放弃时都要和重写版比一比，不然「跑了几次都白跑」看不出来。
         const _origLen = full.length;
@@ -10334,21 +10323,19 @@ let namedInText = false;
           // 复述过的那一轮，重写版也要过这一道（0.5.8.12）：
           // 没有它，「重写成另一份复述」也会被当成合格版采用。
           const okLeak = !looksLikePromptEcho(alt);
-          const okInner = !_needInner || /\*[^*\n]{1,300}\*/.test(alt);
-          if (alt && okFn && okTxt && okTpl && okLeak && okInner) {
+          if (alt && okFn && okTxt && okTpl && okLeak) {
             full = alt;
+            // 只记「换掉了」这件事 + 两个字数：用户最敏感的就是「变短了」
+            _rwInfo = { from: _origLen, to: full.length, why: _why };
             // ⚠️ 不往气泡里写（v2 视觉）：重写版提前显示出来、随后又被打字动画顶掉，
             //    正好就是用户说的「先出一遍、消失、再出一遍」。气泡全程只留三个点。
-            innerMissSet(myCharId, 0);
             console.warn('[重写] 采用重写版（' + full.length + ' 字）');
             dlog('rewrite', '采用重写版', { 原稿: _origLen, 重写: full.length, 字数差: full.length - _origLen });
           } else {
-            if (_needInner) innerMissSet(myCharId, _miss + 1);
-            console.warn('[重写] 重写版仍不合格或为空，保留原样'
-              + (_needInner ? '（缺星号那一层已连续 ' + (_miss + 1) + ' 次没补到）' : ''));
+            console.warn('[重写] 重写版仍不合格或为空，保留原样');
             dlog('rewrite', '放弃重写，保留原版', {
               原稿: _origLen, 重写: full.length, 触发原因: _why,
-              不合格: { 截断: !okFn, 空白: !okTxt, 模板: !okTpl, 复述: !okLeak, 缺内心层: !okInner },
+              不合格: { 截断: !okFn, 空白: !okTxt, 模板: !okTpl, 复述: !okLeak },
             });
           }
         } catch (e) {
@@ -10464,6 +10451,9 @@ let namedInText = false;
       // 只用于显示一颗 ⚡ 让用户知道这条为什么这么写；不进 tags，免得被
       // 「编辑重发」当成挂着的功能回填进 pendingCmds。
       if (i === 0 && _hardArg) am.hard = 1;
+      // 自动重写过（0.5.9.21）：记在第一条上，气泡会挂一行「重写过 · 原稿 → 新版 字」。
+      // 不记的话用户只能从「内容怎么和刚才读到的不一样」自己猜。
+      if (i === 0 && _rwInfo) am.rw = _rwInfo;
       // 分支（v0.5.1.2）：第一段挂在这次 user 消息后面（续写时没有 um，就挂活动叶子），
       // 后面几段依次串起来 —— 分段是一条链，不是并排的兄弟。
       am.parentId = i === 0 ? ((um && um.id) || _parent0) : added[i - 1].id;
@@ -24299,7 +24289,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.20';
+const WEB_VERSION_FALLBACK = '0.5.9.21';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

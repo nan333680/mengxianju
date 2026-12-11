@@ -180,6 +180,7 @@ body{
    只压透明度 + 一行小字，不换底色不加边框 —— 一屏里可能好几条气泡，改太多会吵。
    标记的添加/摘除在 app.js 的重写回路里，用 finally 保证一定摘掉。 */
 .bub.rewriting{ opacity:.6; transition:opacity .16s ease; }
+.rw-badge{ margin-top:4px; font-size:11px; line-height:1.4; color:var(--fg3); opacity:.8; letter-spacing:.2px; }
 .rewrite-tag{ margin-top:6px; font-size:11px; opacity:.75; color:var(--fg3); letter-spacing:.3px; }
 .inner-thought{ font-style:italic; opacity:.82; }
 /* 自己那一侧气泡是亮紫底，.82 的白字会发灰，收一点 */

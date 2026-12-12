@@ -1253,6 +1253,18 @@
     <!-- R45 用量账本：数据在 IndexedDB 的 usage:<本地日>，不进备份、不进同步 -->
     <section class="group">
       <h3 data-i18n-en="Usage">用量</h3>
+      <label class="look-switch" data-i18n-nodes>
+        <input type="checkbox" id="s-litemode">
+        <span data-i18n-en="Lite mode (save tokens)">精简模式（省 token）</span>
+      </label>
+      <p class="hint-text" data-i18n-en-html="<b>Off by default.</b> While on, two per-turn requests stop: the pose card and the clock step. <b>The clock will mostly stop advancing</b> - only words like &quot;the next day&quot;, or &quot;follow the real clock&quot;, still move it. Monologue, judgement and the reply itself are unchanged.">
+        默认关。打开后这两路不再发：<b>状态卡</b>（每轮记下她这会儿什么样）、<b>节奏判定</b>（让回复推动时间）。<br>
+        ⚠️ 代价是<b>时间基本不走了</b>：只有话里出现「第二天」这类跨天词、或者开着「时间跟现实走」，时间才会动。<br>
+        独白、判断、正文一个字不变。
+      </p>
+      <p class="hint-text" data-i18n-en-html="How many requests you save depends on your clock setting: 4 to 3 by default, 5 to 3 when the clock follows story time.">
+        省下的请求数看你时间怎么设：<b>默认 4 次变 3 次</b>；走剧情时间的是 <b>5 次变 3 次</b>。
+      </p>
       <p class="hint-text" id="usage-note">—</p>
       <div id="usage-body"></div>
       <p class="hint-text" data-i18n-en="Only counts model calls made by this device. Never synced, not in backups.">只统计经过本机的模型调用。不同步、不进备份。</p>

@@ -235,6 +235,18 @@ const DEFAULTS = {
   //    那种机器上一轮状态通道都没有，全靠注意力，十几轮之后就断。
   // ⚠️ 判空一律写 S.poseCard !== false（和 liveV2 / lifeSelf 同惯例）。
   poseCard: true,
+  // —— 精简模式（0.5.9.24 / R44 P1-4 / T3）——
+  // 一个开关同时关掉【状态卡】和【剧情时间小步推进】这两路「每轮多一次」的辅助请求，
+  // 独白和判断【不动】：它们是活人感的地基，关掉是撤功能不是省钱。
+  //
+  // ⚠️ 默认【关】，判空写 S.liteMode !== true —— 和上面 liveV2 / poseCard 的「!== false」
+  //    方向相反。老库里没有这个键，undefined 必须当成【关】：它是省钱开关，
+  //    不能因为读不到就替用户省钱（那等于静默改掉所有老用户的回复细节）。
+  // ⚠️ 它只是【门】，不改 poseCard / clockFlow 存的值。用户原来把状态卡关着、
+  //    开了精简模式再关掉，状态卡必须还是关着的 —— 所以这里不许写 saveSettings({ poseCard: false })。
+  // ⚠️ 门一共【两处】：poseOn（app.js:9604）和 clockFlow 那个 else-if（app.js:10713）。
+  //    以后再加「每轮都发」的辅助调用，也要过这一道，不然这个开关会漏。
+  liteMode: false,
   // 作息表的【稀疏覆盖】：key = 档位的起始小时（'0' / '7' / '10' / '13' / '15' / '19' / '23'），
   // value = 候选词数组（一行一个）。空数组 = 这一段不写。
   // ⚠️ 只存用户在设置页改过的段 —— 没改过的段落在库里没有这个键，继续用内置表。
@@ -9601,7 +9613,7 @@ let namedInText = false;
     // 正好藏在「点完发送到第一个字出来」这段本来就空着的时间里。
     // ⚠️ 不挂 liveV2：它答的是「东西在哪」，不是「她怎么想」。
     // ⚠️ 失败返回 ''（runPose 内部已经 catch），所以这里不用再兜 —— 绝不能挡住正文。
-    const poseOn = S.poseCard !== false && !!S.apiKey;
+    const poseOn = S.poseCard !== false && S.liteMode !== true && !!S.apiKey;
     const posePromise = poseOn
       ? runPose({
           recent: recentForJudge,
@@ -10710,7 +10722,7 @@ let namedInText = false;
         setTimeout(() => {
           _writeBackFlow(0).catch((e2) => { dlog('clock', '跳天回写失败', e2); });
         }, 300);
-      } else if (S.clockFlow !== false && !isRealClock() && !clockState.locked && S.apiKey) {
+      } else if (S.clockFlow !== false && S.liteMode !== true && !isRealClock() && !clockState.locked && S.apiKey) {
         // ② 没跨天、开关开着：判一次节奏再加秒
         const _flowCtx = apiMsgs.filter(m => m.role !== 'system').slice(-4)
           .map(m => '[' + (m.role === 'user' ? '他' : '她') + '] ' + String(m.content || '').slice(0, 700))
@@ -19921,6 +19933,11 @@ async function renderUsagePanel() {
     note.textContent = days.length
       ? '本机自 ' + days[0].slice(USAGE_PREFIX.length) + ' 起记账，最近 7 天共 ' + agg.total.n + ' 次调用。明细留 30 天，面板只显示最近 7 天。只算这台设备，不同步、不进备份。'
       : '还没有记账数据。从下一次模型调用开始记；换机、清数据都会从零。';
+    // 精简模式（T3）：两处门只读 S.liteMode —— 面板要能对上「按用途里为什么不再涨」。
+    // ⚠️ 措辞不许写「不会出现」：readUsage(7) 是 7 天聚合，打开之前记下的行还在窗口里。
+    if (S.liteMode === true) {
+      note.textContent += '（精简模式开着：从打开这一刻起，状态卡和节奏判定不再新增记录 —— 之前记下的还在 7 天窗口里）';
+    }
   }
 
   // ② 这家服务商不报用量：这是确定性的，不算异常（R45 §十一 Q5）
@@ -19952,13 +19969,30 @@ async function renderUsagePanel() {
         + '</span></div>');
     }
 
-    // ④ 按用途
+    // 按用途（0.5.9.24 / T3-5b）：原来只报次数 —— 而次数相同的两路可能差 30 倍的钱
+    // （正文 6144 上限 vs 节奏判定 24）。改成每类给出 token，并按 token 从大到小排：
+    // 用户问「钱花在哪」时，这一栏要能直接回答，而不是让他自己换算。
+    // ⚠️ 排序按 i+o，不按 n。次数一样多的时候，顺序必须由钱决定。
     const ks = [];
     for (const kvp of agg.byKind) ks.push(kvp);
-    ks.sort((a, b) => b[1].n - a[1].n);
+    ks.sort((a, b) => ((b[1].i + b[1].o) - (a[1].i + a[1].o)) || (b[1].n - a[1].n));
     const kindNames = { main: '正文', proactive: '主动消息', inner: '内心', director: '判断', pose: '状态卡', vision: '识图', clock: '时间推进', reflect: '反思', mem: '记忆', outline: '大纲', scene: '小说层', test: '测试连接', unknown: '未标注' };
-    const kindLine = ks.map(kvp => (kindNames[kvp[0]] || kvp[0]) + ' ' + kvp[1].n).join(' · ');
-    parts.push('<p class="hint-text">按用途：' + esc(kindLine) + '</p>');
+    for (const kvp of ks) {
+      const v = kvp[1];
+      const cache = v.i > 0 && v.h > 0 ? Math.round(v.h / v.i * 100) : -1;
+      parts.push('<div class="field"><span>' + esc(kindNames[kvp[0]] || kvp[0]) + '</span><span>'
+        + v.n + ' 次 · ' + (v.i + v.o) + ' tokens'
+        + (cache >= 0 ? ' · 缓存命中 ' + cache + '%' : '')
+        + '</span></div>');
+    }
+    // 命中率单独一行：它是最该被看见、也最容易被误读的一个数。
+    // h 恒为 0 有两种可能（真没命中 / 这家端点不报缓存字段），不写清就变成瞎猜。
+    if (agg.total.i > 0) {
+      const h = Math.round(agg.total.h / agg.total.i * 100);
+      parts.push('<p class="hint-text">' + (agg.total.h > 0
+        ? '缓存命中 ' + h + '%（命中那部分按 1/50 计价）'
+        : '缓存命中 0% —— 要么每一轮的前缀都真的变了，要么这家端点不报缓存字段（这家不报的话，这一行永远 0%，别当 bug）') + '</p>');
+    }
 
     // ⑤ K 不占列，做成健康提示：它常年为 0 会被当成没用的列，而它是账本准不准的唯一信号
     if (agg.total.missing) {
@@ -21030,6 +21064,29 @@ function bindSettings() {
     await saveSettings({ showUsage: e.target.checked });
     renderMessagesIfIdle();   // 立刻按新开关重画；生成中跳过，免得清掉打字气泡
   };
+
+  // 精简模式（T3）：两处门只读 S.liteMode，子开关存的值一个字不动 ——
+  // 所以这里做的是「同步显示」，不是「互相同步设置」。
+  function syncLiteUi() {
+    const on = S.liteMode === true;
+    const box = $('s-litemode');
+    if (box) box.checked = on;
+    for (const id of ['s-posecard', 's-clockflow']) {
+      const c = $(id);
+      if (!c) continue;
+      c.disabled = on;
+      c.title = on ? '精简模式开着：这一项暂时不发请求' : '';
+    }
+  }
+  $('s-litemode').onchange = async e => {
+    const on = !!e.target.checked;
+    await saveSettings({ liteMode: on });
+    syncLiteUi();
+    toast(on
+      ? '精简模式已打开：状态卡和节奏判定不再发，时间只认「第二天」这类跨天词。从下一条消息起'
+      : '精简模式已关：状态卡、时间推进按各自的开关来', 3600);
+  };
+  syncLiteUi();
 }
 
 /**
@@ -24432,7 +24489,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.23';
+const WEB_VERSION_FALLBACK = '0.5.9.24';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

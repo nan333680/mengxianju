@@ -320,7 +320,18 @@ console.log('=== 3. app.js 接线：不挂 v2、唯一写者、来源可查（�
 {
   const app = readCode(WWW + '/js/app.js');
   t('import 了 runPose', app.includes("import { runPose } from './posecard.js'"));
-  t('开关判空写成 !== false（老库里没这个键要当开）', app.includes('const poseOn = S.poseCard !== false && !!S.apiKey'));
+  // b 类（0.5.9.24 / T3）：旧断言是精确子串
+  //   app.includes('const poseOn = S.poseCard !== false && !!S.apiKey')
+  // 从 0.5.9.24 起不成立 —— 精简模式（liteMode）在中间插了一道门：
+  //   const poseOn = S.poseCard !== false && S.liteMode !== true && !!S.apiKey;
+  // 为什么新行为更对：这条断言要锁的是【判空写成 !== false】（老库里没这个键要当开），
+  // 不是"表达式里恰好只有两个条件"。插了一道门之后判空语义一个字没变。
+  // 所以改成锁两头：以 S.poseCard !== false 开头、以 !!S.apiKey 结尾，中间留出来给以后加门。
+  // ⚠️ 中间那段必须是 [^;]*，不能再写成 [^;]*&& ——
+  //    后者要求"中间至少还有一个 &&"，于是【删掉中间那道门】反而会红（假红，脑 21:02 指出的）。
+  //    这条测的是判空写法，不是"门在不在"；门在不在由 e2e-litemode 的源码断言守着。
+  t('开关判空写成 !== false（老库里没这个键要当开）',
+    /const poseOn = S\.poseCard !== false && [^;]*!!S\.apiKey;/.test(app));
   t('★ 开关不挂 LIVE（v2 关着也跑）', !/poseOn\s*=\s*LIVE\s*&&/.test(app) && !app.includes('LIVE && S.poseCard'));
   // 建 promise 的位置相对「判断块」的位置：必须在前（并行），await 必须在后。
   const iP = app.indexOf('const posePromise = poseOn');

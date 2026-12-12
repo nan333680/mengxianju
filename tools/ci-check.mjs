@@ -403,4 +403,43 @@ console.log('== 8. 上一次提交里三方版本号也一致（只改 CSS 的�
   console.log('   ✓ HEAD 提交里三方一致');
 }
 
+console.log('');
+console.log('== 9. CSS 的基础输入规则必须是排除式（不许再写 type 白名单）==');
+// 为什么要有这一项（0.5.9.25 补）：
+//   style.css 的基础输入规则一直写成 input[type=text],input[type=password] 的白名单，
+//   number / url / search / 根本没写 type 的输入框全靠零散补丁撑着（.field.row / .clock-range）。
+//   R31 §四 已经踩过一次（三个没写 type 的输入框是白的），当时选了「补 type=text」的局部修法；
+//   0.5.9.25 用户又报 s-ctx-budget（type=number）白底 —— 同一个坑换个 type 又来一次。
+//   所以这里卡死两件事：基础规则必须含 :not([type=checkbox]) 和 :not([type=radio])，
+//   并且不许再退回 input[type=text] 那种白名单写法。
+//   ⚠️ 必须用「那条规则自己的选择器」当锚点，而不是扫整个文件 ——
+//      否则注释里提一句 input[type=text] 也会红（本文件自己就先撞上了）。
+{
+  const cssPath = path.join(ROOT, 'www/css/style.css');
+  const css = fs.readFileSync(cssPath, 'utf8');
+  // 先剥注释：注释里会引用旧写法，不剥就分不清「规则里写了」还是「注释里提到」
+  const cssNoC = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  // 基础规则 = 那条 width:100% + background:var(--bg2) + border:1px solid var(--line) 的
+  const m = cssNoC.match(/([^{}\n][^{}]*)\{\s*width:100%;\s*background:var\(--bg2\);\s*border:1px solid var\(--line\);/);
+  if (!m) {
+    console.log('   ✗ style.css 里找不到那条基础输入规则（width:100% + background:var(--bg2)）');
+    console.log('     要么它被改名 / 挪走，要么颜色换了 —— 这一项失去锚点，先修它');
+    process.exit(1);
+  }
+  const sel = m[1].trim();
+  const need = [':not([type=checkbox])', ':not([type=radio])'];
+  const lack = need.filter(x => !sel.includes(x));
+  if (lack.length) {
+    console.log('   ✗ 基础输入规则不是排除式，缺：' + lack.join(' '));
+    console.log('     当前选择器：' + sel.replace(/\s+/g, ' '));
+    console.log('     后果：没写 type、或者写了被白名单漏掉的 type 的输入框，会退回浏览器默认白底');
+    process.exit(1);
+  }
+  if (/input\[type=text\]/.test(sel)) {
+    console.log('   ✗ 基础输入规则里又出现了 input[type=text] 白名单写法');
+    process.exit(1);
+  }
+  console.log('   ✓ 基础输入规则是排除式（含 checkbox / radio / range / file / hidden）');
+}
+
 console.log('CI 静态检查通过');

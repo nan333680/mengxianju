@@ -413,7 +413,16 @@ body{
 .field.row > span{ flex:1; }
 .field b{ color:var(--pri2); font-weight:600; }
 
-input[type=text],input[type=password],textarea,select{
+/* ⚠️ 这里是【排除式】，不是 type 白名单（0.5.9.25 / R47 项 1）。
+   原来写的是 input[type=text],input[type=password] —— 只覆盖两种 type，
+   其余（number / url / search / 压根没写 type 的）全靠零散补丁撑着：
+   R31 §四 踩过一次（三个没写 type 的输入框是白的），当时选了「补 type=text」的局部修法；
+   0.5.9.25 用户又报 s-ctx-budget（type=number）白底 —— 同一个坑换个 type 又来一次。
+   ⚠️ radio 必须在排除列表里：全仓唯一一个（导入模式弹窗那个单选）没有自己的样式，
+   不排它就会被这条规则套上 width:100% + 边框 + padding 11px，圆点被撑成方块。
+   button/submit/reset/image 现在一个都没有，写上是为了以后加的时候不用再想起这件事。 */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]),
+textarea,select{
   width:100%; background:var(--bg2); border:1px solid var(--line);
   border-radius:11px; color:var(--fg); padding:11px 13px;
   font-size:var(--fs); font-family:inherit; outline:none;
@@ -771,11 +780,12 @@ input + .hint-text{ margin-top:8px; }
   border:1px solid var(--line); border-radius:5px; opacity:.7; vertical-align:1px;
 }
 
-/* 设置页里成对的数字输入 */
+/* 设置页里成对的数字输入。
+   ⚠️ 这里【只留尺寸和对齐】（0.5.9.25 / R47 项 1）：原来这里还写死了
+   background/border/border-radius/color —— 两套写死的颜色正是把「主规则没覆盖」
+   这件事藏住的原因：补丁在的地方，看不出主规则是缺的。 */
 .field.row input[type=number]{
   width:78px; flex-shrink:0; text-align:center; padding:9px 6px;
-  background:var(--bg3); border:1px solid var(--line); border-radius:10px;
-  color:var(--fg); font-family:inherit; font-size:14px; outline:none;
 }
 .field.row input[type=number]:focus{ border-color:var(--pri); }
 /* 记忆条目上的小标签 */
@@ -867,8 +877,6 @@ input + .hint-text{ margin-top:8px; }
 .clock-range > span{ width:42px; flex-shrink:0; font-size:13px; color:var(--fg2); }
 .clock-range input[type=number]{
   width:62px; flex-shrink:0; text-align:center; padding:8px 4px;
-  background:var(--bg3); border:1px solid var(--line); border-radius:9px;
-  color:var(--fg); font-family:inherit; font-size:14px; outline:none;
 }
 .clock-range input[type=number]:focus{ border-color:var(--pri); }
 .clock-range > i{ font-style:normal; color:var(--fg3); }
@@ -2477,3 +2485,22 @@ input[type="range"] { touch-action: pan-y; }
    用户设完图发现撤不掉 —— 得单独给一个「清除」。 */
 .bg-acts{ display:flex; gap:8px; }
 .bg-acts .ghost-btn{ flex:1; }
+
+/* ===== 用量面板的数据行（0.5.9.25 / R47 项 2）===== */
+/* 为什么不复用 .field：.field 是 flex-direction:column + gap:7px + margin-bottom:16px，
+   一行数据实际占【两行字 + 16px】—— 那是表单的行，不是数据表。
+   3 个角色 + 10 类用途 = 13 行，再加 5 段提示，接近一屏。用户 0.5.9.25 报「太长、占地方、丑」。
+   .usage-row 一行一项：名字左、数字右，等宽数字防跳。 */
+.usage-sec{ font-size:11px; color:var(--fg3); letter-spacing:.04em; margin:12px 0 2px; }
+.usage-sec:first-child{ margin-top:0; }
+.usage-row{ display:flex; align-items:baseline; justify-content:space-between;
+  gap:10px; padding:5px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.usage-row > .u-name{ flex:1 1 auto; min-width:0; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; color:var(--fg2); }
+.usage-row > b{ flex:0 0 auto; font-weight:400; font-variant-numeric:tabular-nums;
+  text-align:right; color:var(--fg); }
+/* 折叠行：默认收起，点一下展开「其余 N 类」 */
+.usage-row.usage-more{ cursor:pointer; color:var(--fg3); border-bottom:none; padding-top:8px; }
+.usage-row.usage-more > .u-name{ color:var(--fg3); }
+.usage-row.usage-more > b{ color:var(--fg3); }
+.usage-rest[hidden]{ display:none; }

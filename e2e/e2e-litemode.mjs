@@ -229,8 +229,14 @@ const usedKinds = await page.evaluate(async () => {
   db.close();
   return set;
 });
+// ⚠️ 选择器 0.5.9.25 换过（R47 项 2）：原来是 `#usage-body .field`。
+//    旧断言的前提：用量面板每一类 / 每个角色都渲染成一个 .field（表单行，竖排两行 + 16px）。
+//    从 0.5.9.25 起不成立了 —— 那正是用户报的「太长、占地方、丑」，面板改成了 .usage-row
+//    （一行一项，名字左、数字右，等宽数字），前 5 名常显、其余折叠。
+//    为什么新行为更对：.field 是给表单用的（竖排 + 16px 底距），拿它渲染数据，3 个角色 + 10 类
+//    就是 13 行 × (两行字 + 16px)，一屏就满了。断言的内容（每行带 tokens / 行数 / 排序）一个字没改。
 const body = await page.evaluate(() => {
-  const els = [...document.querySelectorAll('#usage-body .field')];
+  const els = [...document.querySelectorAll('#usage-body .usage-row')];
   return els.map(e => e.textContent);
 });
 const KIND_NAMES = ['正文','主动消息','内心','判断','状态卡','识图','时间推进','反思','记忆','大纲','小说层','测试连接','未标注'];

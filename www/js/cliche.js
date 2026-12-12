@@ -60,11 +60,20 @@ const TAIL_STOP = /[的了着地得呗呢吧啊啦呀]$/;
  */
 function narOf(text) {
   const s = String(text || '');
-  if (/[“”]/.test(s)) return s.replace(QUOTE_RE, ' ');
+  // ⚠️ 0.5.9.25（R47 项 6）：先剥【星号】—— 心里话既不是台词也不是叙述，
+  //    不剥的话星号里带引号时会被当成台词整段挖掉（QUOTE_RE 会把 *“…”* 里的引号配成对）。
+  //    顺序 剥括号 → 剥星号 → 抽引号，这里括号在下面按格式分流时才取，所以先剥星号再判。
+  const noStar = s.replace(/\*[^*]+\*/g, ' ');
+  // ⚠️ 0.5.9.25（R47 项 7）：判据从「有没有引号」换成「有没有括号」。
+  //    实测（3564 条她的回复）：括号派 94~100% 有括号，新格式派（黑谷山女 / 二岩猯藏）0%。
+  //    用引号判会栽在黑谷山女那 9% 没写引号的回复上：她们被判成老格式 → 只取括号 → 恒为空集，
+  //    「这几样这一轮别再用」永远不注入，而且坏得没有声音。
+  //    用括号判：没有括号 → 新格式（挖掉引号剩下的全是叙述）；有括号 → 老格式（只取括号里）。
+  if (!/[（(]/.test(s)) return noStar.replace(QUOTE_RE, ' ');
   const parts = [];
   PAREN_RE.lastIndex = 0;
   let m;
-  while ((m = PAREN_RE.exec(s))) parts.push(m[1]);
+  while ((m = PAREN_RE.exec(noStar))) parts.push(m[1]);
   return parts.join(' ');
 }
 

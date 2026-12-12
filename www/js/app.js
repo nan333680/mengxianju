@@ -1215,16 +1215,32 @@ const CLAUSE_RE = /[。！？…\n，,；;]+/;
 /**
  * 取「叙述」：0.5.8.6 起，她说出口的话在【引号里】，引号外才是叙述。
  *
- * 有引号 → 把台词整段换成空格，剩下的当叙述。
- * 一个引号都没有 → 原样返回。这一类有两种：老消息（0.5.8.6 之前全是无引号的），
- *   以及她这一条漏写了引号。对这两种，保守地当成叙述 —— 宁可多推一次，
- *   也别把「夜里的竹林比来的时候冷」这种纯叙述的跳变漏掉（R32 里的真实例子）。
+ * ⚠️ 0.5.9.25 改了两件事（R47 项 6 / 项 7），下面分开记：
  *
- * ⚠️ 故意【不复用】cliche.js 的 narOf：那个函数在「没有引号」时会退回「只取括号内容」，
- *    对它的统计用途是对的，对这里是错的 —— 新格式的叙述没有括号，会被整段丢掉。
+ * 【项 6】先剥星号。心里话既不是台词也不是叙述。不剥的话，星号里带引号时
+ *   这一行会按引号切错（*“……”* 被整段挖走或整段留下，两头都错）。
+ *
+ * 【项 7】判据从「有没有引号」换成「有没有括号」：
+ *   有括号 → 老格式：叙述在括号里（括号外是台词，不能当叙述）；
+ *   无括号 → 新格式：叙述在括号外（挖掉引号就是叙述）。
+ *   原来「一个引号都没有 → 原样返回」是保守选择（宁可多推一次，也别漏掉
+ *   「夜里的竹林比来的时候冷」这种纯叙述的跳变，R32 的例子）。但它被新格式角色踩中：
+ *   她们 9% 的回复没有引号，原样返回会把括号外的台词也当成叙述一起推时间。
+ *
+ * ⚠️ 仍然【不复用】cliche.js 的 narOf：那个是给「动作惯性统计」用的，
+ *    取的是能被复用的动作片段；这里的用途是推剧情时间，两者判据一样、取舍不同，
+ *    合在一起以后改一处会误伤另一处。两个函数都不长，各自留着。
  */
 function narrationOf(text) {
-  const s = String(text || '');
+  const s0 = String(text || '');
+  const s = s0.replace(/\*[^*]+\*/g, ' ');
+  if (/[（(]/.test(s0)) {
+    const out = [];
+    const re = /[（(]([^）)]*)[）)]/g;
+    let m;
+    while ((m = re.exec(s))) out.push(m[1]);
+    return out.join(' ');
+  }
   return /[“”]/.test(s) ? s.replace(/[“”][^“”]*[“”]/g, ' ') : s;
 }
 
@@ -3721,14 +3737,27 @@ function ttsClean(text) {
   //    下面那套老逻辑一直是「先剥括号、再处理星号」，顺序是考虑过的；
   //    新分支不能反过来（0.5.8.6 第一版就是这么错的，被指出来了）。
   const noParen = String(text || '').replace(/[（(][^）)]{0,300}[）)]/g, ' ');
+  // ⚠️ 0.5.9.25（R47 项 6）：抽引号之前必须先把【星号段】整个剥掉。
+  //    起因：*“他今天第三次看手机了。”* 是她的心里话，而下面抽引号会看见那对引号 ——
+  //    实测（真源码抠出来跑）：输入那段 → 输出「他今天第三次看手机了。」，整句心声被念了出来。
+  //    顺序 剥括号 → 剥星号 → 抽引号，两个顺序都不能反过来：括号里可能带引号（动作里的台词），
+  //    星号里也可能带引号。
+  //    ⚠️ 这里【内联】而不是调公共函数：e2e/e2e-star.mjs 用 new Function 把本函数抠出去跑，
+  //      抠出来的环境里没有 import（见本函数上方那段说明）。
+  const noStar = noParen.replace(/\*[^*]+\*/g, ' ');
   const spoken = [];
   const qre = /[“”]([^“”]{1,600})[“”]/g;
   let qm;
-  while ((qm = qre.exec(noParen))) {
+  while ((qm = qre.exec(noStar))) {
     const got = qm[1].replace(/[*_~`#>|]/g, '').trim();
     if (got) spoken.push(got);
   }
-  let t = spoken.length ? spoken.join('\n') : String(text || '')
+  // ⚠️ 0.5.9.25（R47 项 7）：判据从「有没有引号」换成「有没有括号」。
+  //    括号派 94~100% 有括号、新格式派（黑谷山女 / 二岩猯藏）0%，两头都干净；
+  //    用引号判会漏掉她们没写引号的那些条（黑谷山女 9%），那些条会被当成老格式整段念出来。
+  //    hasParen 为真 → 老格式，走下面那套老逻辑（剥括号剥星号念剩下的）。
+  const hasParen = /[（(]/.test(String(text || ''));
+  let t = (!hasParen && spoken.length) ? spoken.join('\n') : String(text || '')
     .replace(/[（(][^）)]{0,300}[）)]/g, '')
     // 心里话【整段不念】（0.5.3.4）：那是她没说出口的，念出来等于替她说了。
     // 顺序要紧：先括号、再星号段、最后才扫散落的记号 —— 反过来星号会被先吃掉。
@@ -5972,6 +6001,31 @@ function hitKeys(keys, text, opt) {
       try { return new RegExp(kk, cs ? '' : 'i').test(raw); } catch { return false; }
     }
     const p = cs ? kk : kk.toLowerCase();
+    // ⚠️ 单字中文触发词必须落在【中文字边界】上才算命中（0.5.9.25 / R47 项 3）。
+    //
+    // 起因：410 图鉴 1740 个 keys 里有 40 个是单字（神 / 觉 / 心 / 空 / 月 / 雪…），
+    //   子串命中把「神社」「秦心」「灵乌路空」全算成命中 —— 黑谷山女最近 14 条文本
+    //   命中了 7 条跟她毫无关系的条目，每轮白灌几百字。
+    //
+    // ⚠️ 为什么不用 wholeWords：本函数下面那条对【含非 ASCII 的触发词一律退回子串匹配】
+    //   （酒馆官方文档警告整词匹配对中日文有害）。实测：
+    //     hitKeys(['神'], '她去神社了', {wholeWords:true}) → true   ← 空转
+    //   所以治这个病不能靠 wholeWords，只能自己判边界。
+    //
+    // 判据：命中位置前后【都不是汉字】。「：紫。」「神。」「心，」命中；
+    //   「紫色的裙子」「神社」「秦心」不命中。
+    //   代价：「紫的伞」「我是神」也不命中（前一个字是汉字）—— 这是有意的，往【少命中】偏：
+    //   漏一条设定的代价远小于每轮白灌几百字。放宽成「一侧非汉字」会让「紫色的裙子」也命中，
+    //   那正好是这次要治的病。410 条里 keys 全部 ≤1 字的条目是【0 条】，
+    //   每个含单字 key 的条目都还有更长的 key，不靠单字也能被召回。
+    //
+    // 只对【单个汉字】生效：⑨ 这种单字符非汉字照旧子串匹配（它没有歧义）。
+    if (kk.length === 1 && /[\u4e00-\u9fff]/.test(kk)) {
+      const esc1 = kk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      try {
+        return new RegExp('(^|[^\\u4e00-\\u9fff])' + esc1 + '([^\\u4e00-\\u9fff]|$)', cs ? '' : 'i').test(raw);
+      } catch { return hay.includes(p); }
+    }
     if (o.wholeWords !== true) return hay.includes(p);
     // ⚠️ 整词匹配只对【纯 ASCII】的触发词生效（v0.4.2.1）。
     //    起因：酒馆官方文档明确写着"整词匹配对中文日文有害，建议关闭" ——
@@ -8687,25 +8741,30 @@ function buildBlankFallback(userText, past, think = '') {
   // ⚠️ think 是模型的思考内容（v1.21.30 加）。
   // 只在【真的没有可写的东西】时用它当兜底素材 —— 它是最后一道保险，不是首选。
   const _think = String(think || '');
-  // 0.5.8.6（引号格式）：他说出口的话在【引号里】（老格式在括号外）。
-  // 判据是「有没有弯引号」——有就按新格式读，没有就按老格式读，两条路互不影响。
-  const hasQ = /[“”]/.test(t);
+  // ⚠️ 0.5.9.25（R47 项 6）：先剥【星号】。心里话不是他说出口的话，也不该混进动作兜底。
+  //    不剥的话，*“……”* 里那对引号会被下面当成台词抽走（兜底文案会去回一句她没说过的话）。
+  const tNoStar = t.replace(/\*[^*]+\*/g, ' ');
+  // ⚠️ 0.5.9.25（R47 项 7）：判据从「有没有弯引号」换成「有没有括号」。
+  //    实测：括号派 94~100% 有括号、新格式派 0% —— 两头都干净；
+  //    用引号判会栽在「新格式角色 9% 没写引号」上，那些条会被当成老格式读。
+  //    有括号 = 老格式（括号里动作、括号外台词）；没有括号 = 新格式（引号里台词、引号外叙述）。
+  const newFmt = !/[（(]/.test(t);
   // 引号外面那些字：新格式下是叙述（动作/神态/环境），老格式下是台词。
-  const outside = hasQ ? t.replace(/[“”][^“”]*[“”]/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  const outside = newFmt ? tNoStar.replace(/[“”][^“”]*[“”]/g, ' ').replace(/\s+/g, ' ').trim() : '';
   // 他【说出口】了什么（那才是她说得出口的）
-  const spoken = (hasQ
-    ? (t.match(/[“”]([^“”]{1,600})[“”]/g) || []).map(s => s.slice(1, -1)).join('')
-    : t.replace(/[（(][^）)]*[）)]/g, '')
+  const spoken = (newFmt
+    ? (tNoStar.match(/[“”]([^“”]{1,600})[“”]/g) || []).map(s => s.slice(1, -1)).join('')
+    : tNoStar.replace(/[（(][^）)]*[）)]/g, '')
   ).replace(/[\s。，、！？…~～]/g, '');
   // 动作/描写。
   // ⚠️ 只取【第一个】括号（v1.21.23 自查）：
   //    原来把所有括号用「，」拼起来再 slice(0,36)，两个毛病 ——
   //    ① 他写三段括号时会拼成一长串，截断处断在半个词上（「他凑近，手撑着」→「他凑」）；
   //    ② 拼接本身读起来像流水账，不如只接第一件事。
-  // 0.5.8.6：新格式下动作不在括号里 —— 就是引号外那一整段，同样只取第一段。
-  const parens = hasQ
+  // 新格式下动作不在括号里 —— 就是引号外那一整段，同样只取第一段。
+  const parens = newFmt
     ? (outside ? [outside] : [])
-    : (t.match(/[（(][^）)]*[）)]/g) || []).map(s => s.replace(/^[（(]|[）)]$/g, ''));
+    : (tNoStar.match(/[（(][^）)]*[）)]/g) || []).map(s => s.replace(/^[（(]|[）)]$/g, ''));
   let act = (parens[0] || '').trim();
   // 太长就收短。⚠️ 优先按标点断（读起来完整），标点切出来太短才按字数截。
   //   原来只写了按标点切、且要求切出来 ≥4 字，结果「他凑近，手撑着…」切出「他凑近」3 字被放弃，
@@ -19948,10 +20007,12 @@ async function renderUsagePanel() {
   }
 
   if (agg.total.n) {
-    // ③ 按角色：一行一个角色，次数 / tokens / 缓存命中率 三列
+    // ③ 按角色：一行一个角色，次数 / tokens / 缓存命中率 三列。
+    // 0.5.9.25 / R47 项 2：不再用 .field —— 那是表单的行（竖排两行 + 16px 间距）。
     const chars2 = [];
     for (const kvp of agg.byChar) chars2.push(kvp);
     chars2.sort((a, b) => b[1].n - a[1].n);
+    if (chars2.length) parts.push('<div class="usage-sec">按角色</div>');
     for (const kvp of chars2) {
       const cid = kvp[0], v = kvp[1];
       // '#test' 是测试连接（不归任何角色），别显示成「未知角色」
@@ -19963,10 +20024,10 @@ async function renderUsagePanel() {
         } catch (e) { name = '（读不到）'; }
       }
       const cache = v.i > 0 ? Math.round(v.h / v.i * 100) : 0;
-      parts.push('<div class="field"><span>' + esc(name) + '</span><span>'
+      parts.push('<div class="usage-row"><span class="u-name">' + esc(name) + '</span><b>'
         + v.n + ' 次 · ' + (v.i + v.o) + ' tokens'
         + (v.h ? ' · 缓存命中 ' + cache + '%' : '')
-        + '</span></div>');
+        + '</b></div>');
     }
 
     // 按用途（0.5.9.24 / T3-5b）：原来只报次数 —— 而次数相同的两路可能差 30 倍的钱
@@ -19977,31 +20038,47 @@ async function renderUsagePanel() {
     for (const kvp of agg.byKind) ks.push(kvp);
     ks.sort((a, b) => ((b[1].i + b[1].o) - (a[1].i + a[1].o)) || (b[1].n - a[1].n));
     const kindNames = { main: '正文', proactive: '主动消息', inner: '内心', director: '判断', pose: '状态卡', vision: '识图', clock: '时间推进', reflect: '反思', mem: '记忆', outline: '大纲', scene: '小说层', test: '测试连接', unknown: '未标注' };
-    for (const kvp of ks) {
+    const rowOf = (kvp) => {
       const v = kvp[1];
       const cache = v.i > 0 && v.h > 0 ? Math.round(v.h / v.i * 100) : -1;
-      parts.push('<div class="field"><span>' + esc(kindNames[kvp[0]] || kvp[0]) + '</span><span>'
+      return '<div class="usage-row"><span class="u-name">' + esc(kindNames[kvp[0]] || kvp[0]) + '</span><b>'
         + v.n + ' 次 · ' + (v.i + v.o) + ' tokens'
         + (cache >= 0 ? ' · 缓存命中 ' + cache + '%' : '')
-        + '</span></div>');
-    }
-    // 命中率单独一行：它是最该被看见、也最容易被误读的一个数。
-    // h 恒为 0 有两种可能（真没命中 / 这家端点不报缓存字段），不写清就变成瞎猜。
-    if (agg.total.i > 0) {
-      const h = Math.round(agg.total.h / agg.total.i * 100);
-      parts.push('<p class="hint-text">' + (agg.total.h > 0
-        ? '缓存命中 ' + h + '%（命中那部分按 1/50 计价）'
-        : '缓存命中 0% —— 要么每一轮的前缀都真的变了，要么这家端点不报缓存字段（这家不报的话，这一行永远 0%，别当 bug）') + '</p>');
+        + '</b></div>';
+    };
+    if (ks.length) parts.push('<div class="usage-sec">按用途</div>');
+    // 前 5 名常显，其余收成一行（0.5.9.25 / R47 项 2）：
+    // 顺序仍是 i+o 降序 —— 折叠只改显示，不改排序口径。
+    const USAGE_HEAD = 5;
+    for (const kvp of ks.slice(0, USAGE_HEAD)) parts.push(rowOf(kvp));
+    if (ks.length > USAGE_HEAD) {
+      const rest = ks.slice(USAGE_HEAD);
+      const rn = rest.reduce((a, kvp) => a + kvp[1].n, 0);
+      const rt = rest.reduce((a, kvp) => a + kvp[1].i + kvp[1].o, 0);
+      parts.push('<div class="usage-row usage-more" id="usage-more"><span class="u-name">其余 ' + rest.length
+        + ' 类 · ' + rn + ' 次 · 合计 ' + rt + ' tokens</span><b id="usage-more-c">⌄</b></div>');
+      parts.push('<div class="usage-rest" id="usage-rest" hidden>' + rest.map(rowOf).join('') + '</div>');
     }
 
+    // ④ 提示合并成段尾一段（0.5.9.25 / R47 项 2：原来是各自独立的 .hint-text，每段都吃 margin）。
+    // 三件事一个都不能少：缓存命中率、missing 提示、未标用途提示。
+    // h 恒为 0 有两种可能（真没命中 / 这家端点不报缓存字段），不写清就变成瞎猜。
+    const tips = [];
+    if (agg.total.i > 0) {
+      const h = Math.round(agg.total.h / agg.total.i * 100);
+      tips.push(agg.total.h > 0
+        ? '缓存命中 ' + h + '%（命中那部分按 1/50 计价）'
+        : '缓存命中 0% —— 要么每一轮的前缀都真的变了，要么这家端点不报缓存字段（这家不报的话，这一行永远 0%，别当 bug）');
+    }
     // ⑤ K 不占列，做成健康提示：它常年为 0 会被当成没用的列，而它是账本准不准的唯一信号
     if (agg.total.missing) {
-      parts.push('<p class="hint-text">⚠️ 其中 ' + agg.total.missing + ' 次没拿到用量：端点在 [DONE] 之后才给、或者流中途断了。次数是对的，金额偏小。</p>');
+      tips.push('⚠️ 其中 ' + agg.total.missing + ' 次没拿到用量：端点在 [DONE] 之后才给、或者流中途断了。次数是对的，金额偏小。');
     }
     const unk = agg.byKind.get(USAGE_UNKNOWN);
     if (unk && unk.n) {
-      parts.push('<p class="hint-text">有 ' + unk.n + ' 次调用没标用途 —— 说明代码里还有没接上的调用点，这是缺陷。</p>');
+      tips.push('有 ' + unk.n + ' 次调用没标用途 —— 说明代码里还有没接上的调用点，这是缺陷。');
     }
+    if (tips.length) parts.push('<p class="hint-text">' + tips.join('<br>') + '</p>');
   } else {
     parts.push('<p class="hint-text">还没有记录。</p>');
   }
@@ -20021,6 +20098,20 @@ async function renderUsagePanel() {
   }
 
   el.innerHTML = parts.join('');
+
+  // 折叠行：默认收起，点一下展开（0.5.9.25 / R47 项 2）。
+  // ⚠️ 每次进设置页都会重画 innerHTML，所以这个监听必须在这里重绑 ——
+  //    绑一次就以为完事的话，第二次进来点它没反应。
+  const more = $('usage-more');
+  if (more) {
+    more.onclick = () => {
+      const box = $('usage-rest');
+      const arrow = $('usage-more-c');
+      if (!box) return;
+      box.hidden = !box.hidden;
+      if (arrow) arrow.textContent = box.hidden ? '⌄' : '⌃';
+    };
+  }
 }
 
 function bindSettings() {
@@ -24489,7 +24580,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.24';
+const WEB_VERSION_FALLBACK = '0.5.9.25';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

@@ -1250,6 +1250,14 @@
       <button class="ghost-btn" id="btn-cc-export-json" data-i18n-en="Export as JSON card">把当前角色导出为 JSON 卡</button>
     </section>
 
+    <!-- R45 用量账本：数据在 IndexedDB 的 usage:<本地日>，不进备份、不进同步 -->
+    <section class="group">
+      <h3 data-i18n-en="Usage">用量</h3>
+      <p class="hint-text" id="usage-note">—</p>
+      <div id="usage-body"></div>
+      <p class="hint-text" data-i18n-en="Only counts model calls made by this device. Never synced, not in backups.">只统计经过本机的模型调用。不同步、不进备份。</p>
+    </section>
+
     <div class="ver" data-i18n-nodes>梦弦居 <span id="app-ver">…</span> · 模型默认 deepseek-flash</div>
     <div class="gap"></div>
   </main>

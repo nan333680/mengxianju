@@ -1,5 +1,5 @@
 import { kv, chars, msgs, mem, wb, scenes, uid, wipeAll, dbAdmin, DB_VERSION } from './db.js';
-import { streamChat, onceChat, needsVision, fileToDataUrl, compressImage, fetchBalance, testConnection, webSearch, formatSearch, providerSpec, providerList, estimateTokens, estimateMsgTokens, isContextOverflow, fitHistoryByBudget, SEARCH_BACKENDS, addUsage } from './api.js';
+import { streamChat, onceChat, needsVision, fileToDataUrl, compressImage, fetchBalance, testConnection, webSearch, formatSearch, providerSpec, providerList, estimateTokens, estimateMsgTokens, isContextOverflow, fitHistoryByBudget, SEARCH_BACKENDS, addUsage, setUsageSink } from './api.js';
 import { buildStablePrompt, buildTurnNote, askHits, decideKaomoji, decideEmoji, stripKaomoji, splitMessages, FREQ_PRESETS, detectKaomoji, dayLabel, DAYS_PER_YEAR, userSideLines, POV_STYLE_PRESETS } from './persona.js';
 import { assembleSceneContext, cleanExample, cutAtSentence } from './scenectx.js';
 import { PRESETS, getPreset, PARAM_DEFAULTS } from './presets.js';
@@ -94,6 +94,9 @@ import { genProse, genBeatPlan, genLog, genTempCast } from './scenegen.js';
 // 备份 / 同步共用的 kv 白名单，以及「空头像不覆盖」的唯一实现（v0.5.9.19，R35 §三 A/C/D2）。
 // ⚠️ BACKUP_KV_PREFIXES 是【import 来的】，下面 WIPE_CHAT_PREFIXES 从它派生；别在本文件重新定义一份。
 import { BACKUP_KV_PREFIXES, isBackupKey, keepAvatar } from './kvscope.js';
+// 用量账本（R45）：流水在 IndexedDB 的 usage:<本地日>，不进备份、不进同步。
+// api.js 不 import 业务模块，这里把记账函数注入进去（见 api.js 的 setUsageSink）。
+import { beginCall, endCall, setAttempts, readUsage, aggregateUsage, flushUsage, usageDayKey, USAGE_KINDS, USAGE_KEEP_DAYS, USAGE_UNKNOWN, USAGE_PREFIX } from './usage.js';
 
 // 语义复读判定线（0.5.3.6）：bge-small 余弦 >= 0.92 基本等于「同一件事又说一遍」。
 // 和 prose.js 里按字数重合的 REPEAT_WARN 是两套阈值，两个角标可以同时出现在一条消息上。
@@ -1127,6 +1130,7 @@ const CLOCK_BEAT_PROMPT = [
 async function estimateClockBeat(ctx) {
   if (!S.apiKey || !ctx) return null;
   const out = await onceChat({
+    purpose: 'clock', charId: curCharId,   // R45 用量账本
     apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.model,
     messages: [
       { role: 'system', content: CLOCK_BEAT_PROMPT },
@@ -2746,6 +2750,7 @@ async function maybeProactiveOpen(charId) {
     let got = '';
     try {
       got = await onceChat({
+        purpose: 'proactive', charId: charId,   // R45 用量账本
         apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider,
         messages: [
           { role: 'system', content: stable },
@@ -2936,6 +2941,7 @@ async function prewriteProactive(charId) {
     let got = '';
     try {
       got = await onceChat({
+        purpose: 'proactive', charId: charId,   // R45 用量账本
         apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider,
         messages: [
           { role: 'system', content: stable },
@@ -5084,6 +5090,7 @@ async function foldIntoRolling(charId, msgs) {
   let next = '';
   try {
     const out = await onceChat({
+      purpose: 'mem', charId: charId,   // R45 用量账本
       apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.model,
       messages: [
         { role: 'system', content:
@@ -10033,6 +10040,7 @@ let namedInText = false;
             followScroll();
           };
           const st1 = streamChat({
+            purpose: 'main', charId: myCharId,   // R45 用量账本
             apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model,
             messages: apiMsgs, temperature: P.temperature,
             maxTokens: P.maxTokens, topP: P.topP,
@@ -10171,6 +10179,7 @@ let namedInText = false;
       let alt = '';
       try {
         alt = String(await onceChat({
+          purpose: 'main', charId: myCharId,   // R45 用量账本
           apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model,
           messages: apiMsgs, temperature: P.temperature, maxTokens: P.maxTokens,
           reasoningEffort: P.reasoningEffort, noThink: true,
@@ -10298,6 +10307,7 @@ let namedInText = false;
           //    用一条说到一半的话顶掉本来完整的那条，而且界面上不报截断。
           let fr2 = '';
           const st2 = streamChat({
+            purpose: 'main', charId: myCharId,   // R45 用量账本
             apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model,
             messages: retryMsgs, temperature: P.temperature,
             maxTokens: P.maxTokens, topP: P.topP,
@@ -11578,6 +11588,7 @@ async function reviewMemoryDirection(items, transcript, char, who) {
   let out = '';
   try {
     out = await onceChat({
+      purpose: 'mem', charId: ((char && char.id) || curCharId),   // R45 用量账本
       apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.model,
       maxTokens: 768,
       messages: [
@@ -11805,6 +11816,7 @@ async function summarizeIfNeeded(charId = null) {
     //    在这个群里「我」指谁不清楚，用名字才没有解读空间。
     const memHead = memPersonaHead(who, isGroup(charT));
     const out = await onceChat({
+      purpose: 'mem', charId: cid0,   // R45 用量账本
       apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.model,
       // 输出最多 5 条，但已知列表（known）会让输入很长、模型也容易话多，
       // 给 2048 留足余量（默认 1024 偏紧，同样会截断 JSON）。
@@ -12176,6 +12188,7 @@ async function dedupeIfNeeded(force = false, charId = null, noTick = false, reas
       ...(m.ts > freshCut ? { isNew: true } : {}),
     })));
     const out = await onceChat({
+      purpose: 'mem', charId: cidFor,   // R45 用量账本
       apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.model,
       // ⚠️ 必须显式给足输出预算（2026-09-26 修）
       //
@@ -12942,6 +12955,7 @@ async function summarizeChunk(charId, chunk) {
   // 复述时转成第三人称，记忆里的人称就飘了（角色O那次就是这么来的）。
   const txt = chunk.map(m => memLabel(m, who) + (m.content || '[图片]')).join('\n');
   const out = await onceChat({
+    purpose: 'mem', charId: charId,   // R45 用量账本
     apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.model,
     messages: [
       { role: 'system', content:
@@ -19418,6 +19432,7 @@ async function maybeAutoJudgeArc(charId, P, text, userMsg) {
     ].filter(Boolean).join('\n');
     if (!want) return;
     const out = await onceChat({
+      purpose: 'director', charId: charId,   // R45 用量账本
       apiKey: P.apiKey, baseUrl: P.baseUrl, provider: P.provider, model: P.model,
       // 关掉思考（noThink）：判定只要一个 true/false，让它想反而想歪 —— 实测同一批
       // 样本开着思考 7~8 对 10（该判 true 的都判成 false 或撞 max_tokens 返回空），
@@ -19849,12 +19864,105 @@ async function addStRegex(rawList, source) {
   return { added: added.length, off: added.filter(s => s.enabled !== true).length };
 }
 
+/**
+ * 用量面板（R45）。
+ * 口径：只统计经过本机的模型调用；一行 = 一次调用（400/422 的降级重发算同一次）。
+ * 「没拿到金额」的单独数出来 —— 有的端点把 usage 放在 [DONE] 之后、有的压根不请求
+ * （spec.usage === false）。不显示这个数，用户会拿次数和 tokens 对不上当 bug 报。
+ */
+async function renderUsagePanel() {
+  const el = $('usage-body');
+  const note = $('usage-note');
+  if (!el) return;
+  let rows = [];
+  try { rows = await readUsage(7); } catch (e) { rows = []; }
+  const agg = aggregateUsage(rows);
+  const days = [];
+  for (const r of rows) { const d = usageDayKey(r.t); if (!days.includes(d)) days.push(d); }
+  days.sort();
+  const parts = [];
+
+  // ① 记账起点：第一次打开是空的，别让人以为坏了
+  if (note) {
+    note.textContent = days.length
+      ? '本机自 ' + days[0].slice(USAGE_PREFIX.length) + ' 起记账，最近 7 天共 ' + agg.total.n + ' 次调用。明细留 30 天，面板只显示最近 7 天。只算这台设备，不同步、不进备份。'
+      : '还没有记账数据。从下一次模型调用开始记；换机、清数据都会从零。';
+  }
+
+  // ② 这家服务商不报用量：这是确定性的，不算异常（R45 §十一 Q5）
+  let specUsage = true;
+  try { specUsage = (providerSpec(S.provider) || {}).usage !== false; } catch (e) { specUsage = true; }
+  if (!specUsage) {
+    parts.push('<p class="hint-text">这家服务商不报用量：流式请求不会带上用量字段，所以「tokens」和「缓存命中」这两列在这里没有意义，只用「次数」。</p>');
+  }
+
+  if (agg.total.n) {
+    // ③ 按角色：一行一个角色，次数 / tokens / 缓存命中率 三列
+    const chars2 = [];
+    for (const kvp of agg.byChar) chars2.push(kvp);
+    chars2.sort((a, b) => b[1].n - a[1].n);
+    for (const kvp of chars2) {
+      const cid = kvp[0], v = kvp[1];
+      // '#test' 是测试连接（不归任何角色），别显示成「未知角色」
+      let name = cid === '#test' ? '测试连接' : '未知角色';
+      if (cid && cid !== '#test') {
+        try {
+          const ch = await chars.get(cid);
+          name = ch ? (ch.name || '（无名）') : '已删除的角色';
+        } catch (e) { name = '（读不到）'; }
+      }
+      const cache = v.i > 0 ? Math.round(v.h / v.i * 100) : 0;
+      parts.push('<div class="field"><span>' + esc(name) + '</span><span>'
+        + v.n + ' 次 · ' + (v.i + v.o) + ' tokens'
+        + (v.h ? ' · 缓存命中 ' + cache + '%' : '')
+        + '</span></div>');
+    }
+
+    // ④ 按用途
+    const ks = [];
+    for (const kvp of agg.byKind) ks.push(kvp);
+    ks.sort((a, b) => b[1].n - a[1].n);
+    const kindNames = { main: '正文', proactive: '主动消息', inner: '内心', director: '判断', pose: '状态卡', vision: '识图', clock: '时间推进', reflect: '反思', mem: '记忆', outline: '大纲', scene: '小说层', test: '测试连接', unknown: '未标注' };
+    const kindLine = ks.map(kvp => (kindNames[kvp[0]] || kvp[0]) + ' ' + kvp[1].n).join(' · ');
+    parts.push('<p class="hint-text">按用途：' + esc(kindLine) + '</p>');
+
+    // ⑤ K 不占列，做成健康提示：它常年为 0 会被当成没用的列，而它是账本准不准的唯一信号
+    if (agg.total.missing) {
+      parts.push('<p class="hint-text">⚠️ 其中 ' + agg.total.missing + ' 次没拿到用量：端点在 [DONE] 之后才给、或者流中途断了。次数是对的，金额偏小。</p>');
+    }
+    const unk = agg.byKind.get(USAGE_UNKNOWN);
+    if (unk && unk.n) {
+      parts.push('<p class="hint-text">有 ' + unk.n + ' 次调用没标用途 —— 说明代码里还有没接上的调用点，这是缺陷。</p>');
+    }
+  } else {
+    parts.push('<p class="hint-text">还没有记录。</p>');
+  }
+
+  // ⑥ 存量补算：正文那段能从消息 usage 补回来，但和以后的数不同源，所以单列、不进总数
+  let histTokens = 0;
+  try {
+    const all = await msgs.list(curCharId, 0, true);
+    for (const m of all) {
+      if (!m || !m.usage) continue;
+      histTokens += Number(m.usage.total_tokens
+        || (Number(m.usage.prompt_tokens) || 0) + (Number(m.usage.completion_tokens) || 0)) || 0;
+    }
+  } catch (e) { histTokens = 0; }
+  if (histTokens) {
+    parts.push('<p class="hint-text">当前角色历史正文合计 ' + histTokens + ' tokens（从消息记录补算，不含上面的数；辅助调用补不回来）。</p>');
+  }
+
+  el.innerHTML = parts.join('');
+}
+
 function bindSettings() {
   // 草稿是弹窗自己的事：每次进设置页都从"已保存的值"重画一遍，
   // 免得上一轮没走取消/确定就退出去时把旧草稿带进来。
   phaseDraft = null;
   renderMyAvatar();
   renderBackupHealth();   // 备份健康面板（v0.4.0）
+  // 用量账本（R45）：每次进设置页重画一次，数字是读库算出来的
+  renderUsagePanel().catch(() => { /* 记账面板出错不该挡住设置页 */ });
   const drillBtn = $('btn-backup-drill');
   if (drillBtn) drillBtn.onclick = () => { backupDrill().catch(() => {}); };
   renderStRegex();   // 酒馆正则面板（v0.4.0）：只渲染一次，自己的开关自己重绘
@@ -21546,6 +21654,7 @@ async function renderCharMem(charId) {
  */
 async function describeAppearance(dataUrl) {
   const out = await onceChat({
+    purpose: 'vision', charId: curCharId,   // R45 用量账本
     apiKey: S.apiKey, baseUrl: S.baseUrl, provider: S.provider, model: S.visionModel || S.model,
     temperature: 0.2,
     maxTokens: 400,
@@ -24289,7 +24398,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.21';
+const WEB_VERSION_FALLBACK = '0.5.9.22';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';
@@ -24588,6 +24697,20 @@ async function init() {
   });
   dlog('boot', 'init 开始');
   await loadSettings();
+  // 用量账本（R45）：把记账函数接到 api.js。必须在任何一次模型调用之前装好。
+  // charId 兜底用 curCharId —— 内心 / 判断 / 姿态 / 反思 / 大纲 / 场景这几个模块拿不到
+  // 角色 id，它们都发生在「当前这个角色」的上下文里；记忆整理那几处自己在调用点传了精确 id。
+  setUsageSink((op) => {
+    if (!op) return null;
+    if (op.op === 'begin') return beginCall(op.kind, op.charId || curCharId || '');
+    if (op.op === 'end') { endCall(op.id, op.usage); return null; }
+    if (op.op === 'attempt') { setAttempts(op.id, op.n); return null; }
+    return null;
+  });
+  // 切后台 / 页面被接管前把缓冲刷一次：手机随时可能被切走，不刷就丢最后几条
+  const _flushUsageNow = () => { flushUsage().catch(() => { /* 记账失败不影响业务 */ }); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) _flushUsageNow(); });
+  window.addEventListener('pagehide', _flushUsageNow);
   // 酒馆正则要在首屏渲染【之前】读出来 —— 它参与 msgHtml，晚一步会先看到没过滤的字（v0.4.0）
   await loadStRegex();
   // 界面语言要【先于】一切渲染设好（v1.21.60）：applyI18n 刷的是 DOM 上的静态文本，

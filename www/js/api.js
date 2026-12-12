@@ -156,7 +156,39 @@ function errorMessageOf(text) {
   try { return JSON.parse(text).error?.message || text; } catch { return text; }
 }
 
-async function postChat(url, apiKey, body, signal) {
+// ── 用量账本（R45）──────────────────────────────────────
+// api.js 不 import 业务模块，由 app.js 启动时注入 sink。
+// 记两个时点、同一行：入口记【次数】，拿到 usage 处回填【金额】。
+let _usageSink = null;
+export function setUsageSink(fn) { _usageSink = fn || null; }
+
+// 行 id 挂在 Response 上交给回填方。用 Symbol：
+// Response 是宿主对象，普通属性会被后来的代码误读成别的东西。
+export const USAGE_ID = Symbol('mxjUsageId');
+
+function _uBegin(kind, charId) {
+  if (!_usageSink) return null;
+  try { return _usageSink({ op: 'begin', kind: kind, charId: charId }); } catch (e) { return null; }
+}
+
+function _uEnd(id, usage) {
+  if (!_usageSink || !id || !usage) return;
+  try { _usageSink({ op: 'end', id: id, usage: usage }); } catch (e) { /* 记账失败不影响业务 */ }
+}
+
+function _uAttempt(id, n) {
+  if (!_usageSink || !id) return;
+  try { _usageSink({ op: 'attempt', id: id, n: n }); } catch (e) { /* 记账失败不影响业务 */ }
+}
+
+async function postChat(url, apiKey, body, signal, meta) {
+  // ⚠️ 记账【不在这里开新行】（R45 §十一 Q4）：429/5xx 退避会把 postChat 重进 3 次，
+  //    400/422 降级又在内部重发一次 —— 它们都发生在首字之前、不产生费用，
+  //    算【同一次逻辑调用】。行由 streamChat / onceChat / testConnection 在入口开，
+  //    这里只负责把「第几次才成功」记进 attempts。
+  const usageId = (meta && meta.usageId) || null;
+  const attempt = Number((meta && meta.attempt) || 1);
+  if (usageId && attempt > 1) _uAttempt(usageId, attempt);
   const send = (b) => fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
@@ -178,6 +210,7 @@ async function postChat(url, apiKey, body, signal) {
       res = await send(b2);
     }
   }
+  res[USAGE_ID] = usageId;
   return res;
 }
 
@@ -344,9 +377,13 @@ export async function* streamChat(opts) {
     apiKey, baseUrl, model, messages, provider,
     temperature = 1.0, maxTokens = 2048, topP = 1.0,
     reasoningEffort = 'none',
-    signal, onUsage, onThink, onFinish
+    signal, onUsage, onThink, onFinish,
+    // R45：这次调用算哪一类。由调用点自己传（全局标记会串味：姿态与正文并行）。
+    purpose = 'unknown', charId = ''
   } = opts;
   const spec = providerSpec(provider);
+  // 一行 = 一次逻辑调用（R45 §十一 Q4）：开在这里，不在 postChat —— 退避重试会重进 postChat
+  const _usageId = _uBegin(purpose, charId);
 
   if (!apiKey) throw new Error('未配置 API Key，请到「设置」里填写');
 
@@ -398,7 +435,7 @@ export async function* streamChat(opts) {
     //    401/402/403/404/400/422 一律不重试 —— 换一秒再问一遍，答案还是一样。
     let res;
     for (let attempt = 0; ; attempt++) {
-      res = await postChat(joinUrl(baseUrl, '/chat/completions'), apiKey, body, ctl.signal);
+      res = await postChat(joinUrl(baseUrl, '/chat/completions'), apiKey, body, ctl.signal, { usageId: _usageId, attempt: attempt + 1 });
       if (res.ok) break;
       const detail = await readErrDetail(res);
       const kind = kindOfStatus(res.status, detail);
@@ -440,7 +477,9 @@ export async function* streamChat(opts) {
         if (payload === '[DONE]') return;   // 收尾交给 finally
         try {
           const j = JSON.parse(payload);
-          if (j.usage && onUsage) onUsage(j.usage);
+          // ⚠️ usage 帧必须早于 [DONE]（440 见到 DONE 直接 return）——
+          //    端点把它放在 DONE 之后时，这次就永远拿不到金额，账本里留成「没回填」。
+          if (j.usage) { if (onUsage) onUsage(j.usage); _uEnd(_usageId, j.usage); }
           // ⚠️ 收尾标记（v1.21.54）：finish_reason 以前从头到尾没人读。
           //    被 max_tokens 截断时服务端给的是 'length'，而客户端一无所知 ——
           //    半句话当完整回复落库、还成为后续上下文，用户只看到"她话说一半停了"，
@@ -502,9 +541,13 @@ export async function onceChat(opts) {
     signal = null,              // v2：调用方的中断信号（见下 ⚠️）
     // v0.5.2：小说正文一次要写 1200 字，90 秒不够用（记忆整理那种短活仍用默认）。
     timeoutMs = 90000,
+    // R45：同 streamChat，用途由调用点传
+    purpose = 'unknown', charId = '',
   } = opts;
   const spec = providerSpec(provider);
   const eff = (spec.reasoning || {})[reasoningEffort];
+  // 同 streamChat：行开在逻辑调用入口
+  const _usageId = _uBegin(purpose, charId);
   if (!apiKey) throw new Error('未配置 API Key');
   // 记忆总结 / 查重走这里。没有超时的话，一次卡住会让 _summarizing / _deduping
   // 永远保持 true，之后所有记忆任务都静默不再执行。
@@ -549,7 +592,7 @@ export async function onceChat(opts) {
       model, messages: messages.map(toApiMessage), temperature, max_tokens: maxTokens, stream: false,
       ...(eff ? { reasoning_effort: eff } : {}),
       ...(thinkOff || {}),
-    }, ctl.signal);
+    }, ctl.signal, { usageId: _usageId, attempt: 1 });
     // ⚠️ v0.5.8：这两个读取都必须在超时保护【之内】。
     // 原来的位置在 finally 之后 —— 而 finally 在 postChat 一返回就执行了：
     // 定时器清掉、外部中断也解绑了，可 body 一个字节都还没读。
@@ -572,8 +615,9 @@ export async function onceChat(opts) {
   }
   // v2（活人感）：评审这一趟也要能记用量 —— 它是一次实打实的 700 上限请求，
   // 不记的话「这一轮到底花了多少」永远少一笔。回调出错不该影响正文。
-  if (j && j.usage && typeof onUsage === 'function') {
-    try { onUsage(j.usage); } catch { /* 记用量失败不影响这次拿到的东西 */ }
+  if (j && j.usage) {
+    if (typeof onUsage === 'function') { try { onUsage(j.usage); } catch { /* 记用量失败不影响这次拿到的东西 */ } }
+    _uEnd(_usageId, j.usage);
   }
   const msg = j.choices?.[0]?.message || {};
   const main = (msg.content || '').trim();
@@ -606,6 +650,8 @@ export async function testConnection(opts) {
   if (!apiKey) return { ok: false, kind: 'auth', msg: '还没填 Key', ms: 0 };
   if (!model) return { ok: false, kind: 'notfound', msg: '还没选模型', ms: 0 };
   const spec = providerSpec(provider);
+  // 测试连接也是一次真实调用，单列成 kind 'test'（否则 unknown 清不零）
+  const _usageId = _uBegin('test', '');
   const ctl = new AbortController();
   const timer = setTimeout(() => { try { ctl.abort(); } catch { /* 已结束 */ } }, timeoutMs);
   const t0 = Date.now();
@@ -617,7 +663,7 @@ export async function testConnection(opts) {
       max_tokens: 1,
       stream: false,
       ...(spec.thinkOff || {}),
-    }, ctl.signal);
+    }, ctl.signal, { usageId: _usageId, attempt: 1 });
     // ⚠️ v0.5.8：和 onceChat 同一处坑 —— body 要在超时保护之内读。
     // 这里读的是错误详情，卡住的表现是「测试中…」永远转。
     const ms = Date.now() - t0;

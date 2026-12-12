@@ -59,6 +59,7 @@ export async function genProse(o) {
   let text = '';
   let finish = '';
   const it = streamChat({
+    purpose: 'scene',   // R45 用量账本（charId 由 app.js 的 sink 兜到当前角色）
     ...baseOf(cfg),
     messages: [{ role: 'system', content: prompt }],
     temperature: Number((cfg && cfg.temperature) || 0.9),
@@ -86,6 +87,7 @@ export async function genProse(o) {
 export async function genBeatPlan(o) {
   const { scene, cfg } = o || {};
   const raw = await onceChat({
+    purpose: 'scene',   // R45 用量账本（charId 由 app.js 的 sink 兜到当前角色）
     ...baseOf(cfg),
     messages: [{ role: 'system', content: sceneBeatPlanPrompt(scene) }],
     temperature: 0.7,
@@ -105,6 +107,7 @@ export async function genLog(o) {
   // 必须由调用方传进来 —— 这个文件故意不碰 db，台账在 app.js 那边读。
   const { text, cfg, openThreads = [] } = o || {};
   const raw = await onceChat({
+    purpose: 'scene',   // R45 用量账本（charId 由 app.js 的 sink 兜到当前角色）
     ...baseOf(cfg),
     messages: [{ role: 'system', content: sceneLogPrompt(text, openThreads) }],
     temperature: 0.3,
@@ -137,6 +140,7 @@ export async function genLog(o) {
 export async function genTempCast(o) {
   const { scene, used = [], extra = '', cfg } = o || {};
   const raw = await onceChat({
+    purpose: 'scene',   // R45 用量账本（charId 由 app.js 的 sink 兜到当前角色）
     ...baseOf(cfg),
     messages: [{ role: 'system', content: tempCastPrompt(scene, used, extra) }],
     temperature: 0.8,

@@ -116,8 +116,14 @@ await page.evaluate(() => { const b = [...document.querySelectorAll('#drawer-men
 const mineGroups = await page.$$eval('#view-mine .group h3', els => els.map(e => e.textContent.trim()));
 console.log('   我的设置栏目: ' + JSON.stringify(mineGroups));
 // v0.4.3.2：外观 + 酒馆三项都收成了折叠头（不再是 <h3>），所以 h3 列表只剩三个
-t('我的设置页栏目正确（我的头像 / 数据 / 角色卡）',
-  JSON.stringify(mineGroups) === JSON.stringify(['我的头像','数据','角色卡 实验']),
+//
+// ⚠️ b 类改（R45，2026-12-12）：
+//   旧断言 = ['我的头像','数据','角色卡 实验'] 三项。
+//   从这一版起多一个「用量」—— R45 的用量账本面板放在这一页，和导出/备份同组
+//   （它统计的是本机这台设备的调用，不是某个角色的设置，所以不进全局设置页）。
+//   放全局设置会离「数据」那组操作太远，用户找「我这几天用了多少」不会先想到全局设置。
+t('我的设置页栏目正确（我的头像 / 数据 / 角色卡 / 用量）',
+  JSON.stringify(mineGroups) === JSON.stringify(['我的头像','数据','角色卡 实验','用量']),
   JSON.stringify(mineGroups));
 // v0.4.3.2：接口从全局页搬到「我的设置」
 t('「我的设置」页里有接口折叠', (await page.$$eval('#view-mine #api-fold', els => els.length)) === 1);

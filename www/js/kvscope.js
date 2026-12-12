@@ -103,6 +103,8 @@ export function isBackupKey(k) {
 // ── 一份已知的不一致（2026-12-12 拍定，R38 §四②）──
 // 下面这几族【不在】备份白名单里，于是同步也挡掉了：
 //   reflect:<charId>        上次反思时间戳（防频繁反思）
+//   usage:<本地日>          R45 用量账本流水。判据同上：【这台机器花了多少】，
+//                          换机后历史消耗不该跟着走，否则两端合并会把同一次调用算两遍。
 //   memAudit:<charId>       记忆审计，只留最近 10 批
 //   memDedupeTooFew: / memDedupeTooDraft:   连续被拦次数
 // 而【在】备份白名单里的 memZeroRetry: / memNeedTidy: 是同一类东西（重试计数）。

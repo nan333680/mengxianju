@@ -122,6 +122,7 @@ export async function runReflect(o = {}) {
   let raw = '';
   try {
     raw = await onceChat({
+      purpose: 'reflect',   // R45 用量账本（charId 由 app.js 的 sink 兜到当前角色）
       apiKey: api.apiKey,
       baseUrl: api.baseUrl,
       model: api.model,

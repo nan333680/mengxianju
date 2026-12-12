@@ -124,6 +124,7 @@ export async function runInner(o) {
   let out = '';
   try {
     out = await onceChat({
+      purpose: 'inner',   // R45 用量账本（charId 由 app.js 的 sink 兜到当前角色）
       apiKey: api.apiKey,
       baseUrl: api.baseUrl,
       provider: api.provider,

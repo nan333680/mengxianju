@@ -188,6 +188,29 @@ console.log('== 5. CHANGELOG 的更新说明块不越界（发版脚本按节切
   }
   const tag = n => (n.block ? '块' : '回退标题括号');
   console.log('   ✓ v' + v0 + ' → ' + tag(n0) + ' ' + n0.text.length + ' 字；v' + v1 + ' → ' + tag(n1) + ' ' + n1.text.length + ' 字（各自独立，没串到隔壁）');
+
+  // ── 纯文本检查（T2，2026-12-12）──────────────────────────
+  // 规矩原本只在 docs/发版清单.md:36-44 里写着，靠人记必然漏 —— 0.5.9.23 的草稿
+  // 就漏了（写成了五段带空行的）。这一块会被原样塞进更新弹窗，而弹窗是 esc() 纯文本、
+  // 没有 pre-wrap，于是：** 露出星号、行首 - 露出连字符、空行折叠成一个空格（几段连成一坨）。
+  // 只查【最新一节】，不追溯历史：历史节改它不值当，也容易把块大小算乱。
+  if (n0 && n0.block) {
+    const head0 = new RegExp('###\\s*' + escapeRe(v0) + '\\s*（').exec(cl);
+    const after0 = cl.slice(head0.index + head0[0].length);
+    const next0 = /^###\s/m.exec(after0);
+    const rest0 = next0 ? after0.slice(0, next0.index) : after0;
+    const rn0 = /<!--\s*release-notes\s*-->([\s\S]*?)<!--\s*\/release-notes\s*-->/.exec(rest0);
+    const raw0 = rn0 ? rn0[1] : '';
+    const bad0 = [];
+    if (/\*\*/.test(raw0)) bad0.push('出现 **（弹窗里露出星号）');
+    if (/^\s*[-*]\s/m.test(raw0)) bad0.push('出现行首 - 或 *（弹窗里露出连字符）');
+    if (/\n\s*\n/.test(raw0.trim())) bad0.push('块内有空行（HTML 折叠成空格，几段连成一坨）');
+    if (bad0.length) {
+      console.log('   ✗ 最新一节 v' + v0 + ' 的 release-notes：' + bad0.join('；'));
+      process.exit(1);
+    }
+    console.log('   ✓ v' + v0 + ' 的 release-notes 是纯文本（无 ** / 无行首 - / 无空行）');
+  }
 }
 
 console.log('');

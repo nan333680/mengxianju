@@ -153,7 +153,14 @@ console.log('');
 console.log('=== P0-3 重聊/重思考：先清完记忆再重新生成 ===');
 {
   const src = readCode(WWW + '/js/app.js');
-  t('tidyNow 被 await', src.includes('await tidyNow();'));
+  // ⚠️ b 类改（T2 P0-1，0.5.9.23 起）：
+  //   1) 旧断言说的是：`await tidyNow();` 必须在 —— 即「清完记忆再重新生成」。
+  //   2) 从 T2 P0-1 起不成立：tidyNow 内部是一次模型调用（最长 90 秒），
+  //      await 在这条路上等于把重新生成堵在它后面 —— 正是用户报的「重新思考要等几秒」。
+  //   3) 新行为更对，所以断言反过来：这条路不许再出现 `await tidyNow();`。
+  //      带参数的那个 `await tidyNow(cid0)` 是归档链路，不在这条路上，不受影响。
+  //      行为侧由 e2e-t2lag 兜着（3 秒内正文请求已发 + 2 秒内出收尾 toast）。
+  t('tidyNow 不再被 await（T2 P0-1：它不该挡在重新生成前面）', !src.includes('await tidyNow();'));
   t('置了强制标记', src.includes("await kv.set('memNeedTidy:' + curCharId, true);"));
   t('门槛认得这个标记', src.includes('&& !_needTidy) return 0;'));
   t('消费后清标记', src.includes("await kv.set('memNeedTidy:' + cidFor, false);"));

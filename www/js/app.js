@@ -452,6 +452,10 @@ function effSettings(char, s) {
 
 let S = { ...DEFAULTS };
 let curCharId = null;
+// 操作序号（T2 P0-2）：只在「这次操作还在同一现场」时才允许它去动光标/重绘。
+// 用户点了编辑重发，在等记忆整理的那几百毫秒里又去改了输入框、或又发了消息 ——
+// 旧操作回来时不能把新现场盖掉。发新消息也算「现场变了」，所以 send() 也 ++。
+let _opSeq = 0;
 let curChar = null;
 let allChars = [];
 // 续写指令（v1.21.54 提到模块级）：以前这串字面量写死在 apiMsgs 里，
@@ -4065,6 +4069,10 @@ async function showMsgMenu(el) {
       return;
     }
     if (k === 'edit') {
+      const myOp = ++_opSeq;   // T2 P0-2：这次操作的现场标记（下面要拿它判现场变没变）
+      // 除了「又点了一次别的操作」，切角色也要作废这次收尾 ——
+      // 否则光标和 toast 会被送到【新角色】的界面上（脑 15:00 补的 opChar）
+      const opChar = curCharId;
       // 改一条 = 从这里重新来过：这条以及它之后的对话都要清掉，
       // 否则她上一轮的回复还留在历史里，会把你改掉的内容继续往下带。
       const at = all.findIndex(x => x.id === id);
@@ -4082,6 +4090,8 @@ async function showMsgMenu(el) {
       }
       restoreTurn(m);   // 正文 + 图片 + 挂着的功能一起回来（v0.4.4）
       const inp = $('input');   // 下面要把光标送进去
+      // 回填后的内容快照（T2 P0-2）：用户在这之后改过字，就不许再动光标
+      const _filled = inp.value;
       for (const x of rest) await msgs.del(x.id);
       // ⚠️ 滚动摘要也要一并作废（v1.21.42 修）。
       // 被删的这条若是【曾归档过又取消归档】的，它的内容早折进摘要了 ——
@@ -4113,7 +4123,15 @@ async function showMsgMenu(el) {
       //    没有 toast、没有转圈，用户以为没点中而重复操作；busy 也仍是 false，
       //    照常发送会让 send 的记忆任务和这里的整理同时改同一份记忆。
       await renderMessages();
-      await tidyNow();
+      // ⚠️ 不 await（T2 P0-1，R44 §三）：tidyNow 内部是一次模型调用（最长 90 秒），
+      //    await 在这里等于把整条重发链路堵在它后面 —— 用户说的「重新思考要等几秒」
+      //    就是它。它内部自己 .catch 过（见 tidyNow 定义），不 await 不会产生未处理拒绝。
+      // 顺序不许动：renderMessages 仍排在它前面（v1.21.54 的教训 —— 反过来的话
+      //    这条回复会消失得无声无息）。
+      // 代价（已知并发，不是 bug）：它现在会和紧接着的 regenerate()、以及用户下一条
+      //    消息并发跑。dedupeIfNeeded 有 _memBusy 串行锁，但 send() 读记忆【不走】那把锁 ——
+      //    这一轮可能多带一条「刚要删的旧记忆」。比让人干等 3 秒小得多，但别当 bug 查。
+      tidyNow();
 
       // 时间条跟着退回去 —— 你回到那条消息重聊，剧情时间本来就该是当时那个。
       // 只有老消息（没有 story 字段）才不动。
@@ -4126,9 +4144,17 @@ async function showMsgMenu(el) {
         timeBack = '，时间退回 ' + fmtStory(m.story);
       }
 
-      await renderMessages();
+      // T2 P0-2：等记忆整理那几百毫秒里，用户可能已经又发了一条消息 / 又点了别的操作 ——
+      // 那时这次回填已经过时，不能再抢焦点、更不能把光标丢到末尾。
+      if (myOp !== _opSeq || curCharId !== opChar) return;
+      // T2 P1-1：生成中就跳过重绘（renderMessages 开头会 box.innerHTML=''，
+      // 把正在上屏的气泡一起销毁 —— 用户看到的就是「闪一下」）。
+      // ⚠️ 只换这一个调用点，不改 renderMessages 内部：它有 22 个调用点，
+      //    发送失败回滚 / 切角色 / 归档后刷新都必须真重绘。
+      await renderMessagesIfIdle();
       inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
+      // 只在输入框里还是我刚回填的那份时才把光标送到末尾；用户改过字就别动（T2 P0-2）
+      if (inp.value === _filled) inp.setSelectionRange(inp.value.length, inp.value.length);
       toast((after ? '后面 ' + after + ' 条也清掉了' : '已退回') + timeBack + '，改完点发送', 3200);
     } else if (k === 'tts') {
       speak(m.content);
@@ -4155,6 +4181,7 @@ async function showMsgMenu(el) {
       await renderMessagesIfIdle();   // 归档状态变了要重画；生成中跳过，别清掉打字气泡
       toast('已取消归档，这条回到对话里了', 2600);
     } else if (k === 'del') {
+      ++_opSeq;   // T2 P0-2：现场变了（旧操作的重绘 / 光标 / toast 都作废）
       // ⚠️ 退回剧情时间（v1.21.29 修，复审 新8）。
       //
       // 起因：edit / rewind / regen 三个分支都有退回，唯独 del 没有 ——
@@ -4220,8 +4247,10 @@ async function showMsgMenu(el) {
       //    最长 90 秒 —— 这期间气泡还在、没有任何反馈，用户会重复点。
       await renderMessages();
       toast('已删除（相关记忆会一并淡忘）', 2600);
-      await tidyNow();
+      // 不 await（T2 P0-1）：理由与并发代价见 edit 分支那条注释
+      tidyNow();
     } else if (k === 'rewind') {
+      ++_opSeq;   // T2 P0-2：现场变了（旧操作的重绘 / 光标 / toast 都作废）
       // ⚠️ 开场白特例（v1.21.24 修，审计第 3 条）。
       //
       // 起因：开场白是 role:'assistant' 的第一条，对它点「从这里重聊」→
@@ -4300,6 +4329,7 @@ async function showMsgMenu(el) {
     } else if (k === 'altgreet') {
       await rotateGreeting(id);
     } else if (k === 'regen') {
+      ++_opSeq;   // T2 P0-2：现场变了（旧操作的重绘 / 光标 / toast 都作废）
       // ⚠️ 开场白是个特例：它【没有对应的用户输入】（app.js 里 role:'assistant'
       // 且带 greeting 标记），重新生成 = 拿"最后一条用户消息"重发 ——
       // 而此刻一条用户消息都没有，regenerate() 会直接 return。
@@ -4395,8 +4425,10 @@ async function showMsgMenu(el) {
       await purgeRemoved([m]);
       await kv.set('memNeedTidy:' + curCharId, true);
       // 同上（v1.21.54）：先重绘再等整理，否则这条回复消失得无声无息。
-      await renderMessages();
-      await tidyNow();
+      // T2 P1-1：生成中跳过，别把正在上屏的气泡销毁（只换调用点，不动 renderMessages 内部）
+      await renderMessagesIfIdle();
+      // 不 await（T2 P0-1）：理由与并发代价见 edit 分支那条注释
+      tidyNow();
       regenerate();
     }
   };
@@ -8862,6 +8894,8 @@ function lifeRndFor(charId, hour) {
 }
 
 async function send(opts) {
+  // T2 P0-2：发新消息 = 现场变了。上一个操作（编辑重发/删除）回来时不许再抢焦点。
+  ++_opSeq;
   // 活人感 v2 总开关（DEFAULTS.liveV2）。两档：undefined/true = 开，false = 关。
   //
   // ⚠️ 必须声明在【函数第一行】：这个函数体里有两段互不嵌套的 try/catch
@@ -24398,7 +24432,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.22';
+const WEB_VERSION_FALLBACK = '0.5.9.23';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

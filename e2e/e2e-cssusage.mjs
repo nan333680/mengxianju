@@ -131,6 +131,10 @@ await page.evaluate(async () => {
   for (const c of ['c-a','c-b','c-c']) {
     rows.push({ k: 'pose', c, i: 200, o: 60, h: 140, ok: true, t: now - 1000 });
   }
+  // 一条【没拿到用量】的（ok:false → aggregateUsage 里 missing +1）。
+  // 0.5.9.26 / R48 项 E 要断开「健康信号默认可见、说明默认收起」这两半 ——
+  // 没有这一行，那条断言就没有被测对象。
+  rows.push({ k: 'main', c: 'c-a', i: 0, o: 0, h: 0, ok: false, t: now - 1000 });
   const db = await new Promise((res, rej) => { const o = indexedDB.open('ai-companion'); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); });
   await new Promise((res, rej) => {
     const tx = db.transaction('kv', 'readwrite');
@@ -195,10 +199,81 @@ t('展开后能看见剩下那 5 类', !!opened && opened.rows === 5, JSON.strin
 
 const texts = await page.evaluate(() => (document.getElementById('usage-body') || {}).textContent || '');
 t('提示段还在（缓存命中）', texts.includes('缓存命中'), texts.slice(-100));
+
+console.log('--- 3b. 说明默认收起（0.5.9.26 / R48 项 E）---');
+// 用户报的是「用量这一块太长太大」。改法：数据一行都不砍，只把【说明】收进折叠。
+// 但「其中 N 次没拿到用量」是账本准不准的唯一信号，必须默认可见 —— 这两条要分开断。
+// 上面为了验证「展开能看见剩下 5 类」，把 #usage-more 点开了 —— 量高度前先折回去，
+// 否则量到的是「其余 5 类」也展开的状态，和用户看到的那一屏不是一回事。
+await page.evaluate(() => {
+  const m = document.getElementById('usage-more'), r = document.getElementById('usage-rest');
+  if (m && r && !r.hidden) m.click();
+});
+const e1 = await page.evaluate(() => {
+  const body = document.getElementById('usage-body');
+  const rest = document.getElementById('usage-tips-rest');
+  const warn = body.querySelector('.usage-warn');
+  return {
+    hasTip: !!document.getElementById('usage-tips'),
+    tipHidden: rest ? rest.hidden : null,
+    warnText: warn ? warn.textContent.trim() : '',
+    warnVisible: !!warn && warn.getBoundingClientRect().height > 0,
+    h: Math.round(body.getBoundingClientRect().height),
+  };
+});
+t('有一个「这些数怎么算的」折叠入口', e1.hasTip === true);
+t('说明默认收起', e1.tipHidden === true);
+t('「N 次没拿到用量」默认可见（没被一起折掉）', e1.warnVisible && /1 次没拿到用量/.test(e1.warnText), e1.warnText);
+t('折叠态整块高度有上界（≤420px）', e1.h <= 420, 'h=' + e1.h);
+const e2 = await page.evaluate(() => {
+  document.getElementById('usage-tips').click();
+  const rest = document.getElementById('usage-tips-rest');
+  const h = Math.round(document.getElementById('usage-body').getBoundingClientRect().height);
+  return { hidden: rest.hidden, txt: rest.textContent, h };
+});
+t('点开能看到说明明细（缓存命中）', e2.hidden === false && /缓存命中/.test(e2.txt), e2.txt.slice(0, 60));
+t('说明里还带着 missing 的口径（金额偏小）', /金额偏小/.test(e2.txt), e2.txt.slice(0, 80));
+// 这一条防「假折叠」：说明要是根本没占地方，展开前后高度就不会变。
+t('展开说明之后整块明显变高（不是假折叠）', e2.h > e1.h + 30, e1.h + ' → ' + e2.h);
+await page.evaluate(() => { document.getElementById('usage-tips').click(); });
 t('没有多余的 .field 数据行（标志：面板里不再有 .field）',
   await page.evaluate(() => document.querySelectorAll('#usage-body .field').length === 0));
 
-console.log('=== 4. 无 JS 报错 ===');
+
+// ===== 4. 内心层在中文下要看得见（0.5.9.26 / R48 项 A）=====
+// 起因：原来只有 font-style:italic + opacity，中文字体没有斜体字形，肉眼分不出来。
+// 而 pairBlockStars 把 *…* 换成 <em>、星号本身不显示 —— 用户看到的是正文里凭空冒出一个「我」。
+// 量两样：①源码里那条规则真的加了底色（剥注释后再找，免得被注释里的字样骗过）；
+//        ②真渲染出来的 computed backgroundColor 不是全透明（源码写了但选择器写错，①测不出来）。
+console.log('=== 4. 内心层：灰底是否真的生效 ===');
+const cssSrc = fs.readFileSync(path.join(WWW, 'css', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+// ⚠️ 精确匹配 `.inner-thought{`，不要用 /inner-thought\{/ —— 下面还有一条 .msg.me .bub .inner-thought{，
+//    那条只改 opacity，匹配到它就等于没测这一条。
+const ithBlock = (cssSrc.match(/(^|[\s;}])\.inner-thought\{([\s\S]*?)\}/) || [])[2] || '';
+t('源码里 .inner-thought 加了底色', /background\s*:/.test(ithBlock), ithBlock.replace(/\s+/g, ' ').slice(0, 120));
+t('跨行不断：box-decoration-break:clone 带 -webkit- 前缀',
+  /box-decoration-break\s*:\s*clone/.test(ithBlock) && /-webkit-box-decoration-break\s*:\s*clone/.test(ithBlock),
+  ithBlock.replace(/\s+/g, ' ').slice(0, 120));
+const ith = await page.evaluate(() => {
+  const host = document.createElement('div');
+  host.id = '__ithprobe';
+  host.innerHTML = '<div class="msg ai"><div class="bub"><span class="t">她把手收回来，<em class="inner-thought">我这儿还烫着。</em>又添了一句。</span></div></div>';
+  document.body.appendChild(host);
+  const em = host.querySelector('.inner-thought');
+  const cs = getComputedStyle(em);
+  return { bg: cs.backgroundColor, radius: cs.borderRadius, op: cs.opacity };
+});
+const bgA = (() => {
+  const m2 = /rgba?\(([^)]+)\)/.exec(ith.bg || '');
+  if (!m2) return -1;
+  const parts = m2[1].split(',').map(x => x.trim());
+  return parts.length === 4 ? Number(parts[3]) : 1;
+})();
+t('渲染出来的内心层不是透明底', ith.bg !== 'rgba(0, 0, 0, 0)' && bgA > 0.05, ith.bg);
+// ⚠️ 上限也要守：α 一高就从「标记」变成「引用块」，压过正文（施工单 §1.3 的判据是 .20，别超 .30）。
+t('灰底够淡（α ≤ .30，不变成引用块）', bgA > 0 && bgA <= 0.30, 'alpha=' + bgA);
+await page.evaluate(() => { const h = document.getElementById('__ithprobe'); if (h) h.remove(); });
+console.log('=== 5. 无 JS 报错 ===');
 t('全程无页面报错', errs.length === 0, errs.slice(0, 2).join(' | '));
 
 console.log('');

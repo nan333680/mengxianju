@@ -1692,12 +1692,72 @@ function updateTxtCount() {
   if (b && c) c.textContent = b.value.trim() ? tt('共 ' + b.value.length + ' 字') : tt('（空的）');
 }
 
+/** 卡里带来的五项（0.5.9.26 / R48 项 C）。
+ *  顺序【就是注入顺序】，和 persona.js:1192-1200 的 push 顺序一致 —— 别按字数或字母重排。
+ *  这五项在导入卡时存进 char.cardFields（见下面 readCardFields 的调用点），每轮都会带给模型，
+ *  但界面上一直没有入口：用户「我记得卡里写过她是病娇，可软件里找不到」就是这个原因。 */
+const CF_FIELDS = [
+  { key: 'personality',  label: '性格' },
+  { key: 'scenario',     label: '场景' },
+  { key: 'mesExample',   label: '对话范例' },
+  { key: 'systemPrompt', label: '卡里给的角色说明' },
+  { key: 'postHistory',  label: '对话之后要一直记着的' },
+];
+
+/** 当前（或指定）角色带着的卡字段：只算【非空】的项。
+ *
+ *  ⚠️ 同步取，不用 await chars.get：editingId 在打开编辑页时就设好了（见 loadCharIntoEdit
+ *     那一带的 editingId = id），refreshCharTextBriefs 是同步函数、两个调用点都是直接调用；
+ *     改成异步就变成 fire-and-forget，角标会慢一拍才能对上。
+ *     allChars 是 chars.all() 的全量钩子，cardFields 就在里面。
+ *  ⚠️ 老角色没有 cardFields（v0.4.2 之前导的卡）→ 返回空 items，整行隐藏。 */
+function cardFieldsOf(id) {
+  const cid = (id === undefined) ? editingId : id;
+  const c = cid ? allChars.find(x => x.id === cid) : null;
+  const cf = (c && c.cardFields && typeof c.cardFields === 'object') ? c.cardFields : {};
+  const items = CF_FIELDS.filter(f => String(cf[f.key] || '').trim());
+  const total = items.reduce((n, f) => n + String(cf[f.key] || '').trim().length, 0);
+  return { items, total, raw: cf };
+}
+
 /** 入口行右边那个角标：不点开也知道里面写了多少 */
 function refreshCharTextBriefs() {
   const g = $('e-greeting'), p = $('e-persona');
   const gb = $('e-greeting-brief'), pb = $('e-persona-brief');
   if (gb) gb.textContent = (g && g.value.trim()) ? tt(g.value.length + ' 字') : tt('未填');
   if (pb) pb.textContent = (p && p.value.trim()) ? tt(p.value.length + ' 字') : tt('未填');
+  // 卡里带来的设定（0.5.9.26 / R48 项 C）：全空时整行隐藏 —— 老角色没有 cardFields，
+  // 不该在编辑页多出一行空入口。
+  const cfField = $('e-cardf-field'), cfBrief = $('e-cardf-brief');
+  if (cfField) {
+    const cf = cardFieldsOf();
+    cfField.classList.toggle('hidden', cf.items.length === 0);
+    if (cfBrief) {
+      cfBrief.textContent = cf.items.length
+        ? tt(cf.items.length + ' 项 · ' + cf.total + ' 字')
+        : tt('未带');
+    }
+  }
+}
+
+/** 点开「卡里带来的设定」：一个【只读】清单（0.5.9.26 / R48 项 C）。
+ *
+ *  为什么只读：这五项属于导入的原卡，改了下次导出就和原卡对不上。
+ *  为什么用弹窗而不是平铺：SillyTavern 的官方编辑器就是五项 textarea 平铺 ——
+ *  那正是用户说的「又臭又长」；本仓库已有先例（人设 / 开场白改成入口行 + 弹窗，
+ *  见 index.html 那一带的注释），沿用它。
+ *  空的项不列；全空时这一行根本不会出现（见 refreshCharTextBriefs）。 */
+function openCardFields() {
+  const list = $('cardf-list');
+  if (!list) return;
+  const cf = cardFieldsOf();
+  list.innerHTML = cf.items.map(f => {
+    const v = String(cf.raw[f.key] || '').trim();
+    return '<div class="cardf-item"><h5>' + esc(tt(f.label))
+      + '<em>' + tt(v.length + ' 字') + '</em></h5>'
+      + '<p class="cardf-body">' + esc(v) + '</p></div>';
+  }).join('');
+  $('cardf-modal').classList.remove('hidden');
 }
 
 let _pickCharsCtx = null;
@@ -19987,10 +20047,25 @@ async function renderUsagePanel() {
   days.sort();
   const parts = [];
 
+  // ⑥ 存量补算：正文那段能从消息 usage 补回来，但和以后的数不同源，所以不进总数。
+  //   0.5.9.26 起它并进下面的「说明」折叠里，不再单独占一段。
+  let histTokens = 0;
+  try {
+    const all = await msgs.list(curCharId, 0, true);
+    for (const m of all) {
+      if (!m || !m.usage) continue;
+      histTokens += Number(m.usage.total_tokens
+        || (Number(m.usage.prompt_tokens) || 0) + (Number(m.usage.completion_tokens) || 0)) || 0;
+    }
+  } catch (e) { histTokens = 0; }
+
   // ① 记账起点：第一次打开是空的，别让人以为坏了
   if (note) {
     note.textContent = days.length
-      ? '本机自 ' + days[0].slice(USAGE_PREFIX.length) + ' 起记账，最近 7 天共 ' + agg.total.n + ' 次调用。明细留 30 天，面板只显示最近 7 天。只算这台设备，不同步、不进备份。'
+      // 0.5.9.26 / R48 项 E：并成一行。原来那句「只算这台设备，不同步、不进备份」
+      // 和下面 index.html 里常驻的「只统计经过本机的模型调用。不同步、不进备份。」是同一句话，
+      // 一上一下说了两遍 —— 这里删掉，不丢信息。
+      ? '最近 7 天 · ' + agg.total.n + ' 次调用 · 明细留 30 天（面板只显示 7 天）'
       : '还没有记账数据。从下一次模型调用开始记；换机、清数据都会从零。';
     // 精简模式（T3）：两处门只读 S.liteMode —— 面板要能对上「按用途里为什么不再涨」。
     // ⚠️ 措辞不许写「不会出现」：readUsage(7) 是 7 天聚合，打开之前记下的行还在窗口里。
@@ -20060,9 +20135,13 @@ async function renderUsagePanel() {
       parts.push('<div class="usage-rest" id="usage-rest" hidden>' + rest.map(rowOf).join('') + '</div>');
     }
 
-    // ④ 提示合并成段尾一段（0.5.9.25 / R47 项 2：原来是各自独立的 .hint-text，每段都吃 margin）。
-    // 三件事一个都不能少：缓存命中率、missing 提示、未标用途提示。
-    // h 恒为 0 有两种可能（真没命中 / 这家端点不报缓存字段），不写清就变成瞎猜。
+    // ④ 说明默认收起（0.5.9.26 / R48 项 E）：用户报「用量这一块太长太大」。
+    //    量过：8 行数据夹着 5 段说明，说明占三分之二。**数据一行都不砍，只收说明**。
+    //    ⚠️ 但「其中 N 次没拿到用量」是账本准不准的唯一信号（K），不能一起折进去：
+    //       默认留一行可见（那半句话），细节才在展开里。它常年为 0 会被当成没用的列。
+    if (agg.total.missing) {
+      parts.push('<div class="usage-warn">⚠️ 其中 ' + agg.total.missing + ' 次没拿到用量</div>');
+    }
     const tips = [];
     if (agg.total.i > 0) {
       const h = Math.round(agg.total.h / agg.total.i * 100);
@@ -20070,48 +20149,42 @@ async function renderUsagePanel() {
         ? '缓存命中 ' + h + '%（命中那部分按 1/50 计价）'
         : '缓存命中 0% —— 要么每一轮的前缀都真的变了，要么这家端点不报缓存字段（这家不报的话，这一行永远 0%，别当 bug）');
     }
-    // ⑤ K 不占列，做成健康提示：它常年为 0 会被当成没用的列，而它是账本准不准的唯一信号
+    // 上面那行常显的补上解释（K 的口径）——它只在展开里，别把健康信号埋了
     if (agg.total.missing) {
-      tips.push('⚠️ 其中 ' + agg.total.missing + ' 次没拿到用量：端点在 [DONE] 之后才给、或者流中途断了。次数是对的，金额偏小。');
+      tips.push('那 ' + agg.total.missing + ' 次没拿到用量：端点在 [DONE] 之后才给、或者流中途断了。次数是对的，金额偏小。');
     }
     const unk = agg.byKind.get(USAGE_UNKNOWN);
     if (unk && unk.n) {
       tips.push('有 ' + unk.n + ' 次调用没标用途 —— 说明代码里还有没接上的调用点，这是缺陷。');
     }
-    if (tips.length) parts.push('<p class="hint-text">' + tips.join('<br>') + '</p>');
+    if (histTokens) {
+      tips.push('当前角色历史正文合计 ' + histTokens + ' tokens（从消息记录补算，不含上面的数；辅助调用补不回来）。');
+    }
+    if (tips.length) {
+      parts.push('<div class="usage-row usage-tiprow" id="usage-tips"><span class="u-name">ⓘ 这些数怎么算的</span><b id="usage-tips-c">⌄</b></div>');
+      parts.push('<div class="usage-rest" id="usage-tips-rest" hidden><p class="hint-text">' + tips.join('<br>') + '</p></div>');
+    }
   } else {
     parts.push('<p class="hint-text">还没有记录。</p>');
   }
 
-  // ⑥ 存量补算：正文那段能从消息 usage 补回来，但和以后的数不同源，所以单列、不进总数
-  let histTokens = 0;
-  try {
-    const all = await msgs.list(curCharId, 0, true);
-    for (const m of all) {
-      if (!m || !m.usage) continue;
-      histTokens += Number(m.usage.total_tokens
-        || (Number(m.usage.prompt_tokens) || 0) + (Number(m.usage.completion_tokens) || 0)) || 0;
-    }
-  } catch (e) { histTokens = 0; }
-  if (histTokens) {
-    parts.push('<p class="hint-text">当前角色历史正文合计 ' + histTokens + ' tokens（从消息记录补算，不含上面的数；辅助调用补不回来）。</p>');
-  }
-
   el.innerHTML = parts.join('');
 
-  // 折叠行：默认收起，点一下展开（0.5.9.25 / R47 项 2）。
-  // ⚠️ 每次进设置页都会重画 innerHTML，所以这个监听必须在这里重绑 ——
+  // 折叠行：默认收起，点一下展开（0.5.9.25 / R47 项 2；0.5.9.26 起有两个折叠行）。
+  // ⚠️ 每次进设置页都会重画 innerHTML，所以这些监听必须在这里重绑 ——
   //    绑一次就以为完事的话，第二次进来点它没反应。
-  const more = $('usage-more');
-  if (more) {
-    more.onclick = () => {
-      const box = $('usage-rest');
-      const arrow = $('usage-more-c');
+  const bindFold = (rowId, boxId, arrowId) => {
+    const row = $(rowId);
+    if (!row) return;
+    row.onclick = () => {
+      const box = $(boxId), arrow = $(arrowId);
       if (!box) return;
       box.hidden = !box.hidden;
       if (arrow) arrow.textContent = box.hidden ? '⌄' : '⌃';
     };
-  }
+  };
+  bindFold('usage-more', 'usage-rest', 'usage-more-c');     // 其余的用途类别
+  bindFold('usage-tips', 'usage-tips-rest', 'usage-tips-c'); // 这些数怎么算的
 }
 
 function bindSettings() {
@@ -24080,6 +24153,10 @@ $('btn-new-char').onclick = () => openPresetPicker();
     hint: '写清角色是谁、什么性格、怎么说话。这段每轮都会带上 —— 写得越长，留给聊天记录的额度越少。',
     srcId: 'e-persona',
   });
+  // 卡里带来的设定（0.5.9.26 / R48 项 C）：只读清单，没有输入框 ——
+  // 这五项属于导入的原卡，改了下次导出就和原卡对不上。
+  $('e-cardf-open').onclick = openCardFields;
+  $('cardf-close').onclick = () => $('cardf-modal').classList.add('hidden');
   $('txt-input').oninput = updateTxtCount;
   $('txt-cancel').onclick = closeTextEditor;
   $('txt-ok').onclick = () => {
@@ -24580,7 +24657,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.25';
+const WEB_VERSION_FALLBACK = '0.5.9.26';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

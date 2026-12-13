@@ -1024,6 +1024,14 @@ const BY_ZH = {
   '身体怎么样': 'How they feel',
   '怎么称呼': 'How they address each other',
   '角色眼下想做什么': 'What the character wants to do now',
+  // 卡里带来的设定·只读清单（0.5.9.26 / R48 项 C）。
+  // 五个小标题是 app.js 的 CF_FIELDS 拼出来的（走 tt），静态的「卡里带来的设定」「关闭」在 index.html 上走 data-i18n-en。
+  // 名字对齐 SillyTavern 官方文档里的字段名，别自造译名。
+  '性格': 'Personality',
+  '对话范例': 'Example messages',
+  '卡里给的角色说明': 'System prompt',
+  '对话之后要一直记着的': 'Post-history instructions',
+  '未带': 'None',
 };
 
 let _lang = 'zh';       // 实际生效的（'zh' / 'en'）
@@ -1200,6 +1208,8 @@ const BY_PATTERN = [
   // 「已关闭」原来在条目列表里就没有翻（老界面英文下是中文），顺手一起补掉
   [/^已关闭$/, () => 'Off'],
   [/^未命名$/, () => 'Untitled'],
+  // 0.5.9.26 / R48 项 C：「卡里带来的设定」入口行右边的角标。数字在变，只能走正则。
+  [/^(\d+) 项 · (\d+) 字$/, (m) => m[1] + (m[1] === '1' ? ' field · ' : ' fields · ') + m[2] + ' chars'],
 ];
 
 /** 只查词典、不看当前语言（v0.5.0.1 抽出来的）。

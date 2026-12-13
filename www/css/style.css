@@ -182,8 +182,26 @@ body{
 .bub.rewriting{ opacity:.6; transition:opacity .16s ease; }
 .rw-badge{ margin-top:4px; font-size:11px; line-height:1.4; color:var(--fg3); opacity:.8; letter-spacing:.2px; }
 .rewrite-tag{ margin-top:6px; font-size:11px; opacity:.75; color:var(--fg3); letter-spacing:.3px; }
-.inner-thought{ font-style:italic; opacity:.82; }
-/* 自己那一侧气泡是亮紫底，.82 的白字会发灰，收一点 */
+/* ⚠️ 0.5.9.26（R48 项 A）：上面「斜体 + 稍淡」这个判据【对中文不成立】——
+   中文字体没有斜体字形，浏览器合成的倾斜肉眼几乎看不出；而 pairBlockStars 会把 *…* 整对换成 <em>，
+   星号本身不显示。于是用户看到的就是正文里凭空冒出一个「我」，报成「她会时不时输出我」。
+   实测（黑谷山女 161 条）：叙述里真出现「我」只有 1 条，星号里出现「我」的是 17 条 = 10.6%，和他说的「10 百分」对得上。
+   补一层【中性灰】半透明底 —— 仍然不用颜色，沿用上面的判据（主题色一换还是撞）：
+   rgba(127,127,127,α) 在深色底上偏亮、浅色底上偏暗，两套主题都不用单独写。
+   α 取 .20 而不是更高：这是气泡正文，一整段都带底色，超过 .25 就变成「引用块」的观感，压过正文。
+   box-decoration-break:clone 让跨行时每一行都带圆角，不然长句折行后中间断开很难看；
+   Android WebView 只认 -webkit- 那个前缀，两个都写。 */
+.inner-thought{
+  font-style:italic;                 /* 保住西文斜体，中文这边靠底色 */
+  opacity:.72;
+  background:rgba(127,127,127,.20);
+  border-radius:3px;
+  padding:0 3px;
+  margin:0 1px;
+  -webkit-box-decoration-break:clone;
+  box-decoration-break:clone;
+}
+/* 自己那一侧气泡是亮紫底，.72 的白字会发灰，收一点（0.5.9.26 起 .82 → .72，这里跟着改） */
 .msg.me .bub .inner-thought{ opacity:.92; }
 
 /* 「从这段起重写」的分段模式（v0.5.4.6）。
@@ -1605,6 +1623,23 @@ input + .hint-text{ margin-top:8px; }
    .hidden-src 是【原来的 textarea】—— 留着当数据源，保存链路不用改。 */
 .hidden-src { display: none !important; }
 .txt-box { max-width: 420px; }
+
+/* ===== 卡里带来的设定 · 只读清单（0.5.9.26 / R48 项 C）=====
+   每项：小标题 + 字数角标 + 正文。正文 white-space:pre-wrap —— 原卡里的换行照原样显示，
+   不然一段 1113 字的 system_prompt 会被压成一坨。
+   列表自己在弹窗里滚（max-height + vh），弹窗外壳不动 —— 和 .modal 的 overflow 分工一致。 */
+.cardf-box { max-width: 420px; }
+.cardf-list { max-height: 52vh; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 0 0 14px; }
+.cardf-item { margin: 0 0 14px; }
+.cardf-item:last-child { margin-bottom: 0; }
+.cardf-item h5 { margin: 0 0 5px; font-size: 13px; color: var(--fg2); font-weight: 600; }
+.cardf-item h5 em { font-style: normal; font-weight: 400; font-size: 11.5px; color: var(--fg3); margin-left: 6px; }
+.cardf-item .cardf-body {
+  margin: 0; font-size: 13px; line-height: 1.75; color: var(--fg);
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+}
+/* 顶部那句说明沿用 .modal-box p 的排版，但下边距收一点（下面还有列表） */
+.modal-box .cardf-hint { margin: 0 0 12px; }
 /* 一个角色都没有时的聊天页（v1.21.59） */
 .empty-chat {
   margin: 56px 26px; text-align: center;
@@ -2504,3 +2539,14 @@ input[type="range"] { touch-action: pan-y; }
 .usage-row.usage-more > .u-name{ color:var(--fg3); }
 .usage-row.usage-more > b{ color:var(--fg3); }
 .usage-rest[hidden]{ display:none; }
+/* 说明折叠的第二行（0.5.9.26 / R48 项 E）：和上面那个「其余 N 类」同一副骨架，
+   只换颜色 —— 那一行是数据（灰一点），这一行是元信息（更淡、字号小一号）。 */
+.usage-row.usage-tiprow{ cursor:pointer; color:var(--fg3); border-bottom:none; padding-top:8px; font-size:12px; }
+.usage-row.usage-tiprow > .u-name{ color:var(--fg3); }
+.usage-row.usage-tiprow > b{ color:var(--fg3); }
+.usage-rest .hint-text{ margin:6px 0 0; }
+/* 「N 次没拿到用量」——账本准不准的唯一信号，默认可见（0.5.9.26 / R48 项 E）。
+   不加底色不加边框：它旁边就是数据行，加框会抢读数。
+   颜色用 --fg2 而不是自己造一个 --warn：两套主题都现成，而且这不是错误、是「金额偏小」的提醒，
+   用 --danger 会读成「出事了」。醒目靠前面那个 ⚠️ 就够。 */
+.usage-warn{ margin:8px 0 0; font-size:12px; color:var(--fg2); }

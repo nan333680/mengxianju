@@ -395,6 +395,20 @@
       <textarea id="e-persona" class="hidden-src" rows="14" data-i18n-en-ph="Who she is, what she is like, how she talks..." placeholder="写下这个角色是谁、什么性格、怎么说话…"></textarea>
     </div>
 
+    <!-- 卡里带来的设定（0.5.9.26 / R48 项 C）：导入卡时那五项存进 char.cardFields，
+         persona.js:1192 每轮都会带给模型 —— 但界面上一直没有入口。
+         用户「我记得卡里写过她是病娇，但软件里找不到」就是这个原因：设定一直在生效，
+         他既看不到也确认不了。
+         只读：这五项属于原卡，改了再导出就和原卡对不上。
+         全空时整行隐藏（老角色没有 cardFields），不该多出一行空入口。 -->
+    <div class="field hidden" id="e-cardf-field" data-i18n-nodes>
+      <button class="pick-row" id="e-cardf-open">
+        <span data-i18n-en="Carried by the card (read-only)">卡里带来的设定</span>
+        <em id="e-cardf-brief">—</em>
+        <i class="fold-arrow">›</i>
+      </button>
+    </div>
+
     <div class="hint-box" data-i18n-en="These settings apply to the current character only.">以下设置只对当前角色生效。别的角色各有各的脾气。</div>
 
     <!-- 「你的设定」「你的居处」（v1.21.47）：原来在 ⚙ 里、全局共用一份，
@@ -1649,6 +1663,22 @@
     <div class="modal-btns" data-i18n-nodes>
       <button class="ghost-btn" id="txt-cancel" data-i18n-en="Cancel">取消</button>
       <button class="send-btn" id="txt-ok" data-i18n-en="OK">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 卡里带来的设定 · 只读清单（0.5.9.26 / R48 项 C）=====
+     入口在角色编辑页那一行（#e-cardf-field），点开是这个弹窗。
+     不给输入框：这五项属于导入的原卡，改了再导出会和原卡对不上。
+     借鉴：SillyTavern 官方编辑器是五项 textarea 平铺 —— 那正是用户说的「又臭又长」，
+     这里沿用本仓库自己已有的「入口行 + 弹窗」语言（见上面那个长文本弹窗的注释）。 -->
+<div id="cardf-modal" class="modal hidden" data-i18n-nodes>
+  <div class="modal-box cardf-box">
+    <h4 data-i18n-en="Carried by the card">卡里带来的设定</h4>
+    <p class="cardf-hint" data-i18n-en="These five fields come from the imported card and are sent to the model every turn. Read-only here.">这五项来自导入的卡，每轮都会带给模型。这里只能看。</p>
+    <div id="cardf-list" class="cardf-list"></div>
+    <div class="modal-btns">
+      <button class="ghost-btn" id="cardf-close" data-i18n-en="Close">关闭</button>
     </div>
   </div>
 </div>

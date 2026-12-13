@@ -224,7 +224,13 @@ const e1 = await page.evaluate(() => {
 t('有一个「这些数怎么算的」折叠入口', e1.hasTip === true);
 t('说明默认收起', e1.tipHidden === true);
 t('「N 次没拿到用量」默认可见（没被一起折掉）', e1.warnVisible && /1 次没拿到用量/.test(e1.warnText), e1.warnText);
-t('折叠态整块高度有上界（≤420px）', e1.h <= 420, 'h=' + e1.h);
+// 上界怎么定的（脑 01:19 留档说「余量偏小」，这里写清为什么仍然是 420）：
+//   实测 391px（393×851、这套种子、同一台机器）—— 29px 的余量约等于【一行数据行】。
+//   它要抓的不是像素级漂移，是「说明没折进去」（那会多出 60px 以上）和「凭空多一行数据」。
+//   再放宽就抓不住前者了；而像素级回归在这个环境里本来就不可靠（字体/行高换一版就动几像素），
+//   那种断言只会变成天天误报然后被人调大 —— 正是 AGENTS.md §三 说的假绿。
+//   「说明真的折着东西」由下面那条「展开必须比折叠高 30px 以上」守，两道一起才算守住。
+t('折叠态整块高度有上界（≤420px，实测 391）', e1.h <= 420, 'h=' + e1.h);
 const e2 = await page.evaluate(() => {
   document.getElementById('usage-tips').click();
   const rest = document.getElementById('usage-tips-rest');

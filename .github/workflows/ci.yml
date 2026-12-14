@@ -237,13 +237,13 @@ jobs:
             #   radio 被排除成 13 / range 高 4 / file 有自己的规则）和「Q3 那三处不带 !important」。
             # 负向验证过：把默认规则退回九层 :not() → 15 红；去掉 :not([type=radio]) → radio 那条红。
             'e2e-inputspec',    # 输入框默认规则特异性：11 处局部写值生效 + 特殊控件不失样（25 项）
-            # ---- R50（0.5.9.30）补进清单的 1 套 ----
+            # ---- R50（0.5.9.30）补进清单的 1 套；0.5.9.31 改成 --view-h 固定高度 ----
             # 浏览器套件，约 25 秒。headless 不会弹真键盘 —— 用 page.setViewport 改高度造出
             #   和实测等价的条件（innerHeight 800→500）。钉：--keyboard = baseH - h、
-            #   kb-open（>60）、#chat-bg 的 inset-bottom 补回、.input-meta/.back-bottom 隐藏、
-            #   input max-height 80、收起复原、旋转重记基准。
-            # 负向验证过：删 #chat-bg 的补高 → 3 红；删 kb-open 的 toggle → 6 红。
-            'e2e-keyboard'      # 键盘视口：--keyboard / kb-open / #chat-bg 补高 / 审美三条（41 项）
+            #   kb-open（>60）、--view-h 固定高度（#chat-bg 不再吃 --keyboard）、
+            #   .input-meta/.back-bottom 隐藏、input max-height 80、收起复原、旋转重记基准。
+            # 负向验证过：删 --view-h 的写入 → 10 红；height 改回 100% → 3 红。
+            'e2e-keyboard'      # 键盘视口：--keyboard / kb-open / --view-h 固定高度 / 审美（51 项）
           )
           # 五种汇总格式（各套件不同时期写的，没统一过）—— 和 tools/run-regression.ps1 同一份判据
           # ⚠️ 两处必须一起改：这一份和 run-regression.ps1:70 起那几行是【两份独立实现】。

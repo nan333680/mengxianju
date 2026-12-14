@@ -5145,18 +5145,22 @@ function bindScrollFollow() {
   };
 }
 
-// ===== 键盘视口（0.5.9.30 / R50）=====
+// ===== 键盘视口（0.5.9.30 / R50，0.5.9.31 修过渡抽搐）=====
 // 键盘弹起时 Capacitor 的 SystemBars 给 DecorView 加底部 padding
 //   （@capacitor/android SystemBars.java:202 / :222）→ WebView 真的变矮 → innerHeight 变小
 //   → .view 跟着缩（布局是对的）→ #chat-bg 也跟着缩 → background-size:cover 按新宽高比重算 → 壁纸跳。
-// 这里把落差的量写成 --keyboard，CSS 拿它把 #chat-bg 被挤掉的那截补回来。
+// 0.5.9.30 把落差写成 --keyboard，CSS 拿它把 #chat-bg 补回原高；可它比 layout 晚一帧 ——
+//   键盘动画期间每帧高度都是「新 view 高 + 旧 kb」→ 差一截 → 0.2s 抽搐（用户实测）。
+// 0.5.9.31 改成固定高度：--view-h = 无键盘时的基准高度，写到 html 上给 #chat-bg 当 height。
+//   高度是个常数 → 根本不依赖 --keyboard 的时序 → cover 不重算。
+//   --keyboard 继续写（kb-open 的 60 阈值还用它），但 #chat-bg 不再吃它。
 // ⚠️ 不要用 visualViewport 那路差值（innerHeight - vv.height - vv.offsetTop）：
 //    Chrome 144 实测 vvTop 恒 0、vv.height 只比 innerHeight 大 0.7 → 那一路恒 0。
-// ⚠️ 用 vv.height（带小数 492.7）而不是 innerHeight（整数 492）：整数差 792-492=300
-//    会把 #chat-bg 补成 493+300=793（原 792）→ cover 的缩放比差 0.13%。
+// ⚠️ 用 vv.height（带小数 492.7）而不是 innerHeight（整数 492）。
 const _kbHeight = () => (window.visualViewport ? window.visualViewport.height : window.innerHeight);
 let _kbBaseW = window.innerWidth;
 let _kbBaseH = _kbHeight();
+let _kbViewH = '';                  // 上次写进 --view-h 的值（没变就不碰 style）
 let _kbWasOpen = false;
 function syncKeyboardViewport() {
   const root = document.documentElement;
@@ -5164,6 +5168,9 @@ function syncKeyboardViewport() {
   const h = _kbHeight();
   if (w !== _kbBaseW) { _kbBaseW = w; _kbBaseH = h; }   // 旋转 / 分屏：宽度一变就重记基准
   else if (h > _kbBaseH) _kbBaseH = h;                  // 高度变大（键盘收起）才更新基准
+  // 0.5.9.31：基准高度变了（上面两处 + init）→ --view-h 跟着写；#chat-bg 的 height 读它。
+  const viewH = _kbBaseH.toFixed(1) + 'px';
+  if (viewH !== _kbViewH) { _kbViewH = viewH; root.style.setProperty('--view-h', viewH); }
   const kb = Math.max(0, _kbBaseH - h);
   root.style.setProperty('--keyboard', kb.toFixed(1) + 'px');
   const open = kb > 60;
@@ -24700,7 +24707,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.30';
+const WEB_VERSION_FALLBACK = '0.5.9.31';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

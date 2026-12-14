@@ -11,6 +11,11 @@
 //   style.css #chat-bg 的 inset-bottom 补回 var(--keyboard)
 //   审美：kb-open 时 .input-meta / .back-bottom 隐藏；inputMaxPx() → min(80, 原值)；本来在底部就 scrollBottom()
 //
+// 0.5.9.31（修过渡抽搐）：0.5.9.30 的 #chat-bg 逐帧吃 --keyboard，而 --keyboard 比 layout 晚一帧
+//   → 键盘动画期间每帧都差一截 → 0.2s 抽搐。改成固定高度：
+//   app.js  _kbBaseH 变时写 --view-h（toFixed(1)，变了才写）
+//   style.css #chat-bg{ inset:0 0 auto 0; height:var(--view-h, 100%) }（不再吃 --keyboard）
+//
 // ⚠️ headless 不会弹真键盘 —— 这里模拟的是【等价条件】：page.setViewport 改高度 →
 //    真的触发 window resize → syncKeyboardViewport 跑。钉的是「代码对这一条件的反应」，
 //    真机那一步（键盘 → DecorView padding → innerHeight 变）由 18:59 的截图实测确认。
@@ -45,7 +50,10 @@ console.log('=== 1. 源码：几处改动都在 ===');
 const css = readCode(`${WWW}/css/style.css`);
 const js = readCode(`${WWW}/js/app.js`);
 const bgRule = (css.match(/#chat-bg\{[^}]*\}/) || [''])[0];
-t('#chat-bg 的 inset 补了 var(--keyboard)', /inset:0 0 calc\(-1 \* var\(--keyboard/.test(bgRule), bgRule.slice(0,140));
+t('#chat-bg 的 height 是 var(--view-h, 100%)', /height:\s*var\(--view-h,\s*100%\)/.test(bgRule), bgRule.slice(0,140));
+t('#chat-bg 的 inset 不再吃 --keyboard（0.5.9.31）', !/--keyboard/.test(bgRule), bgRule);
+t('app.js 写 --view-h（在 _kbBaseH 更新之后）', js.includes("setProperty('--view-h'") && js.indexOf("setProperty('--view-h'") > js.indexOf('else if (h > _kbBaseH) _kbBaseH = h'));
+t('--view-h 只在变了才写（_kbViewH 缓存）', /_kbViewH/.test(js));
 t('kb-open 时 .input-meta 隐藏', /html\.kb-open\s+\.input-meta\{[^}]*display:none/.test(css));
 t('kb-open 时 .back-bottom 隐藏', /html\.kb-open\s+\.back-bottom\{[^}]*display:none/.test(css));
 t('app.js 有 syncKeyboardViewport / bindKeyboardViewport', /function syncKeyboardViewport/.test(js) && /function bindKeyboardViewport/.test(js));
@@ -67,10 +75,12 @@ const snap = () => page.evaluate(() => {
   const input = document.getElementById('input');
   return {
     kb: getComputedStyle(de).getPropertyValue('--keyboard').trim(),
+    viewH: getComputedStyle(de).getPropertyValue('--view-h').trim(),
     open: de.classList.contains('kb-open'),
     innerH: innerHeight,
     vvH: window.visualViewport ? window.visualViewport.height : null,
     bgH: bg ? bg.offsetHeight : null,
+    bgHeight: bg ? getComputedStyle(bg).height : null,
     bgBottom: bg ? getComputedStyle(bg).bottom : null,
     meta: getComputedStyle(document.getElementById('input-meta')).display,
     back: getComputedStyle(document.getElementById('btn-back-bottom')).display,
@@ -89,6 +99,7 @@ const base = await snap();
 console.log('');
 console.log('=== 2. 起点（等效键盘收起）===');
 t('起始 --keyboard 是 0px', parseFloat(base.kb) === 0, base.kb);
+t('起始 --view-h = 800.0px', base.viewH === '800.0px', base.viewH);
 t('起始没有 kb-open', base.open === false);
 t('起始 .input-meta 看得见', base.meta !== 'none', base.meta);
 t('起始 .back-bottom 看得见', base.back !== 'none', base.back);
@@ -104,8 +115,9 @@ console.log('=== 3. 高度 800 → 500（等效键盘弹起 -300）===');
 t('innerHeight 真的变了（-300）', down.innerH === 500, String(down.innerH));
 t('--keyboard = 300px', parseFloat(down.kb) === 300, down.kb);
 t('kb-open 加上', down.open === true);
-t('#chat-bg 的 height 补回原值 800（不再跟着缩）', down.bgH === base.bgH, `base=${base.bgH} down=${down.bgH}`);
-t('#chat-bg 的 computed bottom = -300px', down.bgBottom === '-300px', down.bgBottom);
+t('#chat-bg 的 height 固定 800（不再跟着缩）', down.bgH === base.bgH, `base=${base.bgH} down=${down.bgH}`);
+t('--view-h 在键盘弹起时不变（还是 800.0px）', down.viewH === '800.0px', down.viewH);
+t('#chat-bg 的 computed height 是 800px（不再是 inset-bottom 补出来的）', down.bgHeight === '800px', down.bgHeight);
 t('kb-open 时 .input-meta 隐藏', down.meta === 'none', down.meta);
 t('kb-open 时 .back-bottom 隐藏', down.back === 'none', down.back);
 t('kb-open 时 input max-height 压到 80px', down.inputMax === '80px', down.inputMax);
@@ -117,6 +129,7 @@ await sleep(250);
 await unHide();
 const th50 = await snap();
 t('50px 收缩：--keyboard 照写 50px', parseFloat(th50.kb) === 50, th50.kb);
+t('50px 收缩：--view-h 也还是 800.0px', th50.viewH === '800.0px', th50.viewH);
 t('50px 收缩：不到 60 → 没有 kb-open', th50.open === false);
 t('50px 收缩：.input-meta 没藏', th50.meta !== 'none', th50.meta);
 t('50px 收缩：input max-height 没压', th50.inputMax === '120px', th50.inputMax);
@@ -146,15 +159,22 @@ await sleep(250);
 const rot = await snap();
 t('转横屏（宽变了）→ 基准重记，--keyboard 归 0', parseFloat(rot.kb) === 0, rot.kb);
 t('转横屏后没有 kb-open', rot.open === false);
+t('转横屏后 --view-h 重记成 400.0px', rot.viewH === '400.0px', rot.viewH);
 await page.setViewport({ width: 800, height: 300, deviceScaleFactor: 1 });
 await sleep(250);
 const rotKb = await snap();
 t('横屏下再缩 100 → --keyboard 100px', parseFloat(rotKb.kb) === 100, rotKb.kb);
 t('横屏下再缩 100 → kb-open 加上', rotKb.open === true);
+t('横屏再缩 100 → --view-h 仍是 400.0px', rotKb.viewH === '400.0px', rotKb.viewH);
 await page.setViewport({ width: 800, height: 400, deviceScaleFactor: 1 });
 await sleep(250);
 const rotBack = await snap();
 t('横屏收起 → 0px', parseFloat(rotBack.kb) === 0, rotBack.kb);
+t('横屏收起 → --view-h 仍是 400.0px', rotBack.viewH === '400.0px', rotBack.viewH);
+await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
+await sleep(250);
+const rotBack2 = await snap();
+t('转回竖屏 → --view-h 回到 800.0px', rotBack2.viewH === '800.0px', rotBack2.viewH);
 
 console.log('');
 if (errs.length) { fail++; console.log('  FAIL 页面报错: ' + errs.slice(0,3).join(' | ')); }

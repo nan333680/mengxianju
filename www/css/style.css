@@ -2551,10 +2551,11 @@ input[type="range"] { touch-action: pan-y; }
    两套属性会合到同一个伪元素上 —— 遮罩会带上投影，opacity 又把投影一起调透明。
    .bg-img 用负 inset 把图放大一圈，模糊后四边不留白边，所以不需要 scale。 */
 /* 0.5.9.30（R50）：键盘弹起时 Capacitor 给 DecorView 加底部 padding（SystemBars.java:202/222），
-   .view 跟着缩 → 这里也跟着缩 → cover 重算 → 壁纸跳。--keyboard 是收缩量（app.js
-   syncKeyboardViewport 写的），把它补回 inset-bottom。
-   ⚠️ 挂变量不挂 kb-open 类：补高要精确到 0.1px，阈值（60）只管审美。 */
-#chat-bg{ position:absolute; inset:0 0 calc(-1 * var(--keyboard, 0px)) 0; z-index:-2; overflow:hidden; pointer-events:none; }
+   .view 跟着缩 → #chat-bg 也跟着缩 → cover 重算 → 壁纸跳。
+   0.5.9.31：不再逐帧吃 --keyboard（它比 layout 晚一帧 → 键盘动画期间每帧都差一截 → 0.2s 抽搐）。
+   改成固定高度 = 无键盘时的基准（--view-h，app.js syncKeyboardViewport 写的）。高度是常数 →
+   cover 不重算；键盘占掉的那截直接超出 .view 被 WebView 裁掉（只裁不缩）。 */
+#chat-bg{ position:absolute; inset:0 0 auto 0; height:var(--view-h, 100%); z-index:-2; overflow:hidden; pointer-events:none; }
 #chat-bg .bg-img{ position:absolute; inset:-14px; background-image:var(--bg-img);
   background-size:cover; background-position:center; filter:var(--bg-filter, none); }
 #chat-bg .bg-dim{ position:absolute; inset:0; background:var(--bg-dim-color); opacity:var(--bg-dim); }

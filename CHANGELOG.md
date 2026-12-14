@@ -5,6 +5,22 @@
 本地迭代用四段（`0.3.0` → `0.3.0.1` → …），**不上传**，只在本地并排留着对比；攒够了再打个三段版发出去。
 每一版对应的 versionCode 写在各节标题上；历史版本见发布页。
 
+### 0.5.9.33（versionCode 247）
+
+<!-- release-notes -->
+这一版修上一版的「弱化版弹簧」：把聊天记录翻到最底下拉出键盘，最后是对的，但画面还会被顶一下再回来（比以前轻）。原因是贴底那一步是延迟一帧做的——键盘那一下是瞬间缩 300 像素，那一帧里内容还停在旧位置，下一帧才滚到底。现在改成当场同步贴底，同一帧就对；只在本来就在看最新消息的时候才动（正在翻历史的不动）。收起键盘那条路没改（浏览器自己就回到位）。
+<!-- /release-notes -->
+
+一句话：**贴底那一步原来是下一帧才做 —— 改成同一帧同步做。**
+
+> 回滚口径（R50 再修 2）：只动 `www/js/app.js`：新增 `pinBottomNow()`（同步 `_progAt` + `scrollTop = scrollHeight`）；`syncKeyboardViewport()` 去掉 early-return，改 `flipped` 分支（toggle + syncInput 只在翻转帧做），然后 `if (open && _autoFollow) pinBottomNow();`。
+>
+> 探针（`tmp/probe33-frames.mjs`，rAF 循环逐帧采样）：rAF 旧版 frame N gap 300 → N+1 0；同步版第一帧 0。
+> ⚠️ 「后注册的 resize listener」量不了这条（两版都读到 0）→ 改用 rAF 循环；且必须在重新载入后的干净状态量（走完第 7 节那串视口变化后，rAF 版也量不到 300 那帧，原因未明）。
+> ⚠️ 「非 flip 的 open 帧」那条同帧断言在负向下也绿 → 撤掉了（没留假绿）。
+>
+> 断言：`e2e-keyboard` 55 → 58 项。负向：把 `pinBottomNow` 换回 `scrollBottom`（rAF）→ **3 红**（源码 2 + flip 帧 gap 300）。
+
 ### 0.5.9.32（versionCode 246）
 
 <!-- release-notes -->

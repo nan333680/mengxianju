@@ -64,8 +64,11 @@ t('inputMaxPx 在 kb-open 时压到 min(80, 原值)', js.includes("classList.con
 t('旋转 / 分屏：宽度变了重记基准', /w !== _kbBaseW\)\s*\{ _kbBaseW = w; _kbBaseH = h/.test(js));
 t('高度变大（键盘收起）才更新基准', /else if \(h > _kbBaseH\) _kbBaseH = h/.test(js));
 t('kb-open 时调 syncInput() （重算输入框上限）', /try \{ syncInput\(\); \}/.test(js));
-t('kb 打开且 _autoFollow 时 scrollBottom()', /if \(open && _autoFollow\) scrollBottom\(\);/.test(js));
-t('scrollBottom 在 early-return 之前（每帧都调，不是只翻转帧）', js.indexOf('if (open && _autoFollow) scrollBottom();') < js.indexOf('if (open === _kbWasOpen) return;'));
+const syncFn = js.slice(js.indexOf('function syncKeyboardViewport'), js.indexOf('function bindKeyboardViewport'));
+t('resize 那条路改成 pinBottomNow（同帧），不再调 scrollBottom()', syncFn.includes('if (open && _autoFollow) pinBottomNow();') && !syncFn.includes('scrollBottom()'));
+t('pinBottomNow 同步写 scrollTop（_progAt + scrollTop = scrollHeight）', /function pinBottomNow\(\) \{[\s\S]*?_progAt = performance\.now\(\);[\s\S]*?box\.scrollTop = box\.scrollHeight/.test(js));
+t('flip 帧：先 toggle + syncInput 再 pin', syncFn.indexOf("root.classList.toggle('kb-open'") < syncFn.indexOf('pinBottomNow()') && syncFn.indexOf('try { syncInput(); } catch') < syncFn.indexOf('if (open && _autoFollow) pinBottomNow();'));
+t('scrollBottom() 本体没动（还是 rAF）', /function scrollBottom\(\) \{[\s\S]*?requestAnimationFrame/.test(js));
 
 await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
 await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil: 'load' });
@@ -198,6 +201,35 @@ const gap1 = await gapOf();
 t('逐帧缩到 500 后仍在最底（gap < 40）', gap1 < 40, String(gap1));
 const afterSteps = await snap();
 t('逐帧缩到 500 后 kb-open 已开、--keyboard 300px', afterSteps.open === true && parseFloat(afterSteps.kb) === 300, afterSteps.kb + ' / ' + afterSteps.open);
+
+console.log('');
+console.log('=== 8. 同帧贴底：innerHeight 变小的第一帧 gap 就应是 0（0.5.9.33）===');
+// ⚠️ 「后注册的 resize listener」量不了这条：实测它读到的都是 0（分不出 rAF / 同步）。
+//    用 rAF 循环逐帧采样 → 看 innerHeight 变了的那一帧 gap 是多少（rAF 版是 300）。
+// ⚠️ 必须在【重新载入后的干净状态】量：走完第 7 节那串视口变化之后，rAF 版也量不到 300 那帧了（原因未明）。
+await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
+await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil: 'load' });
+await sleep(900);
+await page.evaluate(() => { const box = document.getElementById('messages'); for (let i = 0; i < 40; i++) { const d = document.createElement('div'); d.textContent = '第' + i + '条 ' + '字'.repeat(80); box.appendChild(d); } box.scrollTop = box.scrollHeight; });
+await sleep(200);
+await page.evaluate(() => {
+  window.__frames = [];
+  const tick = () => {
+    const b = document.getElementById('messages');
+    window.__frames.push({ h: innerHeight, gap: Math.round(b.scrollHeight - b.scrollTop - b.clientHeight) });
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+await sleep(200);
+const n0 = await page.evaluate(() => window.__frames.length);
+await page.setViewport({ width: 400, height: 500, deviceScaleFactor: 1 });
+await sleep(250);
+const f1 = await page.evaluate((n) => window.__frames.slice(n), n0);
+const first500 = f1.find(f => f.h === 500);
+t('flip 帧：innerHeight 到 500 的第一帧 gap 就是 0', !!first500 && first500.gap < 40, JSON.stringify(first500));
+// ⚠️ 试过再加一条「非 flip 的 open 帧（500→470）」同帧 gap —— 负向时它照样绿（rAF 旧版下那一步也及时了），
+//    不是门 → 撤掉，别留假绿。非 flip 帧的同步靠源码断言（pinBottomNow 在 flipped 块之外，每个 open 帧都调）。
 
 console.log('');
 if (errs.length) { fail++; console.log('  FAIL 页面报错: ' + errs.slice(0,3).join(' | ')); }

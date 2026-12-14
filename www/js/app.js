@@ -5102,6 +5102,19 @@ function scrollBottom() {
 }
 
 /**
+ * 0.5.9.33（R50）：同帧贴底 —— resize 这条路用。
+ * scrollBottom() 的 rAF 要等下一帧（探针：frame N gap 300 → N+1 gap 0）。
+ * 真机那一下是同步缩的（seq 只有 792/492 两个值）→ 晚一帧就是整整 300px。
+ * ⚠️ 别把 scrollBottom() 本体改成同步 —— 流式那边靠它的 rAF 去重。
+ */
+function pinBottomNow() {
+  const box = $('messages');
+  if (!box) return;
+  _progAt = performance.now();
+  box.scrollTop = box.scrollHeight;
+}
+
+/**
  * 输出中用的滚动：用户在看历史就不动他的位置。
  * 只有**正在上屏**的那几处该用它（逐字 / 逐条 / 老节奏贴条）；
  * 发送、切角色、重新渲染仍然是 scrollBottom() 强制到底 —— 那些是「他要看最新」，
@@ -5174,18 +5187,18 @@ function syncKeyboardViewport() {
   const kb = Math.max(0, _kbBaseH - h);
   root.style.setProperty('--keyboard', kb.toFixed(1) + 'px');
   const open = kb > 60;
-  // 0.5.9.32：每帧贴底 —— 不是只在 kb-open 翻转那一帧。
-  //   0.5.9.31 把它放在下面的 early-return 之后 → 只有翻转帧滚一次；键盘动画还在逐帧缩，
-  //   后面每帧就离底一点 → 「在最底下拉键盘时被顶半个字又回去」。
-  //   scrollBottom() 自己有 _scrollPending 防抖（rAF，一帧最多一次）；
-  //   _autoFollow 才动 —— 正在看历史的人不受影响。
-  if (open && _autoFollow) scrollBottom();
-  if (open === _kbWasOpen) return;
-  _kbWasOpen = open;
-  root.classList.toggle('kb-open', open);
-  // 审美三条的另两条在这里落地（display:none 那两条在 CSS 里）：
-  //  · 输入框上限：inputMaxPx() 在 kb-open 时返回 min(80, 原值) → syncInput 重算高度与 --input-max
-  try { syncInput(); } catch { /* 表单还没起好也不该把 resize 打断 */ }
+  // 0.5.9.32：每帧贴底（不是只在 kb-open 翻转那一帧）。
+  // 0.5.9.33：贴底改成**同帧同步** —— scrollBottom() 的 rAF 晚一帧（探针 gap 300）→ 弱化弹簧。
+  //   flip 帧要先 toggle + syncInput（它会改输入框高度 → 先滚会再开 gap），再 pin。
+  const flipped = open !== _kbWasOpen;
+  if (flipped) {
+    _kbWasOpen = open;
+    root.classList.toggle('kb-open', open);
+    // 审美三条的另两条在这里落地（display:none 那两条在 CSS 里）：
+    //  · 输入框上限：inputMaxPx() 在 kb-open 时返回 min(80, 原值) → syncInput 重算高度与 --input-max
+    try { syncInput(); } catch { /* 表单还没起好也不该把 resize 打断 */ }
+  }
+  if (open && _autoFollow) pinBottomNow();
 }
 function bindKeyboardViewport() {
   window.addEventListener('resize', syncKeyboardViewport);
@@ -24711,7 +24724,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.32';
+const WEB_VERSION_FALLBACK = '0.5.9.33';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

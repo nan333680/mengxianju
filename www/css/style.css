@@ -1130,7 +1130,18 @@ input + .hint-text{ margin-top:8px; }
   margin:4px 0 16px; flex-wrap:wrap;
 }
 /* 「年」框比「天」框窄：年不会超过 5 位数（上限 27398） */
-.day-input input.yr{ width:50px; padding:7px 4px; }
+/* ⚠️ 0.5.9.28 / Q3：下面这三条输入框规则必须带 !important，不是偷懒。
+   style.css:442 那条排除式 `input:not([type=checkbox]):not([type=radio])…`
+   （0.5.9.25 / d2155f7 引入）九层 :not 让它拿到特异性 **(0,9,1)**，
+   而这四条规则只有 (0,1,1) —— 于是 width / padding / font-size / border-radius
+   四条属性从 0.5.9.25 起【一条都没生效】，全被那条规则的 width:100% 等盖掉：
+     年框 50 → 102、天数框 68 → 102、时/分框 74 → 95，内距 4px → 13px，字号也变了。
+   后果就是用户报的那个：.clock-day 要 351px 而可用只有 270 → flex-wrap 拆三行；
+   .clock-time 里两个框各吃掉 95，'用当前时段' 只剩 52 宽 → 五字竖排撑到 105 高。
+   删掉任何一个 !important 都会立刻回到那个样子（e2e-clock-layout 会红）。
+   技术债：:442 那条 (0,9,1) 迟早要收拾（改成 :where() 把特异性降到 0），
+   但那要审计全仓所有 input 的局部样式，单独开单，不夹在 Q3 里。 */
+.day-input input.yr{ width:50px !important; padding:7px 4px !important; font-size:15px !important; border-radius:9px !important; }
 .clock-day b{ font-size:15px; color:var(--fg); min-width:76px; text-align:center; }
 /* 天数可以直接输入，不用点加减号点半天 */
 .day-input{ display:flex; align-items:center; gap:4px; font-size:15px; color:var(--fg); }
@@ -1140,19 +1151,23 @@ input + .hint-text{ margin-top:8px; }
   /* 62px 只装得下 5 位数；天数上限放宽到 7 位之后必须加宽，否则显示不全。
      v1.21.46：98px → 76px →（再收窄以让 ＋ 回到同一行）68px。
      68px 减掉左右各 4px 内距还剩 60px，7 位数（9999999）实测仍显示得下。 */
-  width:68px; padding:7px 4px; text-align:center;
-  background:var(--bg3); border:1px solid var(--line); border-radius:9px;
-  color:var(--fg); font-size:15px; font-family:inherit;
+  width:68px !important; padding:7px 4px !important; text-align:center;
+  background:var(--bg3); border:1px solid var(--line); border-radius:9px !important;
+  color:var(--fg); font-size:15px !important; font-family:inherit;
 }
 .day-input input:focus{ border-color:var(--pri); outline:none; }
 /* v1.21.46：原来这里还有一行「= 第 N 天」的换算提示（.clock-year-row / .clock-year-hint），
    需求删掉，DOM 与样式一并移除。 */.clock-hint{ font-size:12px !important; margin-bottom:14px !important; }
 /* 具体时间：时 : 分 + 一个"用当前时段"的快捷按钮 */
-.clock-time{ display:flex; align-items:center; gap:8px; }
+/* gap 8 → 6（0.5.9.28 / Q3）：日期框和时分框恢复原宽度之后，360px 下这一行要
+   73 + 8 + 4 + 8 + 73 + 8 + 97 = 271px，而 .modal-box 内容宽只有 270 —— 差 1px，
+   按钮里的「用当前时段」还会折成两行。三个 gap 各收 2px 正好省掉 6，393px 本来就够。
+   别改成 .clock-time{flex-wrap:wrap}：那会把按钮整个甩到第二行，观感又回到竖排那次。 */
+.clock-time{ display:flex; align-items:center; gap:6px; }
 .clock-time input{
-  width:74px; padding:9px 10px; text-align:center;
-  background:var(--bg3); border:1px solid var(--line); border-radius:9px;
-  color:var(--fg); font-size:14px; font-family:inherit;
+  width:74px !important; padding:9px 10px !important; text-align:center;
+  background:var(--bg3); border:1px solid var(--line); border-radius:9px !important;
+  color:var(--fg); font-size:14px !important; font-family:inherit;
 }
 .clock-time input:focus{ border-color:var(--pri); outline:none; }
 .clock-time b{ color:var(--fg2); }
@@ -1163,7 +1178,13 @@ input + .hint-text{ margin-top:8px; }
    人看到的是「点了 ✕ 没反应」。确认框必须永远在最上面，所以单独抬一层。 */
 #modal{ z-index:1300; }
 .modal{
-  position:fixed; inset:0; z-index:1200; padding:24px;
+  /* 顶部 / 底部要避让系统栏（0.5.9.28 / Q3）：index.html 是 viewport-fit=cover，
+     WebView 一直铺到状态栏下面。原来写死 24px，比状态栏矮，于是「剧情时间」标题和
+     系统的 13:05 落在同一行（用户截图）。--sat / --sab 在 :28-29 有定义、:104 有用例。
+     ⚠️ headless 里 env(safe-area-inset-*) 恒为 0px，量不出来，只能钉源码 ——
+     所以 e2e 断的是「这条规则里有 var(--sat)」，不是「量到 32px」。 */
+  position:fixed; inset:0; z-index:1200;
+  padding:calc(24px + var(--sat)) 24px calc(24px + var(--sab));
   background:rgba(0,0,0,.55);
   display:flex; align-items:center; justify-content:center;
   /* 横屏 / 矮屏下弹窗内容会高于视口（剧情时间那个尤其长）。

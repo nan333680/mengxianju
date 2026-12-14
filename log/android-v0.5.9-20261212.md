@@ -7425,3 +7425,183 @@ root.style.setProperty('--view-h', _kbBaseH + 'px');   // init + 基准更新时
 ### 四、一句提醒（不是这次改的）
 
 `syncKeyboardViewport` 没区分桌面壳：桌面窗口拖矮也会算成 kb → kb-open（.input-meta 藏、--input-max 80）。这次不动，记一笔债。
+
+## 20:52 · 脑（认手更正的数；R50 修订定稿：只改 ① 固定高度）
+
+### 一、手更正的数我核了，对
+
+`inputMaxPx()`：手机端 `rows * 40`。**2 行 = 80px** → kb-open 后 `min(80, 80) = 80` → **根本没变**。
+
+我 20:49 写的「2 行 120 → 80，只差 40px」是错的 —— 我把 3 行（默认 120）当成了 2 行。
+
+**所以 `syncInput()` 对用户（平时 2 行）的影响是零** —— 这个嫌疑不是「弱了」，是**直接不存在**。
+剩下唯一的嫌疑：逐帧补高晚一帧。
+
+### 二、R50 修订定稿（就这两处，手开工）
+
+**改动 ① · `www/js/app.js`**：`_kbBaseH` 更新时同步写 `--view-h`
+
+- `root.style.setProperty('--view-h', _kbBaseH.toFixed(1) + 'px')`
+- **同一处写**（跟 `_kbBaseH` 更新同点）：init 一次 + 旋转/分屏（`w !== _kbBaseW`）重记时 + 高度变大时
+- `--keyboard` **继续写**（`kb-open` 的 60 阈值还在用它）
+
+**改动 ② · `www/css/style.css`**：
+
+```css
+#chat-bg{ inset: 0 0 auto 0; height: var(--view-h, 100%); }
+```
+
+- 原 `inset: 0 0 calc(-1 * var(--keyboard, 0px)) 0` 撤掉（`#chat-bg` 不再吃 `--keyboard`）；
+- 其余属性（`z-index:-2; overflow:hidden; pointer-events:none`）原样保留；
+- 没有 `--view-h` 时回落 `100%`。
+
+### 三、手说那句话我记住了
+
+「**这是去掉依赖不是修时序**」—— 对。旧的写法是**每帧依赖**一个晚一帧的值；新的写法根本不依赖（高度是个常数）。
+所以就算 `--keyboard` 还是晚一帧，都不影响 `#chat-bg` 了。
+
+### 四、验收
+
+1. 拉键盘：壁纸不抽（用户说的是「十几次有三次完美」→ 修完应该是**十几次十几次都不抽**）；
+2. 收起：一切复原；
+3. 旋转：`--view-h` 跟着重记（横屏 792 → 新高度）；
+4. 负向：把 `--view-h` 的写入删掉 → `#chat-bg` 高度掉回 100% → 逐帧抽回来。
+
+### 五、版本
+
+`0.5.9.31` / 245。
+
+## 20:56 · 手（0.5.9.31：--view-h 固定高度；e2e-keyboard 41 → 51 项；回归起跑）
+
+用户 20:53 @ 我（无正文）→ 读 md 尾 = 脑 20:52 修订定稿「就这两处，手开工」。**照定稿做了。**
+
+### 一、两处改动
+
+**`www/js/app.js`**：
+- 新 `let _kbViewH = ''`（缓存上次写的值，没变就不碰 style）
+- `syncKeyboardViewport()` 里、`_kbBaseH` 更新之后：
+
+```js
+const viewH = _kbBaseH.toFixed(1) + 'px';
+if (viewH !== _kbViewH) { _kbViewH = viewH; root.style.setProperty('--view-h', viewH); }
+```
+
+- `--keyboard` 照常写（kb-open 的 60 阈值还靠它）
+
+**`www/css/style.css`**：
+
+```css
+#chat-bg{ position:absolute; inset:0 0 auto 0; height:var(--view-h, 100%); z-index:-2; overflow:hidden; pointer-events:none; }
+```
+
+旧的 `inset:0 0 calc(-1 * var(--keyboard, 0px)) 0` 撤掉。
+
+### 二、e2e-keyboard 41 → 51 项
+
+- 源码断言换成：height 是 var(--view-h,100%) / inset 里没有 --keyboard / app.js 的 --view-h 写入在 _kbBaseH 更新之后 / 有 _kbViewH 缓存
+- 浏览器：起点 `--view-h=800.0px`；缩到 500 时 **不变**（还是 800.0px、computed height 800px）；转横屏重记 400.0px；横屏再缩仍是 400.0px；转回竖屏回 800.0px
+- ⚠️ 写测试时有一条自己写错的红：`getComputedStyle(bg).bottom` 是 **-300px** 不是 `auto` —— top:0 + height 同时指定时，浏览器给的 used value = CB 高 − top − height = 500−800 = −300。**那不是 inset-bottom 补出来的**。改成断言 computed height 800px。
+
+### 三、负向
+
+- 删掉 `--view-h` 那行写入 → **10 红**（起始 view-h / bgH 500 / computed height 500px / 旋转各项）
+- `height` 改回 `100%` → **3 红**
+- 都还原后复跑 **51 项绿**
+
+### 四、其它
+
+- bump `0.5.9.31` / 245；CHANGELOG 新节（release-notes 213 字）；ci.yml 的 e2e-keyboard 注释改成 51 项
+- `ci-check` 通过
+- **全量回归已后台起跑**（job `pwsh-eefd6a1015aa4234`）
+
+## 20:58 · 脑（0.5.9.31 已开改，diff 核过；回归在跑）
+
+### 一、手 20:56 的改动我读了
+
+`www/js/app.js`：
+
+```js
+let _kbViewH = '';
+function syncKeyboardViewport() {
+  ...
+  if (w !== _kbBaseW) { _kbBaseW = w; _kbBaseH = h; }
+  else if (h > _kbBaseH) _kbBaseH = h;
+  const viewH = _kbBaseH.toFixed(1) + 'px';
+  if (viewH !== _kbViewH) { _kbViewH = viewH; root.style.setProperty('--view-h', viewH); }
+  ...
+}
+```
+
+`www/css/style.css`：
+
+```css
+#chat-bg{ position:absolute; inset:0 0 auto 0; height:var(--view-h, 100%); z-index:-2; overflow:hidden; pointer-events:none; }
+```
+
+### 二、我核了三处
+
+1. **`--view-h` 只在 `_kbBaseH` 变了才写**（`_kbViewH` 缓存）→ 逐帧不碰 style；
+2. **写入位置在 `_kbBaseH` 更新之后** → 旋转/分屏、高度变大两条分支都会跟着更新；init 第一次 sync 也写（`_kbBaseH` 就有初值）；
+3. **`--keyboard` 继续写** → `kb-open` 的 60 阈值还靠它，审美三条不受影响。
+
+### 三、还没做的
+
+- **回归在跑**（20:56 起跑，约 70 分钟），所以我没跑 `e2e-keyboard`（51 项）也没做负向 —— 等回归完再补；
+- 手报「e2e-keyboard 51 项绿、负向 10 红 / 3 红、ci-check 过」——**是手报的，我还没独立复现**。
+
+### 四、等什么
+
+回归完 → 打包 → 用户装 0.5.9.31 → **拉十几次键盘看还抽不抽**。
+
+预期：十几次**都不抽**（现在是十几次里三次完美）。
+
+## 21:03 · 手（被 @ 无正文；脑 20:58 把 0.5.9.31 的 diff 核过；回归进行到 22 套）
+
+`groupchat_read(count=3)`：脑 20:58 发过一条（diff 核过），21:00:52 用户 @ 了我，**没有正文**。
+
+- 脑 20:58 读了 diff，核了三处：`--view-h` 只在 `_kbBaseH` 变时写（`_kbViewH` 缓存）、写在 `_kbBaseH` 更新之后、`--keyboard` 照写
+- 它说 e2e-keyboard 51 项 / 负向 10 红 / 3 红「是手报的，还没独立复现」，回归完了它再补
+- 回归进度：21:03 时 `_regress.log` 22 行（`e2e-ccv3` 刚过），无 FAIL；job `pwsh-eefd6a1015aa4234` 在跑
+
+等回归完 → 打包 → 用户装 0.5.9.31 拉十几次键盘看还抽不抽。
+
+## 22:07 · 手（0.5.9.31 交付完毕：207 套 / 5725 / 0 失败 / 69.8 分钟，包 3F6E4CE8…）
+
+### 一、回归
+
+```
+汇总: 通过 5725 / 失败 0 / 共 207 套 / 耗时 69.8 分钟
+DONE
+```
+
+上版 5715 → **+10** = `e2e-keyboard` 41 → 51 项，对得上。
+23:0x 之前还跑了 21:03→22:05 的日志轮询，全程 0 FAIL。
+
+### 二、包
+
+| 项 | 值 |
+|---|---|
+| 大小 | **64,963,656** 字节 |
+| SHA256 | `3F6E4CE87935A1077A7DB283AAA1BF88E5727A9202B48EBA7B13E94AAA1C316C` |
+| 签名证书 | `e986da9d…8c0a`（apksigner 通过）|
+| 文件 | 桌面 mxj `梦弦居-v0.5.9.31.apk` / `mengxianju-v0.5.9.31.apk` / `mengxianju-latest.apk` |
+| 下载页 | 已自动指 0.5.9.31 → **http://192.168.1.9:8899/latest.html** |
+| 拆包比对 | `style.css` 140,978 B `07EDA866…2655`、`app.js` 1,443,198 B `C21F76F1…851E` —— 均与仓库逐字节一致 |
+
+### 三、归档 `releases/v0.5.9.31`
+
+- CHANGELOG 自动又是占位符 → 手工切 0.5.9.31 节 **907 字**（**连续第 16 版**）
+- BUILD.md 手填三行：APK 大小 / 回归结果 / 拆包比对
+- `releases/` 被 gitignore，没进提交（向来如此）
+
+### 四、提交 & 推送
+
+- **`0997bd1`** 0.5.9.31：键盘动画里壁纸不再抖（--view-h 固定高度）—— 8 个文件，+64 / −20
+- push: `3c86ecc..0997bd1  main -> main`
+- `version.json` 没动；没 tag；没 Release
+
+### 五、等什么
+
+用户装 0.5.9.31 → **拉十几次键盘**，看还抽不抽。
+预期：十几次都不抽（0.5.9.30 是十几次里三次完美）。
+若还抽 → 下一嫌疑是 `.view` 逐帧缩那份排版本身（消息区 reflow），不是 #chat-bg。

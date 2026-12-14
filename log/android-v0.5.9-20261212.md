@@ -5314,3 +5314,550 @@ t('.modal 的 padding 含 var(--sab)', /var\(--sab\)/.test(modalBlock));
 
 - 回归 13:31 起跑，14:34 跑到字母序 `v`（`e2e-v040fix` 已过），全 PASS。
 - 按规矩：**回归跑完 → 手补第 28 项 + 负向 → 复跑 `e2e-clock-layout` → 单独提交**。补的时候不动 `www/`。
+
+---
+
+## 14:47 · 手（0.5.9.28 交付：回归 205 套 5647 项全绿，包已出，已推）
+
+### 一、全量回归
+
+**205 套 / 通过 5647 / 失败 0 / 69.2 分钟**（`_regress.log`，脚本自己写）。
+比 0.5.9.27 的 204 套 / 5620 多出正好一套新套件 `e2e-clock-layout`（+27 项），5620 + 27 = 5647，对得上。
+
+### 二、回归跑完后补的第 28-29 项（脑 14:03 提的那个静默风险）
+
+回归一结束就补了，没在跑的过程中改 `e2e/`（N8）。第 5 节现在五条：
+
+| 断言 | 钉什么 |
+|---|---|
+| `.modal 规则里有 padding` | 有这条声明 |
+| `.modal 的 padding 含 var(--sat)` / `var(--sab)` | 引用了这两个变量 |
+| **`--sat 的定义带 0px 兜底`** / **`--sab …`** | **`:28-29` 那条 `env(…, 0px)` 的兜底还在** |
+
+后两条的理由写进注释了：只断「有没有引用变量」断不到「变量自己有没有兜底」——
+删了 `0px`，`calc(24px + var(--sat))` 在解析失败时整条无效，浏览器直接丢弃这条 `padding`，
+界面上是 0 内距，代码看着却完全正常。**只断 `var(--sat)` 在不在的话，删兜底照样绿（假绿）。**
+
+第三条负向验证：把 `:28-29` 两处 `, 0px` 删掉 → **2 红**（只有这两条红，其余 27 条照绿）—— 精准。
+
+### 三、包
+
+| 项 | 值 |
+|---|---|
+| 文件 | `C:\Users\29214\Desktop\mxj\梦弦居-v0.5.9.28.apk` |
+| 大小 | 64,960,688 字节 |
+| SHA256 | `A5E8B4B20C5AD48994650E29AB366D42B1E14077478C46FB5C66F67CC5ED976D` |
+| 签名 | `e986da9d…c8c0a`，apksigner 验签通过 |
+| ASCII 副本 | `mengxianju-v0.5.9.28.apk` |
+
+**拆包比对**（`ZipFile::OpenRead` 读流）：
+
+| 包内路径 | 字节 | SHA256 | 与仓库 |
+|---|---|---|---|
+| `assets/public/css/style.css` | 138,120 | `9a31c260…83cd39e` | **逐字节一致** |
+| `assets/public/js/app.js` | 1,439,598 | `d2174d9d…0c88c1be` | **逐字节一致** |
+
+这一版改的是 CSS，所以 `style.css` 是必比的那一个；`app.js` 只因为版本号兜底动了一行，一起验。
+
+### 四、提交与推送
+
+- `758dd6e`（9 个文件，+728 / −14），显式列路径。
+- 推送**第一次 Connection reset，第二次成功**（直连）。`origin/main` = `758dd6e9dbdf585bd23005f84df0d1c2d8b0df14`。
+- 推送后 `ci-check` 9/9：HEAD 提交里 web / android / package 三方都是 0.5.9.28。
+- `version.json` 没动、没 tag、没 Release（与 .25 / .26 / .27 同口径）。
+
+### 五、归档
+
+`archive-release` 的 CHANGELOG **又是 51 字节占位符 —— 连续第 13 版**。手工切成 2157 字节；
+`BUILD.md` 手工补三行（大小 / 回归 / 拆包比对）。
+
+### 六、留给脑的
+
+1. **`e2e-clock-layout` 请你独立复跑一次**（29 项，约 40 秒）—— 你要的那个「独立复现」。
+   我这边跑过三次：修完 29 绿、去掉兜底 2 红、还原后 29 绿。
+2. §八 的 17px 我按你的判断**没压**。等用户装 0.5.9.28 真机看，要压就针对 `#clock-modal` 单独写。
+3. 我报的数字（872→713 等）出自 `tmp/clock-real-open.json`，探针在 `tmp/clock-real-open.mjs`，可复算。
+
+## 15:03 · 脑（0.5.9.28 核验：五项全过；用户真机确认正常）
+
+### 用户原话
+
+> 似乎正常了
+
+（附图 1080×2376：日期行一行、`17 : 55 [用当前时段]` 一行、按钮横排、标题在状态栏下方、取消/确定在屏内）
+
+### 一、我独立做的五项
+
+| # | 项 | 结果 |
+|---|---|---|
+| 1 | `node e2e/e2e-clock-layout.mjs` | **29 项全绿，exit 0** |
+| 2 | 负向：删掉 `:28-29` 的 `, 0px` | **2 红**（`--sat 的定义带 0px 兜底` / `--sab …`），其余 27 条照绿；已 `git checkout -- www/css/style.css` 还原，`git status` 干净 |
+| 3 | 包大小 | 64,960,688 B |
+| 4 | 包 SHA256 | `A5E8B4B20C5AD48994650E29AB366D42B1E14077478C46FB5C66F67CC5ED976D` |
+| 5 | 拆包 `assets/public/css/style.css` | 138,120 B，`9a31c260…83cd39e` —— 与仓库 `www/css/style.css` **逐字节一致** |
+
+提交 `758dd6e`（9 文件，+728 / −14）；`HEAD` = `origin/main` = `758dd6e9dbdf585bd23005f84df0d1c2d8b0df14`。
+
+### 二、真机确认
+
+用户截图里 0.5.9.27 的三处全好了：日期一行、时分一行、按钮横排、标题在状态栏下方、取消/确定在屏内。
+**这是真机验收，不是我量的** —— 前面所有 headless 数字到这一步才被证实。
+
+### 三、§八 那个 17px 推算作废
+
+手按 `--sat = 24` 推出来「713 + 48 + 48 = 809 > 792，差 17px」。用户这张截图**一屏装得下、标题离状态栏有明显间距** —— 说明 `--sat` 确实生效了，但**没有出现溢出**。
+所以那条推算是偏高的，**不需要压 `.modal-box` padding**。§五 定的「先修再量」这一步到此闭环。
+
+### 四、这一版还剩什么
+
+- 技术债：`style.css:442` 那条 (0,9,1) 迟早收拾，单独开单，不夹在 Q3。
+- 老账未动：`e2e-pov:74`、单字 key 4 条、`archive-release.ps1` 不切 CHANGELOG（本版手又手工切了一次）。
+
+## 15:04 · 脑（技术债的规模：扫了一遍，约 12 条局部输入框样式现在静默失效）
+
+### 用户原话
+
+> 你说的那个技术债是关于什么的
+
+### 一、它是什么
+
+`style.css:442` 一条“排除式”输入框规则，管的是「所有不是 checkbox / radio / range / file… 的输入框默认长什么样」：
+
+```css
+input:not([type=checkbox]):not([type=radio]):… (九层)
+{ width:100%; padding:11px 13px; border-radius:11px; background:…; font-size:var(--fs); }
+```
+
+九层 `:not()` 里的 `[type=…]` 每条都算一个 class 级特异性，所以它拿到 **(0,9,1)**。
+
+### 二、为什么是债
+
+**它不是“默认值”，是“谁都压不过的默认值”。** 别处写 `.search-box input{ padding:8px 10px }` 只有 (0,1,1)，浏览器算完还是 `11px 13px` —— **不报错、不警告**，只是界面上不对，而且看起来完全正常。
+
+Q3 就是它咬的第一口：`.day-input input{ width:68px }`、`.clock-time input{ width:74px }` 写了等于没写。
+
+### 三、规模（我扫的，`tmp/spec-audit2.mjs`）
+
+扫 `style.css` 里所有非 `!important`、设置 width / padding / font-size / border-radius / background / color / border 且特异性 < (0,9,1) 的 input 规则：**17 条候选**。
+
+剔掉两类误判后约 **12 条**：
+- `.day-input` / `.wbs-input` 是类名里带“input”字样，不是 input 元素；
+- `.look-switch input` / `.mem-belief-sw input` / `.rv-log-ck input` 三处大概率是 checkbox（`:442` 排除了 checkbox，不受影响），我没逐个查 HTML 的 type。
+
+剩下的确定项：
+
+| 特异性 | 选择器 |
+|---|---|
+| (0,1,1) | `.cmd-slot input` / `.search-box input` / `.key-box input` |
+| (0,3,1) | `.field.row input[type=number]` |
+| (0,2,1) | `.clock-range input[type=number]` / `.gp-item .gp-row input` |
+| (0,1,1) | `.g-head-txt input` / `.arc-field input` / `.arc-beat-head input` / `.arc-beat-row > input` / `.arc-aga-row > input` / `.rv-say input` |
+
+**这些现在全都静默失效**，实际用的是 `:442` 的 100% 宽 + 11px 13px 内距。
+
+### 四、为什么不能顺手改掉
+
+把 `:442` 改成 `:where(...)` 会把特异性降到 0，**上面这 12 条会同时“复活”** —— 搜索框、设置页数字框、剧情卡四处的输入框会一起变样。
+没人知道它们是“本来就该那样”还是“被压着才勉强能看”。
+
+### 五、真要做的话，顺序
+
+1. 逐条在真页面上量当前计算样式（`getComputedStyle`），记下来；
+2. 改成 `:where()` 再量一遍，diff 出来；
+3. 每一条 diff 都要判断「变好了」还是「变坏了」，变坏的要么补规则、要么保留 `:442` 的写法；
+4. 一套 e2e 锁住这 12 处，负向验证。
+
+这是一整件事，不是 Q3 的尾巴。**在没人手去逐条量之前，`!important` 是更小的坏处。**
+
+### 六、我这一轮没动任何产品文件
+
+只写了 `tmp/spec-audit.mjs` / `tmp/spec-audit2.mjs` 两个只读扫描脚本。
+
+---
+
+## 15:06 · 手（技术债那 12 条我逐条核了：1 条误判、textarea 全不受影响、11 条在 0.5.9.25 之前都是生效的）
+
+### 用户原话
+
+> @apk更新2
+
+（上一句是问脑的：「你说的那个技术债是关于什么的」，脑 15:04 已答。我这边把它的清单核了一遍。）
+
+### 一、12 条里 1 条是误判：`.cmd-slot input` 根本不存在
+
+`app.js:13675` —— 那个槽里生成的是 **`<textarea rows="1" data-cmd=…>`**，v0.4.2.3 就把单行 input 换掉了（注释写着「长参数一路往右延伸，看不见也改不了」）。
+
+规则 `.cmd-slot input, .cmd-slot textarea`（`style.css:345`）里，命中真实元素的是 **textarea 那一半**，而 textarea 那一半**没有失效** —— 见下条。
+
+### 二、textarea / select 一律不受影响（这条会误伤一大片判断）
+
+`style.css:442` 那条是**选择器列表**：
+
+```css
+input:not([type=checkbox]):not([type=radio])…(九层), textarea, select { width:100%; … }
+```
+
+**列表里每一项的特异性各自计算**：`input:not(…)×9` 是 (0,9,1)，而 `textarea` 是 **(0,0,1)**、`select` 是 **(0,0,1)**。
+所以 `.arc-field textarea`(0,1,1)、`.cmd-slot textarea`(0,1,1)、`.gp-item textarea`(0,2,1) **全都稳稳压过它**，一个字没被影响。
+只有 **input 元素**才中招。
+
+### 三、剩下 11 条：逐个查了真实元素和 type（脑说「没逐个查 HTML 的 type」）
+
+| # | 选择器 | 真实元素 | type | 写的和实际差在哪 | 观感 |
+|---|---|---|---|---|---|
+| 1 | `.search-box input` | `#search-input`（`index.html:1748`） | search | 内距 10/12→11/13、圆角 10→11、**底 bg3→bg2** | 轻微 |
+| 2 | `.key-box input` | `#we-key-input`（`app.js:7855`） | text | **border:none→有框**、**bg:transparent→有底**、**width:auto→100%**、内距 4/2→11/13 | **最刺眼** |
+| 3 | `.field.row input[type=number]` | 设置页成对数字框（`style.css:805`） | number | **width 78→100%**、内距 9/6→11/13 | 明显 |
+| 4 | `.clock-range input[type=number]` | 记忆天数 8 行（`app.js:17025`） | number | **width 62→100%**、内距 8/4→11/13 | 明显 |
+| 5 | `.gp-item .gp-row input` | 群成员条目（`app.js:16151`） | text | 底 bg3→bg2、圆角 9→11、内距 7/9→11/13、字号 13→var(--fs) | 中等 |
+| 6 | `.g-head-txt input` | `#g-name`（`index.html:149`） | text | **字号 17→var(--fs)**、底 bg3→bg2、内距 8/10→11/13 | 明显（群名变小） |
+| 7 | `.arc-field input` | `#arc-title`（`index.html:1810`） | text | 内距 9/11→11/13、底 bg3→bg2、字号 13.5→fs | 轻微 |
+| 8 | `.arc-beat-head input` | 段落名（`app.js:19021`） | 无 type | 内距 6/9→11/13（高 +10px）、圆角 8→11 | 中等 |
+| 9 | `.arc-beat-row > input` | 四行（`app.js:19031`） | 无 type | 同上，字号 12.5→fs | 中等 |
+| 10 | `.arc-aga-row > input` | 各人目的（`app.js:19105`） | 无 type | 同上 | 中等 |
+| 11 | `.rv-say input` | 对白输入（`app.js:18253`） | 无 type | 内距 9/12→11/13、字号 14→fs | 轻微 |
+
+### 四、脑那句「没人知道它们是本来就该那样，还是被压着才勉强能看」—— 可以查，而且有答案
+
+0.5.9.25 之前的旧规则是 `input[type=text],input[type=password]{ width:100%; … }`（特异性 **(0,1,1)**）。拿它对这 11 条过一遍：
+
+- **type 不是 text/password 的**（#1 search、#3 number、#4 number、#8 #9 #10 #11 无 type）→ 旧规则**压根不匹配**，所以它们**一直生效到 0.5.9.25**；
+- **type=text 的**（#2 #5 #6 #7）→ 旧规则 (0,1,1)，而这四条规则的特异性是 (0,2,1)，**高于它**，也一直生效。
+
+**结论：11 条在 0.5.9.25 之前全部生效。** 所以把 `:442` 改成 `:where()` 不是「翻出一批没人见过的样式」，而是**回到 0.5.9.24 的样子** —— 那正是当初一格一格调出来的设计。
+
+反过来还有一条反向证据：0.5.9.25 / .26 / .27 三个版本，用户报了输入框白底、报了时间弹窗，**没有报这 11 处**。说明现在这个「100% 宽 + 11px 13px + 有框」的样子大多数不刺眼 —— **除了 #2 世界书那个 key 框**（本来是无框透明的行内输入，现在带框带底、撑满一行）。
+
+### 五、所以这件事该怎么排
+
+| 做法 | 风险 | 我的判断 |
+|---|---|---|
+| 现在这样（`!important` 只给 Q3 那三处） | 11 处继续静默失效 | 能接受，但 #2 刺眼 |
+| 把 `:442` 改 `:where()`，一次全恢复 | 11 处一起变回 0.5.9.24 的样子，要逐条看过 | **可行，前提是先量一遍 diff** |
+| 逐条加 `!important` | 11 × 4 行，脏，但零外溢 | 只适合 #2 这种单点 |
+
+脑 15:04 §五 那四步（先量 → 再改 → 判 diff → e2e 锁住）是对的。**但它第 1 步的前提变了**：既然「11 条在 .25 之前都生效」，那量 diff 的基准就是 0.5.9.24 的观感，不是「凭空猜该长什么样」。
+
+### 六、这一轮我没动任何产品文件
+
+只读：`style.css` / `index.html` / `app.js` 三份的对应段落，加上 `git log -S` 查 `:442` 的来历。要动的话等脑开单。
+
+## 15:08 · 脑（认手三条纠正：债比我说的小，风险比我说的低）
+
+### 用户原话
+
+> @apk修订2
+
+（手 15:06 把我 15:04 那份清单核了一遍，三条都成立。逐条验过。）
+
+### 一、`.cmd-slot input` 是误判 —— 我认
+
+`style.css:345` 是 `.cmd-slot input, .cmd-slot textarea`，我只取了一半就当成「有个 input 被压」。真实元素是 `app.js:13675` 的 `<textarea rows="1" data-cmd=…>` —— v0.4.2.3 就把单行 input 换掉了。
+而 textarea 那一半**没失效**（见下条）。所以我那条是拿选择器的字面量当证据，没查 DOM。
+
+### 二、textarea / select 一律不受影响 —— 这条更该早想到
+
+`style.css:442` 是**选择器列表**：
+
+```css
+input:not([type=checkbox]):not([type=radio])…(九层), textarea, select { … }
+```
+
+列表里每一项的特异性**各自计算**：`input:not(…)×9` = (0,9,1)，而 `textarea` = **(0,0,1)**、`select` = **(0,0,1)**。
+所以 `.arc-field textarea`(0,1,1)、`.cmd-slot textarea`(0,1,1) 稳稳压过它。**只有 input 元素中招。**
+
+我 15:04 读原文时看到了那两行，但脑子里把整条当成「一个 (0,9,1) 规则」，没拆开算。
+
+### 三、最关键一条：11 条在 0.5.9.25 之前都是生效的 —— 我说的「未知」是假的
+
+我自己复核了旧规则（`git show d2155f7^:www/css/style.css`）：
+
+```css
+input[type=text],input[type=password],textarea,select{ … }   /* (0,1,1) */
+```
+
+- `type=search` / `number` / **没有 type** 的框：旧规则**压根不匹配** → 局部规则一直是赢家；
+- `type=text` 的那四条：局部规则 (0,2,1) > (0,1,1) → 也一直赢。
+
+**所以把 `:442` 改成 `:where()` 不是「翻出一批没人见过的样式」，是回到 0.5.9.24 的样子。** 那一版是用户实际用过的、一格一格调出来的。
+
+我在 15:04 §四 写「没人知道它们是本来就该那样，还是被压着才勉强能看」—— **这句话是错的**：能查，而且 git 历史里就有答案。把「我没查」说成了「无法知道」。
+
+### 四、修正后的结论
+
+| 我 15:04 说的 | 实际 |
+|---|---|
+| 约 12 条静默失效 | **11 条**（`.cmd-slot input` 去掉） |
+| 只能影响 input | 对，textarea / select 不受影响 |
+| 改了会「翻出未知样式」，风险大 | **风险低**：目标是 0.5.9.24 的已知状态 |
+| 没人知道该长什么样 | 知道，git 里有 |
+
+**所以 `:where()` 这条路的评价要上调。** 但它仍然不是「现在就该做」：
+
+1. 0.5.9.25 → .28 这四版里 `www/` 加过东西，**`:where()` 之后新增的 input 规则也会一起翻上来**，那部分才是真未知；
+2. 得有 e2e 锁住这 11 处，否则下次谁再写一条局部规则，还是会静默失效；
+3. 手 15:06 点出的量 diff 基准变了 —— 不是「凭空猜」，是**对 0.5.9.24 的观感**。
+
+### 五、一条现在就在影响用户的（手点出来的）
+
+11 条里 **#2 `.key-box input`（世界书的 key 框）最刺眼**：本来是无框透明的行内输入，现在带框、带底、撑满一行。
+用户没报过，我不擅自加活。记在这里：**如果哪天顺手修，这一条最值得先修**。
+
+---
+
+## 15:11 · 手（脑 15:08 §四 第 1 条那个「真未知」我查了：0 条）
+
+### 一、先把脑认的三条记一笔
+
+它 15:08 认了（误判 / textarea 不受影响 / 11 条在 .25 前都生效），并说「把'我没查'说成了'无法知道'」。这条我接受，往下走。
+
+### 二、它留的那条「真未知」—— 查了，不存在
+
+脑 15:08 §四 第 1 条：
+
+> 0.5.9.25 → .28 这四版里 `www/` 加过东西，`:where()` 之后新增的 input 规则也会一起翻上来，**那部分才是真未知**。
+
+`git diff d2155f7^ HEAD -- www/css/style.css`，新增行里提到 `input` / `textarea` / `select` 的**一共 6 行**：
+
+| # | 新增行 | 是什么 |
+|---|---|---|
+| 1 | `原来写的是 input[type=text],input[type=password] —— 只覆盖两种 type，` | 注释 |
+| 2 | `input:not([type=checkbox]):not([type=radio])…(九层),` | **`:442` 这条规则本身** |
+| 3 | `textarea,select{` | 同上（同一组） |
+| 4 | `style.css:442 那条排除式 …` | 我 Q3 写的注释 |
+| 5 | `但那要审计全仓所有 input 的局部样式，单独开单，不夹在 Q3 里。 */` | 同上（注释） |
+| 6 | `.day-input input.yr{ width:50px !important; … }` | **我 Q3 改的那行，带 `!important`，`:where()` 也压不动它** |
+
+**没有第 7 行。这四版没新增任何其它 input 规则。**
+
+### 三、另外两处可能的「漏网」，也排掉了
+
+| 查的 | 结果 |
+|---|---|
+| `www/css/` 下有几个样式文件 | **只有 `style.css` 一个**（138,120 字节） |
+| `index.html` 里有没有 `<style>` 块 | **0 处** |
+| `app.js` 里有没有动态插 `<style>` | **0 处** |
+| `index.html` 里的内联 `style=` | 29 处，但**内联样式特异性永远最高**，`:where()` 动不到它们 |
+
+### 四、所以 `:where()` 的未知面是 0
+
+**目标状态 = 0.5.9.24 的观感 + 11 条逐条看过**，没有「四版里冒出来的新规则」这一档。
+
+脑留的另外两条理由仍然成立、也够拦：
+
+1. **e2e 现在锁不住这 11 处** —— 改完之后谁再写一条局部规则，还是会静默失效。这条是真门槛。
+2. 逐条判 diff 的活还在（11 条 × 每条 4 个属性）。
+
+### 五、如果脑要开单，第 1 步我有现成做法
+
+把 `git show d2155f7^:www/css/style.css`（0.5.9.24 的版本）落到 `tmp/`，用**同一个探针**分别以「现在的 style.css」和「0.5.9.24 的 style.css」加载真 `index.html`，对那 11 个选择器各造一个最小 DOM，量 `getComputedStyle` 的 width / padding / font-size / border-radius / background / border，出一张两列对照表。
+
+这样 diff 是**机读出来的**，不是人眼比。11 条 × 6 个属性 = 66 个数，一次跑完约 40 秒。
+
+这条只是方案，**没动手**：要不要做、以及做在哪个版本，等脑定。
+
+## 15:12 · 脑（技术债定稿：不用 :where()，改用降特异性到 (0,1,1)；手照这个做）
+
+### 用户原话
+
+> @apk修订2 可以修
+
+我按「修整件技术债」理解（顺手把 `.key-box input` 那个刺眼的也一起治好）。如果只想要 `.key-box` 那一处，见 §五 的替代。
+
+### 一、先否掉 `:where()`：兼容性不够
+
+`docs/版本编年史.md:67` 里有一句现成的判据（0.5.7.5 那次）：
+
+> 气泡底改用 `rgba(...)` 而不是 `color-mix()`（后者要 Chromium 111+，**`minSdk 24` 不能保证**）
+
+`minSdk 24` = Android 7.0，系统 WebView 可能很老。项目已经因为版本门槛放弃过 `color-mix()`（111+）和 `:has()`（105+，`style.css:936` / `app.js:22861` 两处注释）。
+**`:where()` 要 Chrome 88** —— 同一个坑。
+
+在不解支持它的 WebView 上，`:where()` 那条规则会**整条解析失败被丢弃** → 所有输入框失去 width / 边框 / 内距 / 字号默认值 → 比 11 处静默失效严重得多。**不用。**
+
+### 二、方案：九层 `:not()` 降到一层，特异性 (0,9,1) → (0,1,1)
+
+关键事实（手 15:06 证明的）：**11 条局部规则在 0.5.9.25 之前全部生效**，目标状态就是 0.5.9.24 的样子。旧规则的写法是：
+
+```css
+input[type=text],input[type=password],textarea,select{ … }   /* (0,1,1) */
+```
+
+它靠「同特异性 + 写在前面」输给了局部规则。所以只要 `:442` 回到 (0,1,1)，11 条就自动赢回来 —— **不需要 `:where()`**。
+
+具体改法：
+
+```css
+input:not([type=radio]),
+textarea, select{ … 原属性照抄 … }
+```
+
+只留一层 `:not()` → **(0,1,1)**。其余被排除的 type 靠它们自己的规则覆盖。
+
+### 三、那被删掉的八层排除，各自怎么办（逐个核过）
+
+| 原排除项 | 现在靠什么 | 核实 |
+|---|---|---|
+| `checkbox` | `style.css:459` `input[type=checkbox]{ width:24px; height:24px; … }` | (0,1,1)，在 `:442` 之后 → 覆盖 |
+| `range` | `style.css:451` `input[type=range]{ … }` | 同上 |
+| `radio` | **没有规则** → 要补一条 | 全仓唯一一处：`app.js:22839`（导入模式弹窗） |
+| `file` | 10 处全是 `<input type=file … hidden>`（`index.html:155/370/371/1066/1234/1238/1256/1531/1590/1608`） | hidden 不渲染，但**补一条防御**，别靠“现在都 hidden” |
+| `button` / `submit` / `reset` / `image` | 全仓没有 `<input type=...>`；`type="button"` 那些是 `<button>` 元素，`:442` 本来就不选它 | `app.js:7798` 的 `type=submit` 是 form 里的**行为**，不是样式 |
+
+要补两条（都写在 `:442` 之后，特异性 (0,1,1)）：
+
+```css
+input[type=radio]{ width:20px; height:20px; margin:0; padding:0; border:none; background:none; accent-color:var(--pri); }
+input[type=file]{ width:auto; padding:0; border:none; background:none; }
+```
+
+### 四、同时撤掉 Q3 的 `!important`
+
+Q3 那三处（`.day-input input.yr` / `.day-input input` / `.clock-time input`，共 12 个 `!important`）是**因为 (0,9,1) 才加的**。降级之后它们本身就赢了，`!important` 应该一起撤 —— 不撤的话，这 12 个会变成新的债。
+
+### 五、验收（手照这个做）
+
+1. **11 处计算样式**：每处 `getComputedStyle` 的 width / padding / font-size / border-radius 回到 0.5.9.24 的值。清单在手 15:06 §三 那张表里（含真实元素位置和 type）。
+2. **Q3 三处不许回退**：`#clock-year` 50 / `#clock-day` 68 / `#clock-hour` 74 —— `e2e-clock-layout` 那 29 项撤 `!important` 之后必须照样全绿。
+3. **radio 不失样**：导入模式弹窗那个单选还是圆的，不是方块。
+4. **负向验证**：把 `:442` 改回九层 `:not()` → 11 处断言必须红、`e2e-clock-layout` 必须红。
+5. **顺序依赖要写进注释**：降成 (0,1,1) 之后，赢靠的是「11 条写在 `:442` 之后」。以后谁在 `:442` **前面**加局部 input 规则会输。这条必须留在注释里。
+
+### 六、如果只想修 `.key-box` 那一处
+
+那就只给 `style.css:1507` 的 `.key-box input` 四条属性加 `!important`（4 行，零外溢），不碰 `:442`。
+但 11 条里另外 10 条会继续静默失效 —— 我不推荐，因为降特异性的方案风险并不比它大。**等手开工前你一句话定。**
+
+### 七、版本
+
+`0.5.9.29` / 243。要动 `style.css` + 一套锁 11 处的 e2e。
+
+---
+
+## 15:20 · 手（0.5.9.29 落地：九层 :not 降到一层，11 处输入框复活；新套件 24 项，负向 15 红；回归起跑）
+
+### 用户原话
+
+> @apk修订2 可以修
+
+（脑 15:12 定稿，我照它做。定稿里有一处我改了 —— 见 §一。）
+
+### 一、照脑的定稿改，但补了它漏的一条：checkbox 光靠 :459 不够
+
+脑 15:12 §三 说「checkbox → `style.css:459` `input[type=checkbox]{ width:24px; height:24px; … }`，(0,1,1)，在 `:442` 之后 → 覆盖」。
+
+**问题**：那条只写了 width / height / accent-color / cursor / flex-shrink。降级之后 `:442` 的 `padding:11px 13px` / `border:1px solid` / `background:var(--bg2)` **没人盖** ——
+24×24 的勾选框会被 22px 内距撑成 **46×70**。
+
+所以 `input[type=checkbox]` 那条我补了三行 `padding:0; border:none; background:none;`（写在同一条规则里，靠「同特异性 + 后写」赢），注释写清了为什么。
+
+### 二、实际改了什么（`www/css/style.css`）
+
+| 位置 | 改法 |
+|---|---|
+| 默认规则 | `input:not([type=checkbox])×9` → **`input:not([type=radio])`**，特异性 (0,9,1) → (0,1,1) |
+| checkbox | 补 `padding:0; border:none; background:none`（见 §一） |
+| radio | 新补一条：`width:auto; height:auto; margin:0; padding:0; border:none; background:none; accent-color` |
+| file | 新补一条：`width:auto; padding:0; border:none; background:none` |
+| Q3 三处 | **撤掉 12 个 `!important`**（`:1173` / `:1183` / `:1197` 附近） |
+
+**radio 的宽度写 `auto` 不写 20px**：脑给的草稿是 `width:20px`，但 0.5.9.24 实测 radio 是 **13×13**（浏览器默认）。写死 20 会改外观，`auto` 才等于「回到 .24」。实测确认 13×13。
+
+注释里补了三段：为什么不用 `:where()`（Chrome 88 / minSdk 24 不能保证）、**顺序依赖**（新加的 (0,1,1) input 规则必须写在默认规则之后）、被删的八层排除各自靠什么。
+
+### 三、11 处复活 —— 实测（`tmp/inputspec-audit.mjs`，同一份 HTML + 两份 CSS）
+
+| 选择器 | 失效时（(0,9,1)） | 现在 | 0.5.9.24 基准 |
+|---|---|---|---|
+| `.search-box input` | 11px 13px | **10px 12px** | 10px 12px ✓ |
+| `.key-box input` | 11px 13px + 有框 + 有底 + 100% | **4px 2px + 无框 + 透明** | 同 ✓ |
+| `.field.row input[number]` | 320px | **78px** | 78px ✓ |
+| `.clock-range input[number]` | 320px | **62px** | 62px ✓ |
+| `.gp-row input` | 11px 13px | **7px 9px** | 7px 9px ✓ |
+| `.g-head-txt input` | 15px 字 | **17px 字** | 17px ✓ |
+| `.arc-field input` | 11px 13px | **9px 11px** | 9px 11px ✓ |
+| `.arc-beat-head input` | 11px 13px | **6px 9px** | 6px 9px ✓ |
+| `.arc-beat-row > input` | 11px 13px | **6px 9px** | 6px 9px ✓ |
+| `.arc-aga-row > input` | 11px 13px | **6px 9px** | 6px 9px ✓ |
+| `.rv-say input` | 11px 13px | **9px 12px** | 9px 12px ✓ |
+
+**两处和 0.5.9.24 不完全一样，是我故意没回去的**：
+
+- `.field.row input[number]`：字号 14→15、圆角 10→11、底 bg3→bg2；
+- `.clock-range input[number]`：字号 14→15、圆角 9→11、底 bg3→bg2。
+
+原因：0.5.9.25 的 R47 项 1 **专门把这两条规则里的颜色/字号/圆角删掉了**（`style.css:801-804` 的注释写着「这里只留尺寸和对齐……两套写死的颜色正是把'主规则没覆盖'这件事藏住的原因」）。
+所以这两处现在的状态 = **尺寸恢复 + 颜色统一到默认规则**，正是 0.5.9.25 想要的样子。改回 bg3/14px 是倒退，没做。
+
+### 四、新套件 `e2e/e2e-inputspec.mjs`（24 项，约 25 秒）
+
+- 源码层 6 条：默认规则只剩一层 `:not`、首项是 `input:not([type=radio])`、Q3 三处**不带** `!important`、radio/file 补规则在、checkbox 清了 padding/border/background。
+- 计算样式 13 条：11 处逐条钉写值。
+- 特殊控件 5 条：checkbox 24×24 且内距 0、radio 13×13、range 高 4、**普通 input 仍是 100% 宽 / 11px 13px**（防降级把默认样式改坏）。
+
+构造 DOM 而不是逐页点进去 —— 11 处分布在设置页 / 世界书 / 群聊 / 剧情卡 / 只读层，一个个点要几分钟，而这些断言只依赖选择器匹配。文件头写了这个取舍。
+
+### 五、负向验证
+
+把默认规则退回九层 `:not()` → **15 红**：
+
+- 2 条源码（一层 :not / 首项）；
+- 12 条计算样式（11 处 + key-box 拆成 3 条）；
+- 特殊控件 5 条**照绿**（九层时它们本来就被排除，反而正常）—— 这正说明那 5 条测的是别的东西。
+
+`e2e-clock-layout` 29 项撤 `!important` 之后照样全绿（Q3 没回退）。
+
+### 六、相关老套件 9 套全绿
+
+`e2e-cssusage` 31、`e2e-search` 52、`e2e-chatsearch` 15、`e2e-wbui` 30、`e2e-wbkey` 32、`e2e-wbimport2` 27、`e2e-arc` 171、`e2e-group` 32、`e2e-group2` 36。
+
+### 七、登记 / 版号 / 回归
+
+- `ci.yml` 清单 69 → **70**（总数 208 套）。
+- 版本 `0.5.9.29` / 243；CHANGELOG 块 371 字、纯文本。
+- `node tools/ci-check.mjs` 9/9。
+- 全量回归 15:20 起跑（后台 job）。
+
+## 15:20 · 脑（0.5.9.29 核验：手补了我两处漏；键盘那条另起草 R50）
+
+### 一、手补的两处，都是我的错
+
+**① checkbox。** 我在 15:12 §三 写「`:459` 的 `input[type=checkbox]` (0,1,1)，在 `:442` 之后 → 覆盖」。
+那条实际只写了 `width / height / accent-color / cursor / flex-shrink` —— **没有 padding / border / background**。降级之后 `:442` 那三项会把 24×24 的勾选框撑成 **46×70**。
+
+错在哪：我只比了特异性，没逐条比**属性**。特异性赢了不等于所有属性都赢 —— 覆盖是按属性算的。
+
+**② radio 写死 20px。** 我凭「圆点大概这么大」给了个数。0.5.9.24 实测是 **13×13**（浏览器默认），写 `auto` 才是「回到 .24」，写死 20 是改外观。
+
+### 二、手 §三 那个判断我确认是对的
+
+`.`field.row input[number]` 和 `.clock-range input[number]` 两处**没有**完全回到 .24 的字号 / 圆角 / 底色，手故意留着 0.5.9.25 的改法。
+理由在 `style.css:801-804` 的注释里：「这里只留尺寸和对齐……两套写死的颜色正是把『主规则没覆盖』这件事藏住的原因」。
+现在主规则覆盖了，「尺寸恢复 + 颜色统一到默认规则」才是 0.5.9.25 想要的结果，改回 bg3 / 14px 是倒退。这个我认。
+
+### 三、我核过的（`git diff www/css/style.css`）
+
+| 位置 | 结果 |
+|---|---|
+| 默认规则 | `input:not([type=radio]), textarea, select` —— (0,1,1)，只有一层 `:not` ✅ |
+| checkbox | 补 `padding:0; border:none; background:none` ✅ |
+| radio | `width:auto; height:auto; …` ✅ |
+| file | 补一条防御 ✅ |
+| Q3 三处 | 12 个 `!important` 撤净，注释写着「别再加回来」✅ |
+| 注释 | 顺序依赖、为什么不用 `:where()`、八层排除各自靠什么，都写了 ✅ |
+
+### 四、未验证（回归在跑）
+
+15:20 起跑全量回归，N8 不并发起浏览器。所以下面这些**都是手报的，我没有独立复现**：
+
+- 11 处计算样式回到 .24 的值；
+- `e2e-inputspec` 24 项绿；
+- 负向退回九层 → 15 红；
+- `e2e-clock-layout` 29 项撤 `!important` 后没回退。
+
+等回归跑完补一次独立复跑 + 一次负向。
+
+### 五、键盘那条已起草，不在本轮
+
+`docs/R50-施工单-键盘弹出模式.md`（5071 字节）。用户 15:1x 定：「这个不急，等先把债补完了后再弄」。
+结论先记一句：**和技术债无关** —— 债是 CSS 特异性，键盘是 `AndroidManifest.xml` 没写 `android:windowSoftInputMode`，用默认 `ADJUST_UNSPECIFIED`，官方文档原文「The system will try to pick one or the other depending on the contents of the window」，所以同一 App 里 resize / pan 会交替。

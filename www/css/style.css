@@ -431,15 +431,28 @@ body{
 .field.row > span{ flex:1; }
 .field b{ color:var(--pri2); font-weight:600; }
 
-/* ⚠️ 这里是【排除式】，不是 type 白名单（0.5.9.25 / R47 项 1）。
-   原来写的是 input[type=text],input[type=password] —— 只覆盖两种 type，
-   其余（number / url / search / 压根没写 type 的）全靠零散补丁撑着：
-   R31 §四 踩过一次（三个没写 type 的输入框是白的），当时选了「补 type=text」的局部修法；
-   0.5.9.25 用户又报 s-ctx-budget（type=number）白底 —— 同一个坑换个 type 又来一次。
-   ⚠️ radio 必须在排除列表里：全仓唯一一个（导入模式弹窗那个单选）没有自己的样式，
-   不排它就会被这条规则套上 width:100% + 边框 + padding 11px，圆点被撑成方块。
-   button/submit/reset/image 现在一个都没有，写上是为了以后加的时候不用再想起这件事。 */
-input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]),
+/* ⚠️ 这里是【默认式】，不是 type 白名单（0.5.9.29 / 债修。0.5.9.25 起曾是九层排除式）。
+   ── 为什么从九层降到一层 ──
+   九层 `:not([type=…])` 每层都算一个属性级特异性，整条拿到 **(0,9,1)**，谁也压不过。
+   于是全仓 11 条局部输入框规则（`.key-box input` / `.search-box input` /
+   `.field.row input[type=number]` / `.clock-range input[type=number]` / `.arc-field input` …）
+   从 0.5.9.25 起**全部静默失效**：写了 width:68px 算出来还是 100%，不报错、不警告，
+   界面上看着又像「本来就这样」。降到 (0,1,1) 之后它们重新生效，目标状态就是
+   0.5.9.24 的样子 —— 那一版是用户实际用过的。
+   ⚠️ **顺序依赖**：赢靠的是「局部规则写在本规则【之后】」。以后谁在本规则【前面】
+      加一条 (0,1,1) 的 input 规则，会静默输给这里。新规则请一律往下写。
+   ⚠️ 为什么不用 `:where()`（那样能降到 0，更彻底）：`:where()` 要 Chrome 88，
+      minSdk 24（Android 7）的系统 WebView 不能保证 —— 不支持时整条规则被丢弃，
+      所有输入框连默认样式都没有，比 11 处静默失效严重得多。项目因为同样的门槛
+      已经放弃过 `color-mix()`（Chromium 111+）和 `:has()`（105+）。
+   ── 被删掉的八层排除，现在各自靠什么 ──
+   checkbox → `input[type=checkbox]`（下方，同特异性靠后写赢）+ 显式清 padding/border/background
+   range    → `input[type=range]`（下方，自己写了 padding:0 / border:none）
+   radio    → 下面补的一条（全仓唯一一处：app.js:22839 导入模式弹窗）
+   file     → 下面补的一条（10 处全是 hidden，补只为防御）
+   button / submit / reset / image → 全仓没有这些 input 元素（type="button" 那些是 button 元素，
+      本规则只选 input 元素，选不到它们）。 */
+input:not([type=radio]),
 textarea,select{
   width:100%; background:var(--bg2); border:1px solid var(--line);
   border-radius:11px; color:var(--fg); padding:11px 13px;
@@ -458,7 +471,21 @@ input[type=range]::-webkit-slider-thumb{
 }
 input[type=checkbox]{
   width:24px; height:24px; accent-color:var(--pri); cursor:pointer; flex-shrink:0;
+  /* 0.5.9.29：上面那条降成 (0,1,1) 之后，本规则靠「同特异性 + 写在后面」赢；
+     但 width/height 赢不代表别的都赢 —— padding / border / background 这三项没人盖，
+     24px 的勾选框会被 11px 13px 内距撑成 46×70。必须显式清掉。
+     （border-radius 故意不写：原生 checkbox 不渲染它。） */
+  padding:0; border:none; background:none;
 }
+/* 这两个 type 在 0.5.9.25 之前被排除式挡在外面（用浏览器默认样式），现在挡不住了，
+   得自己写清楚，否则圆点 / 文件框会被套上 100% 宽 + 1px 边框 + 11px 13px 内距。
+   radio 全仓唯一一处（app.js:22839 导入模式弹窗）；file 10 处全是 hidden。 */
+input[type=radio]{
+  /* 尺寸写 auto = 交回浏览器默认（0.5.9.24 实测 13×13）。写死 20px 会改外观，
+     但什么都不写又会被上面那条的 width:100% 撑满。 */
+  width:auto; height:auto; margin:0; padding:0; border:none; background:none; accent-color:var(--pri);
+}
+input[type=file]{ width:auto; padding:0; border:none; background:none; }
 
 .group{
   background:var(--bg2); border-radius:15px; padding:16px 15px 4px;
@@ -1130,18 +1157,15 @@ input + .hint-text{ margin-top:8px; }
   margin:4px 0 16px; flex-wrap:wrap;
 }
 /* 「年」框比「天」框窄：年不会超过 5 位数（上限 27398） */
-/* ⚠️ 0.5.9.28 / Q3：下面这三条输入框规则必须带 !important，不是偷懒。
-   style.css:442 那条排除式 `input:not([type=checkbox]):not([type=radio])…`
-   （0.5.9.25 / d2155f7 引入）九层 :not 让它拿到特异性 **(0,9,1)**，
-   而这四条规则只有 (0,1,1) —— 于是 width / padding / font-size / border-radius
-   四条属性从 0.5.9.25 起【一条都没生效】，全被那条规则的 width:100% 等盖掉：
-     年框 50 → 102、天数框 68 → 102、时/分框 74 → 95，内距 4px → 13px，字号也变了。
-   后果就是用户报的那个：.clock-day 要 351px 而可用只有 270 → flex-wrap 拆三行；
-   .clock-time 里两个框各吃掉 95，'用当前时段' 只剩 52 宽 → 五字竖排撑到 105 高。
-   删掉任何一个 !important 都会立刻回到那个样子（e2e-clock-layout 会红）。
-   技术债：:442 那条 (0,9,1) 迟早要收拾（改成 :where() 把特异性降到 0），
-   但那要审计全仓所有 input 的局部样式，单独开单，不夹在 Q3 里。 */
-.day-input input.yr{ width:50px !important; padding:7px 4px !important; font-size:15px !important; border-radius:9px !important; }
+/* 下面这三条输入框规则的历史（0.5.9.28 / Q3）：
+   当时它们**必须**带 !important —— style.css:442 那条排除式（0.5.9.25 / d2155f7）
+   九层 :not 拿到 (0,9,1)，把这里的 width / padding / font-size / border-radius
+   全盖掉了：年框 50→102、天数框 68→102、时/分框 74→95，界面上就是日期行拆成三行、
+   「用当前时段」五个字竖排、整行撑到 105 高、弹窗比屏幕还高。
+   0.5.9.29 把 :442 降成 (0,1,1) 之后，这三条靠「同特异性 + 写在其后」自然赢，
+   所以 !important 已经撤掉 —— **别再加回来**：加了就是新的、没人能覆盖的债。
+   ⚠️ 前提是这三条留在 :442【之后】（现在在 1100+ 行，没问题）。 */
+.day-input input.yr{ width:50px; padding:7px 4px; font-size:15px; border-radius:9px; }
 .clock-day b{ font-size:15px; color:var(--fg); min-width:76px; text-align:center; }
 /* 天数可以直接输入，不用点加减号点半天 */
 .day-input{ display:flex; align-items:center; gap:4px; font-size:15px; color:var(--fg); }
@@ -1151,9 +1175,9 @@ input + .hint-text{ margin-top:8px; }
   /* 62px 只装得下 5 位数；天数上限放宽到 7 位之后必须加宽，否则显示不全。
      v1.21.46：98px → 76px →（再收窄以让 ＋ 回到同一行）68px。
      68px 减掉左右各 4px 内距还剩 60px，7 位数（9999999）实测仍显示得下。 */
-  width:68px !important; padding:7px 4px !important; text-align:center;
-  background:var(--bg3); border:1px solid var(--line); border-radius:9px !important;
-  color:var(--fg); font-size:15px !important; font-family:inherit;
+  width:68px; padding:7px 4px; text-align:center;
+  background:var(--bg3); border:1px solid var(--line); border-radius:9px;
+  color:var(--fg); font-size:15px; font-family:inherit;
 }
 .day-input input:focus{ border-color:var(--pri); outline:none; }
 /* v1.21.46：原来这里还有一行「= 第 N 天」的换算提示（.clock-year-row / .clock-year-hint），
@@ -1165,9 +1189,9 @@ input + .hint-text{ margin-top:8px; }
    别改成 .clock-time{flex-wrap:wrap}：那会把按钮整个甩到第二行，观感又回到竖排那次。 */
 .clock-time{ display:flex; align-items:center; gap:6px; }
 .clock-time input{
-  width:74px !important; padding:9px 10px !important; text-align:center;
-  background:var(--bg3); border:1px solid var(--line); border-radius:9px !important;
-  color:var(--fg); font-size:14px !important; font-family:inherit;
+  width:74px; padding:9px 10px; text-align:center;
+  background:var(--bg3); border:1px solid var(--line); border-radius:9px;
+  color:var(--fg); font-size:14px; font-family:inherit;
 }
 .clock-time input:focus{ border-color:var(--pri); outline:none; }
 .clock-time b{ color:var(--fg2); }

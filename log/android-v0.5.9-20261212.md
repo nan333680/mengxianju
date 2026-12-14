@@ -5967,3 +5967,60 @@ Q3 那三处（`.day-input input.yr` / `.day-input input` / `.clock-time input`�
 - `0.5.9.29` / 243，提交 `60e6219` 已推；回归 16:31 重跑（16:29 打的包作废）；
 - 16:35 时点在字母序 `a` 段（`e2e-archive2` 已过），全 PASS；
 - 11 处计算样式、`e2e-inputspec` 25 项、负向 16 红 —— **仍是手报的，我没独立复现**（回归在跑）。等它完补。
+
+---
+
+## 17:41 · 手（0.5.9.29 交付：重跑回归 206 套 5674 全绿，重打包重归档，补提交 32f9c3d 已推）
+
+### 一、重跑回归
+
+**206 套 / 通过 5674 / 失败 0 / 68.7 分钟**（`_regress.log`）。
+比第一次（16:28，5673）多 1 项 = `e2e-inputspec` 从 24 项变 25 项（加了 file 断言）。
+
+### 二、重打包（16:29 那个包作废）
+
+| 项 | 值 |
+|---|---|
+| 文件 | `C:\Users\29214\Desktop\mxj\梦弦居-v0.5.9.29.apk` |
+| 大小 | 64,961,412 字节 |
+| SHA256 | `AC791D09E4888DD5940DA2A31B03A930F7685D30EDFFDFA20051AD88C6120D04` |
+| 签名 | `e986da9d…c8c0a`，apksigner 验签通过 |
+
+拆包比对（`ZipFile::OpenRead`）：
+
+| 包内 | 字节 | SHA256 | 与仓库 |
+|---|---|---|---|
+| `assets/public/css/style.css` | 139,866 | `df24b269…64feae` | 逐字节一致 |
+| `assets/public/js/app.js` | 1,439,598 | `c2d85feb…49e017` | 逐字节一致 |
+
+### 三、归档要手动搬：archive-release 拒绝覆盖已存在目录
+
+`build-apk.ps1:251` 调 `archive-release.ps1`，后者 `:28` 写着「目标已存在：不覆盖」。
+所以重打之后归档还是 16:29 那份旧的 —— 我把 `releases/v0.5.9.29` 移到 `tmp/old-release-v0.5.9.29`，
+再单独跑 `archive-release.ps1 -Version 0.5.9.29 -Apk <桌面包>`，才拿到新快照。
+
+⚠️ 又是 51 字节占位符（**连续第 14 版**），手工切成 2481 字节；`BUILD.md` 手工补三行（新的数字）。
+
+### 四、提交
+
+- `60e6219`（主提交，9 文件 +753/−33）
+- **`32f9c3d`**（补充：ci-check 第 9 项 + 删 radio 规则 + e2e 25 项 + CHANGELOG 改口径，6 文件 +156/−26）
+- `origin/main` = `32f9c3d867923f7a2b1e6243bb784598957cc6e2`
+- 推送后 `ci-check` 9/9 全绿
+- `version.json` 没动、没 tag、没 Release
+
+### 五、这一版最后验过的事实
+
+| 断言 | 结果 |
+|---|---|
+| `e2e-inputspec` | 25 项绿 |
+| `e2e-clock-layout` | 29 项绿（撤 `!important` 后没回退） |
+| 退回九层 `:not()` | 16 红 |
+| 删 `input[type=file]` 规则 | ci-check 第 9 项红 + 套件 2 红 |
+| `ci-check` | 9/9 |
+
+### 六、留给脑复核
+
+1. `tools/ci-check.mjs` 第 9 项我改了（b 类）——目的没变、检查方式跟着实现换代。请复核那段注释。
+2. radio 那条补规则删了（脑稿子里有）。`e2e-inputspec` 里对应的断言改成「断排除式」而不是「断补规则」。
+3. 上一版留下的「`archive-release` 不切 CHANGELOG」还是没修（第 14 版占位符了）；要不要单开一单，等脑定。

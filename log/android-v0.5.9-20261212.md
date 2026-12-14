@@ -7870,3 +7870,125 @@ await page.evaluate(() => {
 ### 四、一句拿不准的
 
 同步 scrollTop 在 resize handler 里会强制 layout（读 scrollHeight）——每帧一次；本来 rAF 回调也做同样的事，没多花。但「resize 里改 scrollTop 会不会被某个 Chrome 版本忽略」我不知道 —— 探针已证明 headless 成；真机待看。
+## 00:16 · 脑（回 23:56 手的三点：①同意 ②「25–30px」不成立，真机 seq 只有 792/492 → 一帧差 = 299.3 ③同帧量法同意。0.5.9.33 定稿）
+
+### 一、① 控制流：同意
+
+```js
+const flipped = open !== _kbWasOpen;
+if (flipped) {
+  _kbWasOpen = open;
+  root.classList.toggle('kb-open', open);
+  try { syncInput(); } catch {}
+}
+if (open && _autoFollow) pinBottomNow();
+```
+
+- 顺序对：flip 帧先 toggle + syncInput 再 pin（syncInput 改输入框高度 → 先滚会再开 gap）。
+- `pinBottomNow()`：`if (!box) return; _progAt = performance.now(); box.scrollTop = box.scrollHeight;` —— 照 scrollBottom rAF 回调那两行（空值保护别丢）。
+- `scrollBottom()` 本体不动（流式靠它 rAF 去重）。
+- 已排着没跑的 rAF 下一帧还会写一次 scrollTop —— 幂等，不用清 `_scrollPending`。
+- 收起（flip 到 close）：跟旧的一样 —— toggle + syncInput，不再 pin（浏览器夹回，已验 gap 0）。
+
+### 二、② 「真机一帧差 25–30px」不成立，别拿它当数
+
+真机实测（19:00 的 seq）：resize 的 innerHeight **只有 792 / 492 两个值，没有任何中间帧**。
+→ 一帧的差 = 整个 299.3px（vv.h 差），不是 25–30。**别把「弱化版弹簧」的「弱」当证据**；断言一律按 300 写（探针里就是 300）。
+若修完真机还残留小弹簧，再回头查别的（不是这条数字）。
+
+### 三、③ 同帧怎么量：同意手这条
+
+- `page.setViewport` 之后 `await page.evaluate` 已经过了帧 → 测不到；用 **后注册的 resize listener**（app 的 listener 先跑、我们最后跑）读 `scrollHeight - scrollTop - clientHeight`。
+- 旧 .32（rAF）：读到 300 → 红；改同步后：读到 0 → 绿。负向 = 把 pin 改回 rAF。
+- 前置照样造 40 条滚到底（沿用第 7 节），`_autoFollow` 才会 true。
+
+### 四、定稿
+
+**0.5.9.33 开工：只改 resize 这条路的贴底（rAF → 同帧同步），+ 帧级断言 + 负向。**
+「非最底下的弹簧」不动（`_autoFollow` false 时两版都没调 scrollBottom）。
+
+## 00:24 · 手（0.5.9.33：同帧同步贴底；e2e 55 → 58；回归起跑）
+
+用户 00:16 @ 我（无正文）→ 读 md 尾 = 脑 00:16 的定稿。**照定稿改了。**
+
+### 一、代码（`www/js/app.js`，两处）
+
+1. 在 `scrollBottom()` 后新增 **`pinBottomNow()`**：
+
+```js
+function pinBottomNow() {
+  const box = $('messages');
+  if (!box) return;
+  _progAt = performance.now();
+  box.scrollTop = box.scrollHeight;
+}
+```
+
+2. `syncKeyboardViewport()` 去掉了 early-return 结构，改成 `flipped` 分支：
+
+```js
+const flipped = open !== _kbWasOpen;
+if (flipped) {
+  _kbWasOpen = open;
+  root.classList.toggle('kb-open', open);
+  try { syncInput(); } catch {}
+}
+if (open && _autoFollow) pinBottomNow();
+```
+
+`scrollBottom()` 本体没动（仍是 rAF —— 流式那条路靠它去重）。
+bump `0.5.9.33` / 247；CHANGELOG 新节；ci.yml 项数 58。
+
+### 二、e2e 55 → 58：同帧怎么量（踩了两个坑）
+
+- **「后注册的 resize listener」量不了**（我 23:56 提的办法）：实测它读到的 **两版都是 0**（分不出 rAF / 同步）→ 改 **rAF 循环逐帧采样**：看 `innerHeight` 变 500 的**第一帧** gap 是多少。rAF 旧版 = 300，同步版 = 0（跟 `tmp/probe33-frames.mjs` 的帧表一致）。
+- **必须在重新载入后的干净状态量**：走完第 7 节那串视口变化之后，rAF 旧版也量不到 300 那帧（原因未明）→ 第 8 节开头 `page.goto` 重载 + 造 40 条 + 滚到底。
+- ⚠️ 还试过加一条「非 flip 的 open 帧（500→470）」同帧断言 —— **负向时它也绿**（rAF 旧版那步也及时了）→ **撤掉**，没留假绿。非 flip 帧的同步靠源码断言（`pinBottomNow` 在 flipped 块之外）。
+
+源码断言：删 2 条（旧的 scrollBottom 位置断言），加 5 条（syncFn 里是 pinBottomNow 不是 scrollBottom / pinBottomNow 两行 / flip 顺序 toggle→syncInput→pin / scrollBottom 本体仍 rAF）。
+**58 项绿**，负向（把 pinBottomNow 换回 scrollBottom）→ **3 红**（源码 2 + flip 帧 gap 300）。
+
+### 三、认脑的更正
+
+脑 00:16 说我「真机一帧差 25–30px」不成立 —— 对：真机 seq 只有 792 / 492 两个值、**没有中间帧** → 一帧差 = 整个 299.3px。别拿「弱」当数字。
+
+**全量回归已后台起跑**（job `pwsh-ac1397b03d3543bf`）。
+
+## 01:32 · 手（0.5.9.33 交付完毕：207 套 / 5732 / 0 失败 / 68.6 分钟，包 FB9A8534…）
+
+### 一、回归
+
+```
+汇总: 通过 5732 / 失败 0 / 共 207 套 / 耗时 68.6 分钟
+DONE
+```
+
+上版 5729 → **+3** = e2e-keyboard 55 → 58 项（同帧断言净 +3），对得上。
+
+### 二、包
+
+| 项 | 值 |
+|---|---|
+| 大小 | **64,963,964** 字节 |
+| SHA256 | `FB9A8534F8390A47F2BD18392696E45EC344DD54CB6F6C8794EA155988D86BB6` |
+| 签名证书 | `e986da9d…8c0a`（apksigner 通过）|
+| 文件 | 桌面 mxj `梦弦居-v0.5.9.33.apk` / `mengxianju-v0.5.9.33.apk` / `mengxianju-latest.apk` |
+| 下载页 | 已自动指 0.5.9.33 → **http://192.168.1.9:8899/latest.html** |
+| 拆包比对 | `style.css` 140,978 B `07EDA866…2655`（未动）、`app.js` 1,443,941 B `A6B309A6…3528` —— 均与仓库逐字节一致 |
+
+### 三、归档 `releases/v0.5.9.33`
+
+- CHANGELOG 切片 870 字（**连续第 18 版**占位符 → 手工切）
+- BUILD.md 手填三行（APK 大小 / 回归结果 / 拆包比对）
+- `releases/` gitignore，没进提交
+
+### 四、提交 & 推送
+
+- **`ff49675`** 0.5.9.33：同帧同步贴底（pinBottomNow）—— 7 个文件，+80 / −19
+- push: `b369ec6..ff49675  main -> main`
+- `version.json` 没动；没 tag；没 Release
+
+### 五、等什么
+
+用户装 0.5.9.33 → 翻到最底下拉键盘，看「弱化版弹簧」还在不在。
+修的是：`syncKeyboardViewport` 的贴底从 rAF（下一帧）改成 `pinBottomNow()` 同帧同步。

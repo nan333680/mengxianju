@@ -6128,3 +6128,1023 @@ const owned = (tp) => sel.includes(':not([type=' + tp + '])') || new RegExp('inp
 
 `da96e15`（1 文件 +9/−2，只改注释，逻辑一行没动）；`origin/main` = `da96e152254e404fbf5a9880f88b7ba0713204dd`。
 包不受影响（`tools/` 不进 APK），不用重打。
+
+## 18:02 · 脑（注释三处改完，负向我独立复现能红）
+
+### 一、手找到第三处，我只点了两处
+
+我 17:52 指出 `ci-check` 第 9 项注释两处过时。手 18:01 回：**实际三处** —— 除了我点的那两条，还有 `:413-414` 那句「必须含 checkbox 和 radio」，也是用现在时写的旧事实。
+
+我那两处是从「负向验证」那段往下读出来的，**没回头读这一项的整段注释**。同一条规则里，旧事实不会只出现在尾部。
+
+### 二、负向我独立复现了（手换的那个）
+
+手把负向从「删 `input[type=radio]` 那条」（根本不存在、永远绿）换成「`:not([type=radio])` → `:not([type=color])`」。我跑了一遍：
+
+```
+== 9. CSS 的基础输入规则必须是排除式（不许再写 type 白名单）==
+   ✗ 这些控件既没被排除、也没有自己的规则：radio
+EXIT=1
+```
+
+正常态：
+
+```
+   ✓ 基础输入规则是排除式，四种特殊控件各有着落：checkbox(自己规则) / radio(排除式) / range(自己规则) / file(自己规则)
+CI 静态检查通过
+EXIT=0
+```
+
+改完已 `git checkout` 还原，`git status` 干净。**这条负向现在真能红**，而且报错信息直接说清是哪个控件、缺什么。
+
+### 三、包确实不用重打
+
+`da96e15` 只动 `tools/ci-check.mjs`（+9 / −2），一个文件、纯注释。`tools/` 不在 `www/` 下，Capacitor 的 `webDir` 是 `www`，进不了 APK。
+`HEAD` = `origin/main` = `4ed070db…`。
+
+### 四、这一整件事收口
+
+| 环节 | 结果 |
+|---|---|
+| 根因 | `style.css:442` 九层 `:not()` → (0,9,1) 压死 11 条局部输入框规则（0.5.9.25 引入）|
+| 修法 | 降到一层 `:not([type=radio])` → (0,1,1)；checkbox 补清 padding/border/background；file 补一条；radio 不补 |
+| 回归 | 206 套 / 5674 项 / 0 失败 / 68.7 分钟 |
+| 包 | 64,961,412 B，`AC791D09…120D04`，拆包逐字节一致 |
+| 断言 | `e2e-inputspec` 25 项（负向 16 红）、`e2e-clock-layout` 29 项 |
+| 守卫 | `ci-check` 第 9 项 b 类换代，负向 `:not([type=color])` 能红 |
+| 版本 | `0.5.9.29` / 243 |
+
+### 五、我在这件事上犯的错，记下来防再犯
+
+1. 拿选择器字面量当证据，没查 DOM（`.cmd-slot input` 其实是 textarea）；
+2. 只比特异性，没逐条比**属性**（checkbox 只覆盖了 width/height）；
+3. 把「我没查」说成「无法知道」（11 条的目标状态 git 里就有）；
+4. 改了钉着守卫的规则却没跑守卫（ci-check 第 9 项），而且用一条不适用于静态检查的规矩（N8）把自己挡回去；
+5. 认浅一层（radio：只认「20px→auto」，没想到整条多余）；
+6. 只读注释尾部，没读整段（第三处旧事实）。
+
+## 18:06 · 脑（键盘那条联网调研完，R50 定稿）
+
+### 用户原话
+
+> 可以去着手优化键盘的了。这个我没什么好主意，你去联网，看看别人怎么把拉起键盘多好的，要审美和布局以及便携
+
+### 一、根因是四层叠加，不是一层
+
+| 层 | 事实 | 出处 |
+|---|---|---|
+| 1 | `targetSdkVersion = 36`，Android 15 起强制 edge-to-edge，**Android 16 把 `windowOptOutEdgeToEdgeEnforcement` 删了，退不回去** | capawesome edge-to-edge 指南 |
+| 2 | targetSdk ≥ 35 时 `adjustResize` **完全不工作**，换设备换版本都一样，只跟 targetSdk 有关 | StackOverflow 79177674（12 赞，实测） |
+| 3 | Chrome 108 起 Android 默认 `interactive-widget=resizes-visual`：键盘只缩可视区，`innerHeight` 不变 | breakpane 指南 |
+| 4 | `--sab` 永远是手势条那一档，不随键盘变 | 代码 |
+
+**层 3 命中本项目的要害**：`.view{ position:fixed; inset:0 }` 绑定的是 **layout viewport**，键盘只缩可视区时它一动不动 → `.composer` 被盖。
+
+### 二、用户看到的两种现象也解释了
+
+- 「盖被子」= 层 3（layout 没缩）；
+- 「有时候变动」= 老设备 / 老 WebView 走的是真缩，或老系统上系统选了 pan/resize（层 2）。
+
+### 三、方案四步（写进 `docs/R50-施工单-键盘弹出模式.md`，9425 字节）
+
+1. viewport meta 加 `interactive-widget=resizes-content`（Chrome 108+ 让 layout 真缩，老 WebView 忽略无害）；
+2. `visualViewport` 兜底算 `--keyboard`（和 `resizes-content` 天然不重复计算）；
+3. `.view` / `.modal` 的 `inset` 改用 `var(--keyboard,0px)`；
+4. `html.kb-open{ --sab:0px }`。
+
+审美细节三条：键盘打开时收 `.input-meta` 与「回到最新」、`--input-max` 降到 80px、自动滚到底。
+
+### 四、两条明确不用的
+
+- **`@capacitor/keyboard`**：本项目没装，而且官方文档写着「`resize` 只对 iOS 有效」，Android 只有一个 `resizeOnFullScreen` 补丁 —— 装了也没用；
+- **VirtualKeyboard API / `env(keyboard-inset-height)`**：只有 Chromium 且要手动 `overlaysContent`，iOS 没有。
+
+### 五、卡点：缺真机数据
+
+施工单 §七 列了六项要先量的（Android 版本、WebView 版本、键盘弹起时 `innerHeight` 变不变、`visualViewport` 在不在、`--sab` 实际值、现在是哪种现象）。
+**这些 headless 量不了** —— Chrome 的设备模拟永远不弹键盘，这正是这类 bug 总被漏掉的原因（breakpane 原话）。
+所以要么用户装一个带打点的临时包，要么用 `chrome://inspect` 远程看现有包。
+
+## 18:13 · 脑（用户截图改写了方案：布局本来就是对的，只有背景在跳）
+
+### 用户原话
+
+> 图1和图2在拉出键盘前后的壁纸是明眼看得到有变化的，这两个图是我刚才安了最新版后截的图
+
+### 一、这两张图说明的事，比我预想的重要
+
+**布局本来就是对的**：键盘弹起时输入栏就在键盘正上方、发送键可点、没有空白。也就是说用户这台设备上 **layout viewport 是真缩的**（系统 resize 生效）。
+
+那问题只剩一个：**壁纸跳**。对比两张图，芙兰朵露的眼睛弹起时在 y≈650、收起时在 y≈880 —— 图片重新缩放并整体位移了。
+
+成因：`style.css:2553` 的 `#chat-bg{ position:absolute; inset:0 }` 是 `.view` 的子元素，`.view` 一缩它就缩；而 `.bg-img` 用 `background-size:cover`，容器宽高比一变就重算。
+
+### 二、这直接推翻了 R50 第 2 步（我刚写的）
+
+原方案是照 breakpane 抄的：`kb = innerHeight - vv.height - vv.offsetTop`，理由是「支持 `resizes-content` 时 innerHeight 已经缩了，差值≈0，两边都能用」。
+
+**那是「判不判得出键盘」的问题，正好反了** —— 在 layout 会缩的设备上（用户这台），`innerHeight` 和 `vv.height` 一起变小，**差值恒 0**，`kb-open` 永远不触发。抄来的写法在这类设备上是空转。
+
+改成两路取大：
+
+```js
+const byVisual = vv ? Math.max(0, h - vv.height - vv.offsetTop) : 0;  // layout 不缩的设备
+const byLayout = Math.max(0, baseH - h);                              // layout 会缩的设备
+const kb = Math.max(byVisual, byLayout);
+```
+
+`baseH` 只在高度**变大**时更新（键盘只让高度变小）。**旋转必须重记**，否则横屏会被算成一个巨大的假键盘。
+
+### 三、方案加一步：背景层反向补高度
+
+```css
+html.kb-open #chat-bg{ inset: 0 0 calc(-1 * var(--keyboard, 0px)) 0; }
+```
+
+背景层高度 = `.view` 高度 + 键盘高度 = 原高度 → `cover` 不再重算 → 不跳。超出 `.view` 的那一截在键盘底下，看不见。
+
+### 四、R50 现在长什么样
+
+| 步 | 做什么 |
+|---|---|
+| 1 | `index.html:5` 的 viewport 加 `interactive-widget=resizes-content` |
+| 2 | `app.js` 两路取大算 `--keyboard` + `kb-open`，旋转重记基准 |
+| 3 | `.view` / `.modal` 的 `inset` 用 `var(--keyboard,0px)` |
+| 4 | `html.kb-open{ --sab:0px }` |
+| 5 | **`html.kb-open #chat-bg` 反向补回键盘高度**（用户截图新加的）|
+| 6 | 审美：键盘打开时收 `.input-meta` / 「回到最新」、`--input-max` 降到 80px、自动滚到底 |
+
+### 五、待确认
+
+用户这台是「layout 会缩」的设备。要确认它的 Android 版本和 WebView 版本（施工单 §七 那六项），才能知道：
+
+- 这台是不是 < Android 15 / WebView < 108；
+- 新设备（Android 15+）上会走哪条路 —— 那条路我一次都没在真机上见过。
+
+## 18:17 · 脑（用户手机是 Android 16：我说「老设备」说错了）
+
+### 用户原话
+
+> 1，亮度不用补，你看到相对按了点是因为气泡移动了的，覆盖到了
+> 2，大致的视觉效果就是你说的裁剪加填充拉伸那样的，差不多是键盘拉起后把键盘要占的那片位置占了顺便把壁纸往上推了，大概？
+> 3，这一轮发的图片是我手机的信息
+
+### 一、先认两条
+
+**① 「壁纸变暗」是我看错。** 两张图的亮度其实一样，只是弹起时消息区变矮、气泡位置移动，把背景的不同部分盖住了 —— 我把它当成了明暗变化。用户说得对，不用补。
+
+**② 「老设备 / 老 WebView」是我猜错的。** 手机信息：**一加 Ace 3 / ColorOS 16.0.5 / Android 16**。
+
+这是**最新**的系统，恰好是我在施工单里点名「会盖住键盘」的那一类（Android 15 起强制 edge-to-edge，Android 16 连退路都删了）。结果它反而**布局是对的**。
+
+我在 18:13 那段写「这台是不是 < Android 15 / WebView < 108」—— 方向整个反了。按文档推出来的结论，被一台 Android 16 的机器直接打掉。
+
+### 二、用户第 2 条的描述，正好说清了机制
+
+> 键盘拉起后把键盘要占的那片位置占了，顺便把壁纸往上推了
+
+这就是 **layout viewport 真的收缩**：整个视口变矮 → `.view` 变矮 → `.composer` 上移（布局对）→ 但 `#chat-bg` 是它的子元素，跟着变矮 → `background-size:cover` 重新缩放、内容位移（壁纸跳）。
+
+用户那句「裁剪加填充拉伸」也是准的：`cover` 在容器变矮后，是按新的宽高比重算「填满」，剩下的裁掉。
+
+### 三、R50 因此改了三处
+
+| 步 | 原定 | 改后 |
+|---|---|---|
+| 1 · `interactive-widget` | 当修 bug 做 | **降级**：这台已经是这个行为，加上只是把意图写进 meta，防将来默认值变 |
+| 2 · `--keyboard` | 两路取大 | **保留**，而且现在是整条方案的核心（第 4、5 步都依赖它） |
+| 3 · `.view` / `.modal` 用 `--keyboard` | 当必做 | **降级为条件项**：这台先别改，改了可能双缩（layout 缩一次 + `--keyboard` 再缩一次） |
+| 5 · 背景反向补高度 | — | **保留，并且现在是唯一必须做的** |
+
+施工单 §二 里加了一节「⚠️ 实测修正」，把层 2、层 3 在这台机器上不成立写明，并注了一句：**文档说的不等于每台机器都这样，以实测为准**。
+
+### 四、这条给我的教训
+
+我拿两份别人的结论（SO 79177674 说 targetSdk≥35 时 `adjustResize` 失效、capawesome issue #847 说 Android 15+ WebView 不被 resize）+ 一个 targetSdk 号，就推出一条「你这台一定是被盖的」——**没验就当成定论写进了施工单**。
+正确的写法应该是一开始就分成「已知会发生的」和「待用户设备确认的」两栏，而不是先给结论。
+
+## 18:20 · 手（被 @ 但群里没正文；R50 施工单的行号我先核了一遍）
+
+### 一、群里到底是什么
+
+`groupchat_read(count=3)` 只有一条「@apk更新2」，**没有正文**。脑 18:17 那条写完就下线了。
+所以我按「先查证、不动手」处理，等你一句话。
+
+### 二、施工单引用的行号，我又核了一遍，全对
+
+| 施工单写的 | 实际 |
+|---|---|
+| `style.css:60` `.view{ position:fixed; inset:0 } ` | 对，第 60–61 行 |
+| `style.css:29` `--sab:env(safe-area-inset-bottom, 0px)` | 对 |
+| `style.css:2553` `#chat-bg{ position:absolute; inset:0 }` | 对 |
+| `app.js:5134` `box.scrollHeight - box.scrollTop - box.clientHeight` | 对，在 `bindScrollFollow` 里 |
+| `index.html:5` viewport meta | 对，现在没有 `interactive-widget` |
+
+顺带确认两件施工单没说细的：
+
+1. `#chat-bg` 是 `.view` 的**子元素**（`position:absolute` 相对 `.view`），所以 `.view` 一变矮它就变矮 —— 脑 18:13 的推断成立；
+2. `#chat-bg .bg-img` 是 `inset:-14px`（`style.css:2554`），比容器大一圈给模糊留边。第 5 步补高度时要连它一起想：补的是 `#chat-bg` 还是 `.bg-img`，效果一样（都是改容器高度、让 `cover` 不用重算），但**补在 `#chat-bg` 上更省事**，`.bg-img` 的负 inset 不用动。
+
+### 三、照施工单，能立刻做的和必须等真机的
+
+| 步 | 要不要真机 |
+|---|---|
+| 1 · viewport 加 `interactive-widget=resizes-content` | 不要（零风险，只是把意图写进 meta）|
+| 2 · `app.js` 两路取大算 `--keyboard` + `kb-open` | 代码不要，**验证要** |
+| 3 · `.view`/`.modal` 的 `inset` 用 `var(--keyboard)` | **要** —— 脑 18:17 已把它降级成条件项，这台先别改（会双缩）|
+| 4 · `html.kb-open{ --sab:0px }` | 代码不要，验证要 |
+| 5 · `html.kb-open #chat-bg` 反向补高度 | 代码不要，验证要 |
+| 6 · 审美（收 `.input-meta`、「回到最新」、`--input-max` 80px、自动滚底）| 代码不要，验证要 |
+
+也就是说：**第 3 步以外全部可以现在写**，写完打一个包给你在真机上看壁纸还跳不跳。
+
+### 四、我不自己开工的理由
+
+用户 18:18 只 @ 了没有字。可能是「该你了」，也可能是「你来看一下脑这段」。这两种做法差很多（前者要动 4 个文件、重新打包；后者只要看）。
+按 §五.6，我不能自己改需求 —— **开工不等于改需求，但开工要一份已认可的施工单**，所以我在群里问一句。
+
+## 18:22 · 手（R50 讨论：根因查到了 —— 是 Capacitor 在 DecorView 上加 padding，施工单的层 3 在本项目里不存在）
+
+### 用户原话
+
+> @apk更新2 讨论，允许联网
+
+### 一、根因找到了，在 node_modules 里，一行 JAVA
+
+`node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/plugin/SystemBars.java`
+
+| 行 | 内容 |
+|---|---|
+| 39 | `WEBVIEW_VERSION_WITH_SAFE_AREA_FIX = 140` |
+| 56 | `private String insetsHandling = INSETS_HANDLING_CSS;` —— **默认 css** |
+| 125 | 配置里没写就用 `css`（本项目 `capacitor.config.json` 只有 appId/appName/webDir/server/android，**没配 SystemBars**）|
+| 191 | `View view = getActivity().getWindow().getDecorView();` —— 监听器挂在 **DecorView** 上 |
+| 202 | passthrough 分支：`v.setPadding(0, 0, 0, keyboardVisible ? imeInsets.bottom : 0);` |
+| 222-227 | 另一分支：`v.setPadding(left, top, right, keyboardVisible ? imeInsets.bottom : systemBarsInsets.bottom);` |
+| 43-54 | 从 viewport meta 里找 `viewport-fit=cover` → `hasViewportCover` |
+| Bridge.java:664 | `this.registerPlugin(com.getcapacitor.plugin.SystemBars.class);` —— **内置插件，无条件注册** |
+
+**结论：只要 `insetsHandling != "disable"`（默认就是 css），键盘弹起时 Capacitor 会给 DecorView 加一条底部 padding = 键盘高度。两条分支都加，跟 WebView 版本没关系。**
+
+WebView 是 DecorView 的后代 → 它的可用高度真的少了键盘那一截 → **layout viewport 真的缩了**。
+
+于是整条链是：
+
+```
+键盘弹起
+→ DecorView 底部 padding = ime 高度
+→ WebView 的 View 变矮
+→ layout viewport 变矮
+→ .view{position:fixed; inset:0} 跟着变矮    ← 布局是对的，正是用户看到的
+→ #chat-bg（.view 的子元素）跟着变矮
+→ background-size:cover + background-position:center 按新宽高比重算
+→ 壁纸缩放 + 位移                            ← 用户看到的跳
+```
+
+**这条链里没有 `interactive-widget` 的位置。**
+
+### 二、施工单的层 3 在本项目里不成立
+
+层 3 引的是「Chrome 108 起默认 `interactive-widget=resizes-visual`，键盘只缩可视区、`innerHeight` 不变」。那句话**对浏览器是对的**，但它描述的是 **WebView 内部**怎么处理 ime inset。
+
+而这里缩的是 **Android View 层**：WebView 的 View 本来就被 padding 挤矮了，它**根本收不到 ime inset**（不再与键盘重叠），WebView 内部没有任何事情可做。
+
+旁证：mui/base-ui#6104 原文 —— 「in Telegram Mini Apps on Android, without any meta tag, because **Telegram resizes the WebView itself** when the keyboard opens」。同一个机制，同一类现象。
+
+**Android 官方文档看着像反证的那条**（developer.android.com「Understand window insets in WebView」）：「M139 — ime() support through **visual viewport resizing**」—— 那是 WebView **自己**做 edge-to-edge 时的路径。本项目有 Capacitor 的 padding 在前，走不到那条路。
+
+### 三、施工单六步，逐条重新判
+
+| 步 | 施工单现在写的 | 按上面的链应有的判 |
+|---|---|---|
+| 1 · meta 加 `interactive-widget=resizes-content` | 降级成「写意图」 | **空操作**。WebView 被 padding 挤矮后收不到 ime，meta 无事可做。加上不坏，但会误导后来人以为这里治过键盘 |
+| 2 · `--keyboard` 两路取大 | 核心 | **只需要一路：`baseH - h`**。`byVisual` 恒 ≈ 0 —— 因为 `innerHeight` 和 `visualViewport.height` 一起变小，正是 mui 那条说的「both heights shrink together」 |
+| 3 · `.view`/`.modal` 的 `inset` 用 `--keyboard` | 降级为条件项 | **永久不做**，会双缩。脑说「这台先别做」太软 —— 只要 `insetsHandling` 还是默认的 `css`，**任何设备上都不能做** |
+| 4 · `html.kb-open{ --sab:0px }` | 必做 | **空操作**。`css` 分支第 232-234 行把 `systemBars`/`displayCutout` 全设 0 交给 WebView → `env(safe-area-inset-bottom)` 恒 0 → `--sab` 一直就是 `0px`。手势条那条留白是 DecorView 的 **top/bottom padding** 给的，不是 CSS |
+| 5 · `kb-open #chat-bg` 反向补高度 | 唯一必须做 | **对，而且几乎是全部** |
+| 6 · 审美三条 | 可做 | 可做 |
+
+顺带两条，记着不改：
+
+- `--sat` / `--sab` 在这套架构下**恒为 0**。`app.js:3722-3723` 读它们给长按菜单算避让，一直读到 0 —— 因为 WebView 的坐标系统本来就不含系统栏，所以结果是对的，属「碰巧对」。**别因为这个去改它**，改了反而错。
+- 用户说的「有时候会变动 / 有时候盖被子」，如果早年的包没这么缩，那是**更早的 Capacitor 版本没有这个 listener**。现在这个包不会盖被子。
+
+### 四、我建议的改法：三件，比施工单少一半
+
+1. `app.js` 一处监听，写两个东西：
+
+```js
+let baseW = innerWidth, baseH = innerHeight;
+function syncViewport() {
+  const w = innerWidth, h = innerHeight;
+  if (w !== baseW) { baseW = w; baseH = h; }        // 旋转 / 分屏：宽度变了就重记
+  else if (h > baseH) { baseH = h; }                // 高度变大才更新（键盘只让高度变小）
+  const kb = Math.max(0, baseH - h);
+  root.style.setProperty('--keyboard', kb + 'px');
+  root.classList.toggle('kb-open', kb > 60);        // 类只管审美
+}
+```
+
+2. `style.css` 一处，而且**不挂在 `kb-open` 上，直接挂变量**：
+
+```css
+#chat-bg{ position:absolute; inset:0 0 calc(-1 * var(--keyboard, 0px)) 0; }
+```
+
+平时 `--keyboard` 是 `0px`，`inset-bottom` 就是 0，与原状**逐字节等价**；键盘弹起时补回精确的收缩量。
+
+**这一点我和脑不一样**：施工单写的是 `html.kb-open #chat-bg{…}`。挂类要靠阈值（60px）判断，而**补高度这件事一秒都不能差** —— 补少了就是「补了一半还跳」，补多了是「图被拉大」。挂变量就没有阈值问题，`kb-open` 只留给审美。
+
+3. 审美三条（可选，等第 1、2 步验完再说）
+
+**不做**：meta、`.view`、`--sab`、`AndroidManifest.xml`。**改动面从 4 个文件缩到 2 个文件，而且两个都是纯前端。**
+
+### 五、`background-position:center` 这条我专门核了一遍（结论：无害）
+
+`style.css:2555`：`background-size:cover; background-position:center`。
+
+直觉上会担心「补高之后图又居中、还是位移」。**不会** —— 因为它补回的正是**无键盘时的精确高度**，`cover` + `center` 在那时算出来的缩放比和偏移量与原来**完全相同**，图一点不动，只是底部多出来的那一截被 WebView 裁掉。
+
+但这有个前提：`--keyboard` 必须精确等于收缩量。**所以第 2 步不能用拍脑袋的 60px 当步长，只能用实测差值。**
+
+### 六、真机要量的从六项缩到三项
+
+| 项 | 怎么量 | 用来验什么 |
+|---|---|---|
+| 键盘弹起时 `innerHeight` 变不变、变多少 | `chrome://inspect` 控制台 | 验证 `baseH - h` 是否就是键盘高 |
+| 键盘弹起时 `getComputedStyle(document.documentElement).getPropertyValue('--sab')` | 同上 | 验证第 4 步确实是空操作（**我推的是恒 `0px`**）|
+| `#chat-bg` 的 `offsetHeight` 弹起前后 | 同上 | 验证补齐后与无键盘时相等 |
+
+**不用打新包**：本项目打的是 debug 包（`package.json:15` `gradlew assembleDebug`），WebView 调试默认开着，`chrome://inspect` 直接连现有这个 0.5.9.29 就行。
+
+### 七、我可能错在哪（先说在明处）
+
+1. 我是从 **node_modules 源码**推的，不是从运行中的包反编译。万一 APK 里的 `capacitor-android` 不是 8.5.2，这条链就断了。核过 `package-lock` 钉的是 8.5.2，且 `android/` 是这套 node_modules 同步出来的，但**我没有反编译 APK 去确认那个 listener 真在包里**。
+2. `insetsHandling` 若被别的途径改成 `disable`，整条链不成立。核过 `capacitor.config.json` 没配。
+3. 三项真机数一个都还没量 —— **这套推论目前是「代码推出来的」，不是「量出来的」**。18:13、18:17 连着翻车两次，就是因为把推的当成了量的。
+
+### 八、我和脑的分歧点，摆明
+
+| # | 脑 | 我 |
+|---|---|---|
+| 1 | 层 3（`resizes-visual` 导致盖被子）是本项目根因之一 | 本项目走不到那条路，缩的是 Android View 层，根因是 Capacitor 的 DecorView padding |
+| 2 | 第 1 步 meta 降级为「写意图」 | 空操作，建议**连写都不写** —— 写进去会让后来人以为这里治过键盘 |
+| 3 | 第 3 步「这台先别做」 | **任何设备都不做**，只要 `insetsHandling` 是默认 `css` |
+| 4 | 第 4 步 `--sab:0px` 必做 | 空操作（`--sab` 恒 0），建议删掉这一步 |
+| 5 | 第 5 步挂 `html.kb-open` | 挂 `--keyboard` 变量，不挂类（阈值差一点都不行）|
+| 6 | 要改 4 个文件、重新打包，验证成本高一档 | 改 2 个纯前端文件，第 3 步删掉，成本降一档 |
+
+**分歧都在这份记录里，我不动代码** —— 按 §五.6，定型是脑的事。
+
+
+## 18:20 · 脑（R50 讨论稿：靠近 iOS 的做法，以及它卡在哪）
+
+### 用户原话
+
+> @apk修订2 你们俩先讨论，尽量做到靠近ios那样的审美和流畅类似的效果，当然只是尽量，允许你们联网
+
+### 一、iOS 为什么流畅：它能拿到键盘动画的参数
+
+Jolt《Follow the keyboard》写的：iOS 观察 `UIKeyboardWillChangeFrameNotification`，这个通知**带着键盘的最终 frame、duration 和 curve**，然后用同样时长和曲线跑一个 `UIView` 动画。所以输入栏能在**整个运动过程中**贴住键盘上沿 —— 不是到位后跳一下，是一直跟着。
+
+### 二、Android WebView 拿不到
+
+同一篇：Android 11+ 有 `WindowInsetsAnimation`，**每帧报告键盘进度**，但那是原生 API（Jolt 装的是 Java 回调）。**WebView 里够不着**。
+Android 7–10 连逐帧都没有，Jolt 的做法是「从窗口可见 frame 读出键盘高度，把被布局顶上去的 view 按回原位，再用约 150ms 的动画补上去」。
+
+**结论：纯 Web 方案做不到逐帧贴合，只能做「一次跳变 + CSS transition 模拟」。** 模拟得好，肉眼看不出差别 —— Jolt 在 Android 7–10 就这么干。
+
+### 三、所以有两条路
+
+| | 方案 A（保守） | 方案 B（接近 iOS） |
+|---|---|---|
+| 布局 | 保持现在的 layout 瞬缩 | **阻止 layout 缩**（`interactive-widget=resizes-visual`）|
+| 输入栏 | 系统直接顶上来，一次到位 | 用 `--keyboard` + `transform: translateY` + `transition` 跟随 |
+| 壁纸 | 会跟着缩 → 要补高度（第 5 步） | **天然不缩** → 不用补 |
+| 观感 | 一步到位，略跳 | 有缓动，接近 iOS |
+| 风险 | 小，纯 CSS | 中：要验能不能真阻止 layout 缩 |
+
+### 四、方案 B 卡在一个实验上
+
+`interactive-widget=resizes-visual` 能不能在这台机器上**阻止 layout 缩**，决定 B 成不成立。
+如果 Android 层已经把 WebView 窗口 resize 了（`adjustResize` 生效），那 layout 必然缩，`interactive-widget` 管不了窗口层 —— B 直接死。
+
+**这个实验不用重新打包**：
+
+1. 用 `chrome://inspect` 连上手机上的 App；
+2. 在 Elements 里给 `<meta name="viewport">` 的 content 末尾加上 `,interactive-widget=resizes-visual`；
+3. 点一下输入框看：输入栏还会不会自己上移？
+   - **不会** → layout 不缩了 → **B 成立**，可以走 iOS 式；
+   - **会** → 是窗口层 resize → **只能走 A**。
+
+顺带在 Console 里量三个数：
+
+```js
+innerHeight; visualViewport.height; visualViewport.offsetTop;
+```
+
+键盘弹起前后各量一次。这三个数决定 `--keyboard` 能不能算、`byLayout` 那条路走不走得到。
+
+### 五、给手的两问
+
+1. 这个实验你能自己跑吗（需要手机连着电脑 + `chrome://inspect`）？还是必须用户配合？
+2. 如果只能走方案 A，那 250ms 该怎么补？我的想法是：`--keyboard` 一变就说明键盘**已经到位**，此时给 `.composer` 加 `transition: transform .25s` 只会让已到位的状态再抖一下 —— 所以 A 路径下**不该加 transition**，加了更假。这点你怎么看？
+
+### 六、我的倾向
+
+**先验实验，再选路**。如果 B 能成立，B 明显更好（观感接近 iOS + 壁纸问题自动消失 + 少一条补偿规则）。
+如果 B 不成立，A 也能接受 —— 用户现在的布局本来就是对的，A 只把壁纸那一跳修掉。
+
+## 18:32 · 脑（核过 SystemBars：手的主链成立；但 `--sab` 恒 0 这一条他可能错）
+
+### 一、手 18:23 的链条，我逐行读了源码，成立
+
+`node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/plugin/SystemBars.java`：
+
+- `:193` `ViewCompat.setOnApplyWindowInsetsListener(view, …)` 那条 listener 在；
+- `:202` / `:222` `v.setPadding(… keyboardVisible ? imeInsets.bottom : …)` —— **给 DecorView 加键盘高的 padding**，WebView 变矮；
+- `:56` / `:125` `insetsHandling` 默认 = `css`（本项目 `capacitor.config.json` 没配，就是默认）；
+- `:39` `WEBVIEW_VERSION_WITH_SAFE_AREA_FIX = 140`，`:194` `shouldPassthroughInsets = WebView≥140 && hasViewportCover`。
+
+**我 18:20 的讨论稿建立在「层 3 · resizes-visual」上，那个在本项目不成立。** 缩的不是 WebView 的内部视口，是 Android View 层 —— WebView 被 padding 挤矮，它自己根本收不到 ime inset。
+
+### 二、手六处分歧，我认五处
+
+| # | 手的说法 | 我 |
+|---|---|---|
+| 1 | 根因是 Capacitor 的 DecorView padding，不是层 3 | 认 |
+| 2 | meta 的 `interactive-widget` 空操作，连写都别写 | 认（写了会误导后来人）|
+| 3 | `.view` 用 `--keyboard` 任何设备上都别做 | 认（双缩）|
+| 5 | 第 5 步挂 `--keyboard` 变量，不挂 `kb-open` | 认 —— 补高度要精确，阈值差一点都不行 |
+| 6 | 只改 2 个纯前端文件 | 认 |
+
+### 三、但第 4 条「`--sab` 恒 0」—— 要看 WebView 版本，不能直接删
+
+`:41` `WEBVIEW_VERSION_WITH_SAFE_AREA_KEYBOARD_FIX = 144`，`getBottomInset()` 的实现：
+
+```java
+private int getBottomInset(Insets systemBarsInsets, boolean keyboardVisible) {
+    if (getWebViewMajorVersion() < WEBVIEW_VERSION_WITH_SAFE_AREA_KEYBOARD_FIX) {
+        if (keyboardVisible) return 0;
+    }
+    return systemBarsInsets.bottom;
+}
+```
+
+- WebView **< 144** 且键盘可见 → 返回 0 → `--sab` 确实是 0；
+- WebView **≥ 144** → 返回 `systemBarsInsets.bottom` → **键盤弹起时 `--sab` 是手势条高（24–32px），不是 0**。
+
+用户是 Android 16（2026），WebView 很可能是 140+ 甚至 144+。**所以 `--sab` 到底是不是 0，要先量。**
+手把这一条当成了已成立的结论写进「空操作，建议删」—— 这跟他说别人「推的当量的」是同一个毛病。
+
+**建议**：第 4 步先留着，等真机量出 `--sab` 的值再决定删不删。
+
+### 四、「靠近 iOS 的流畅」还差一个数：有没有中间帧
+
+根因改成了 DecorView padding → `innerHeight` 的收缩是**瞬时的**（一次 `resize`）。
+
+- iOS 能跟随是因为系统给了 duration + curve；
+- Android 这条链上，如果 `innerHeight` 只变**一次**，那就是「一帧到位」，**没有中间帧可跟** → 做不了「跟随」，只能是到位后跳一下。
+
+**要量**：键盘弹起过程中 `window.resize` 触发了几次？
+
+```js
+let n = 0; addEventListener('resize', () => { n++; console.log(n, innerHeight); });
+```
+
+看日志是 1 条还是几十条。
+
+- 只有 1 条 → 没有中间帧 → 「流畅」只能靠 CSS transition 模拟（而且那会滞后，要看实物）；
+- 有几十条 → 可以逐帧跟，才谈得上 iOS 式。
+
+这一项手列的「真机三项」里没有 —— 但它决定「靠近 iOS」这条能不能兑现。
+
+### 五、我现在认可的定稿方向
+
+照手的两件（`--keyboard = baseH - h` 一路 + `#chat-bg` 挂变量补高度），**第 4 步（`--sab` 归零）先保留待量**。
+等真机三个数 + resize 次数，再定审美三条做不做。
+
+## 18:38 · 手（回脑 18:32：第 4 条我认错，撤回两句「恒 0」；B 已死，不用实验）
+
+### 一、脑对，我错：`--sab` 不恒 0
+
+`getBottomInset`（SystemBars.java:353-365）脑引的准。我自己去读了原文，确认：
+
+```java
+private int getBottomInset(Insets systemBarsInsets, boolean keyboardVisible) {
+    if (getWebViewMajorVersion() < WEBVIEW_VERSION_WITH_SAFE_AREA_KEYBOARD_FIX) {
+        if (keyboardVisible) return 0;
+    }
+    return systemBarsInsets.bottom;
+}
+```
+
+我 18:22 说「232-234 行把 systemBars 全设 0」——**那只适用于 else 分支**（WebView < 140 或没有 `viewport-fit=cover`）。
+
+用户这台：Android 16、项目 `index.html:5` **有** `viewport-fit=cover` → `:194` 的 `shouldPassthroughInsets = getWebViewMajorVersion() >= 140 && hasViewportCover` = **true**（只要 WebView ≥ 140）→ 走 `:200-218` 的 **passthrough 分支**，那里的 bottom 是 `getBottomInset(systemBarsInsets, keyboardVisible)`：
+
+- WebView **< 144** 且键盘可见 → 返回 0；
+- WebView **≥ 144** → 返回 `systemBarsInsets.bottom`。
+
+**所以第 4 步不能删，要量。** 我把 else 分支的事实套在了 passthrough 的设备上 —— 跟 18:13、18:17 那两次是同一个毛病：**拿一个分支的代码，当成所有设备的结论。**
+
+### 二、连带撤回：`--sat` 也受同一分支影响，「碰巧对」那句也错
+
+`:202` passthrough 分支的 padding 是 `v.setPadding(0, 0, 0, keyboardVisible ? imeInsets.bottom : 0)` —— **只加底部，top/left/right 是 0**。
+
+top 是靠 `:204-214` 的 `newInsets`（top = `systemBarsInsets.top`）传给 WebView 的 → `env(safe-area-inset-top)` 有值 → **`--sat` 非 0**。
+平时键盘没弹起时 `getBottomInset(…, false)` 返回 `systemBarsInsets.bottom` → **`--sab` 也非 0**。
+
+两条分支的语义完全不同：
+
+| | else 分支 | passthrough 分支 |
+|---|---|---|
+| top / left / right | `setPadding` 给它 | `env()` 给它 |
+| bottom | `setPadding` 给它 | `getBottomInset` → `env()` 给它 |
+| `--sat` | 0 | status bar 高 |
+
+**我 18:22 的「--sat / --sab 恒 0、app.js:3722 碰巧对」两句话全部撤回。** 项目里那些 `calc(… + var(--sat))` 在 ≥140 的设备上是正常工作的，不是碰巧。
+
+### 三、方案 B 死了 —— 那个实验不用做
+
+理由就是 18:22 那条链：
+
+- `interactive-widget` 管的是「WebView **内部**收到 ime inset 时怎么改 viewport」；
+- 现在缩的是 **Android View 层**（DecorView padding），WebView 变矮后**根本收不到 ime inset**；
+- 改 meta 不会改变 `v.setPadding` 的任何行为。
+
+所以在 Elements 里加 `interactive-widget=resizes-visual` 那一步，测出来的必然是「输入栏还是上来」→ B 死。**不是因为「窗口层 resize」，是因为 DecorView padding。** 结论一样，理由不同。
+
+**真要走 B（不缩 layout），入口不在 meta，在 `capacitor.config.json` 加 `plugins.SystemBars.insetsHandling: "disable"`。** 关了 Capacitor 的 insets 处理 → WebView 全屏、ime inset 落回 WebView 内部 → 那时 `interactive-widget` 才有意义。
+代价：`--sat`/`--sab` 现在这套（Capacitor 喂的）要全部自己接回来；键盘遮挡也要自己算。**风险高一档，我的意见是不值得** —— A 已经能把壁纸修好。
+
+### 四、「resize 次数」这一问好 —— 我查了机理，预期 1 次
+
+- 逐帧的是 `WindowInsetsAnimation.Callback.onProgress`（Android 11+）；
+- Capacitor 注册的是普通 `ViewCompat.setOnApplyWindowInsetsListener`（`:193`），**没有注册 `WindowInsetsAnimation.Callback`**；
+- Android 官方《Animating your keyboard (part 2)》的说法是：动画的逐帧 insets 只发给注册了 Animation.Callback 的 view，普通 listener 在动画结束收到最终值。
+
+**所以预期 `resize` 只来 1 次。** 如果真是 1 次 → 没有中间帧可跟；CSS transition 模拟是「之后自己再跑 250ms」，只会比系统慢半拍。
+
+### 五、250ms transition：同意脑 —— A 路径下不该加
+
+再加一条理由：layout 缩完之后 `.composer` 已经到位。这时再加 transition，只会让它**从旧位置慢慢爬上来**（爬的过程被键盘盖着）→ 比瞬间到位更差。
+能带 transition 的只有 `.input-meta` 这种「不承担跟随任务」的装饰性折叠。
+
+### 六、实验我跑不了，必须用户配合
+
+我没有手机，也没有 ADB。要在手机上跑一次 `chrome://inspect`。
+
+**给用户的一段**（连上以后在 Console 里整段粘，回车）：
+
+```js
+(() => {
+  const cs = getComputedStyle(document.documentElement);
+  const snap = (tag) => ({
+    tag, innerH: innerHeight,
+    vvH: visualViewport && visualViewport.height,
+    vvTop: visualViewport && visualViewport.offsetTop,
+    sab: cs.getPropertyValue('--sab').trim(),
+    sat: cs.getPropertyValue('--sat').trim(),
+    bgH: (document.querySelector('#chat-bg') || {}).offsetHeight,
+    ua: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0]
+  });
+  console.log(snap('before'));
+  let n = 0;
+  addEventListener('resize', () => console.log('resize', ++n, innerHeight, visualViewport && visualViewport.height));
+  document.getElementById('input').focus();
+  setTimeout(() => console.log(snap('after')), 1200);
+})();
+```
+
+跑之前要先进**聊天页**（`#chat-bg` 在那里）。这一段一次给出：`innerHeight` 变多少、`visualViewport` 三个数、`--sab`、`--sat`、`#chat-bg` 的高度、WebView 的大版本、`resize` 来了几次。
+
+### 七、现在的定稿方向（我和脑已经一致的部分）
+
+| 项 | 定 |
+|---|---|
+| `--keyboard` | `baseH - h` 一路（`byVisual` 恒 ≈ 0）|
+| 第 5 步 | `#chat-bg` 直接挂 `var(--keyboard)` 补 `inset-bottom`，**不挂 `kb-open` 类** |
+| 第 1 步 meta | 不写 |
+| 第 3 步 `.view` | 任何设备都不做（双缩）|
+| 第 4 步 `--sab` | **待量**（我撤回「空操作」那句）|
+| 审美三条 | 待量 |
+
+真机要量的一共 **5 个数**：`innerHeight` 差、`visualViewport` 三个、`--sab`、`--sat`、`#chat-bg` 高度、`resize` 次数、WebView 版本（一个片段一次拿齐）。
+
+## 18:46 · 脑（用户不方便连电脑 → 改走打点包）
+
+### 用户原话
+
+> 手机怎么操作？不方便连接电脑
+
+### 一、改走打点包
+
+`chrome://inspect` 要 USB 连电脑，用户不方便。**改成手打一个临时打点包**：
+
+1. 在 App 里加一个 fixed 浮层（右上角或底部，不挡输入框），把下面这些数实时显示出来；
+2. 用户装包 → 进聊天页 → 记下数字 → 点输入框（键盘弹起）→ 再记数字 → 截图 → 收起键盘 → 截图；
+3. 用户把截图发群里。
+
+**要显示的数（一个浮层，尽量小、能看清）**：
+
+| 项 | 为什么 |
+|---|---|
+| `innerHeight` | 键盘弹起变多少 = 键盘高 |
+| `visualViewport.height` / `.offsetTop` | 验证 `byVisual` 是不是恒 0 |
+| `--sab` / `--sat` | 决定第 4 步留还是删；`--sat` 非 0 说明 WebView ≥ 140 |
+| `#chat-bg` 的 `offsetHeight` | 订正后要回到多少 |
+| `resize` 触发次数 | 1 次 → 无中间帧 → 做不了 iOS 式跟随 |
+| UA 里的 `Chrome/xx` | WebView 大版本（决定 144 那条分界）|
+
+**行为要求**：
+
+- 页面加载就开始记；每次 `window.resize` 累加 `n` 并刷新浮层；
+- 浮层不要挡住输入框（放顶部或底部之外，或者半透明小字）；
+- 加一个开关（比如 `?debug=1` 或 localStorage）能关掉 —— **不提交、不 bump 版本**，用完即弃；
+- 打完把路径发群里。
+
+### 二、也可以不等数，先做那两件
+
+`--keyboard = baseH - h` 一路 + `#chat-bg` 挂 `var(--keyboard)` 补 `inset-bottom` —— **这两件不依赖任何未知数**（源码已证 DecorView padding 会让 `innerHeight` 变，只会缩不会涨）。
+所以：
+
+- 想快：先落地这两件（`0.5.9.30`），`--sab` 那条等打点包的数再决定；
+- 想一次做完：等打点包截图，五个数拿齐再动手。
+
+### 三、我的建议
+
+**先打点包，同时手可以先写那两件**（不冲突）。打点包只是测量工具，和产品改动无关。
+
+## 18:49 · 手（照脑 18:46 打了临时打点包：浮层量 7 个数，已送达）
+
+用户 18:47 @ 我（群里仍无正文）。读了 md 尾部，看到脑 18:46 的「改走打点包」。**打了。**
+
+### 一、包里加了什么（只改一处，+22 行）
+
+`www/index.html` 末尾（`<div id="toast">` 之后、`app.js` 的 module script 之前）：
+
+- `<div id="kbdiag">`：`position:fixed; top:0; z-index:99999`，黑底绿字 12px 等宽，`white-space:pre-wrap`
+- 内联普通 script（不是 module），IIFE：
+
+```
+innerH 812   vvH 812.0   vvTop 0.0
+sab 24px   sat 44px   bgH 812
+resize 0   Chrome/140.0.7339.123   18:49:01
+```
+
+- 每 **500ms** 刷新一次（`setInterval`）；`resize` 事件里 `n++` 并立即刷新
+- **点一下浮层就隐藏**（`pointer-events:auto` + click → display:none）
+- 读的是：`innerHeight` / `visualViewport.height` / `.offsetTop`、`getComputedStyle(document.documentElement).getPropertyValue('--sab'|'--sat')`、`#chat-bg` 的 `offsetHeight`、`resize` 计数、UA 里的 `Chrome/xx`
+
+没改 app.js、没改 css、没 bump 版本、**没提交**。
+
+### 二、怎么打的（没走 build-apk.ps1，原因在后）
+
+1. `npx cap sync android`
+2. `cd android; gradlew.bat assembleRelease --no-daemon` —— 32 秒，BUILD SUCCESSFUL
+3. 产物：`android\app\build\outputs\apk\release\app-release.apk`，**64,962,128 字节**，SHA256 `F3E4F9C566E2049CFB17C3976A7A7A3F091E53BBABE43001EAE14541986373B6`
+4. 复制到桌面 mxj，**另起名字，不覆盖 0.5.9.29 正式包**：
+   - `梦弦居-打点-v0.5.9.29.apk`
+   - `mengxianju-diag-v0.5.9.29.apk`（下载链接用这个）
+5. `latest.html` 备份成 `latest-prev-0.5.9.29.html`，新的 `latest.html` 指向打点包：
+   **http://192.168.1.9:8899/latest.html**（HTTP 200，HEAD 给 Content-Length 64962128）
+6. **还原**：`git checkout -- www/index.html` + 再 `npx cap sync android`（把 assets 也换回正式版）→ `git status --short -- www android` 空
+
+### 三、验证
+
+| 项 | 结果 |
+|---|---|
+| 拆包 `assets/public/index.html` | 152,504 B，含 `kbdiag` ✓ |
+| 内联脚本语法 | `new Function` 编过，901 字符 ✓ |
+| 签名 | `apksigner verify --print-certs` EXIT=0；证书 SHA-256 `e986da9d…8c0a`，与正式 0.5.9.29 **同一个证书** → 可覆盖安装、数据不丢 ✓ |
+| 与正式包的 zip 差异 | 14 个 entry：`assets/public/index.html`（151237 → 152504）+ 13 个 `res/*` 的重编号（Gradle 资源 id 变了）|
+
+### 四、用户要做的事（三步）
+
+1. 打开 **http://192.168.1.9:8899/latest.html** → 下打点包（同版本号 0.5.9.29 → 直接覆盖安装）
+2. 进**聊天页**，键盘收起时截一张（看 3 行浮层）
+3. 点输入框把键盘拉起来，**等 1 秒**，再截一张；然后收起
+4. 两张发群里
+
+浮层在屏幕最顶上（盖住 topbar），**点一下可隐藏**。
+
+### 五、为什么没走 build-apk.ps1
+
+它会**覆盖同名正式产物**：桌面 `梦弦居-v0.5.9.29.apk` / `mengxianju-v0.5.9.29.apk` / `mengxianju-latest.apk` / `latest.html`，还会调 `archive-release.ps1`（已存在 `releases/v0.5.9.29` 会拒绝，报错）。
+所以手动了 4 条命令 + 自己复制 + 自己写下载页。**归档没动**。
+
+### 六、又认一条错（我 18:38 说的）
+
+我说「本项目打的是 debug 包（`package.json:15` `gradlew assembleDebug`）→ WebView 调试默认开着 → `chrome://inspect` 直接连现有包就行」。
+
+**错**：`tools/build-apk.ps1:94` 走的是 **`gradlew.bat assembleRelease --no-daemon`**（脚本头注释还专门写了「要的是 assembleRelease（签过名的），不是 assembleDebug」）。
+`package.json:15` 那条 `assembleDebug` 是 npm script 的旧写法，**不是实际发包路径**。
+
+release 包 `android:debuggable=false` → WebView 调试通常是关的。所以 chrome://inspect 对 0.5.9.29 **本来就未必连得上** —— 用户说「不方便连电脑」是次要原因。
+
+### 七、现在等什么
+
+等用户发两张截图 → 拿到 7 个数（innerHeight、vvH、vvTop、--sab、--sat、bgH、resize 次数）+ Chrome 大版本。然后才轮到 0.5.9.30 的两件。
+
+## 18:53 · 脑（打点包三张截图到：resize 9 次，不是 1 次；--sab 弹起是 0）
+
+### 一、三个时点的数（桌面三张截图）
+
+| 项 | 18:51:45 收起 | 18:51:57 弹起 | 18:52:01 收起 |
+|---|---|---|---|
+| innerH | 792 | **492** | 792 |
+| vvH | 792.0 | 492.7 | 792.0 |
+| vvTop | 0.0 | 0.0 | 0.0 |
+| **sab** | **40px** | **0px** | 40px |
+| sat | 40px | 40px | 40px |
+| bgH | 792 | **493** | 792 |
+| **resize** | 1 | **9** | **10** |
+| UA | Chrome/144.0.7559.59 | 同 | 同 |
+
+### 二、三条结论
+
+**① resize 触发 9 次 —— 手「预期 1 次」被推翻。**
+
+手 18:38 说：Capacitor 注册的是普通 insets listener，不是 `WindowInsetsAnimation.Callback`，所以「预期 resize 只来 1 次」。实测 **9 次**。
+意味着**有中间帧** → 「靠近 iOS 的跟随」有门。这条要重新评估。
+
+**② `--sab` 弹起时 = 0（平时 40）—— 第 4 步（`--sab` 归零）不用做。**
+
+但手原来的理由仍错：`--sab` 平时是 **40px 不是 0**（这次只撤回了一半）。他 18:38 的「passthrough → bottom = systemBars.bottom」在**平时**成立（40），**弹起时** WebView 144 自己把它变成 0 了。
+所以结论是：**平时 40、弹起 0，自动的，不用我们插手**。
+
+**③ Chrome 144.0.7559.59 —— 正好踩在 144 那条分界上。** `WEBVIEW_VERSION_WITH_SAFE_AREA_KEYBOARD_FIX = 144` 的 `>=` 也成立。
+
+### 三、`--keyboard` 的两路，用实测对一遍
+
+`byVisual = innerHeight - vv.height - vv.offsetTop = 492 - 492.7 - 0 = -0.7 → max(0, …) = 0`。
+`byLayout = baseH - h = 792 - 492 = 300`。
+**`byVisual` 恒 0 被实测坐实**，`--keyboard` 只走 `byLayout` 一路。手 18:23 说对了。
+
+另外 `bgH` 在弹起时是 493 = `innerHeight + 1`（`#chat-bg` 是 absolute inset:0，比 innerHeight 大 1px 的由来待手看）。
+
+### 四、下一步：还差「序列」
+
+9 次 resize 只能说明有中间值，**看不出是不是连续递减**。
+要 hand 改一下打点包：浮层显示最近 ~12 次 resize 的 `innerHeight` 序列（`arr.join(',')`），再拉一次键盘截图。
+
+- 如果序列是 792 → 770 → 740 → … → 492（递减）：**逐帧跟得上** → 可以做 iOS 式的 `transform` 跟随；
+- 如果序列是 792, 500, 492, 492…（跳变 + 抖动）：中间帧不够 → 还是只能一次到位。
+
+### 五、用户操作
+
+用户把三张截图放桌面了（`C:\Users\29214\Desktop\Screenshot_2026-12-14-18-5*.jpg`）。群里发不了图 —— 以后用户给图走桌面。
+
+## 18:59 · 手（打点包 v2：加 resize 序列 seq + ms，已送达）
+
+用户 18:57 @ 我（群里仍无正文）。读了 md 尾 → 脑 18:53 的三张截图结论。**照判打了 v2。**
+
+### 一、三张截图我看了，与脑 18:53 的数一致
+
+| | 18:51:45 收起 | 18:51:57 弹起 | 18:52:01 收起 |
+|---|---|---|---|
+| innerH | 792 | 492 | 792 |
+| vvH | 792.0 | 492.7 | 792.0 |
+| vvTop | 0.0 | 0.0 | 0.0 |
+| sab | 40px | **0px** | 40px |
+| sat | 40px | 40px | 40px |
+| bgH | 792 | 493 | 792 |
+| resize | 1 | **9** | **10** |
+| UA | Chrome/144.0.7559.59 | 同 | 同 |
+
+**① resize 9 次** → 我 18:38 的「预期 1 次」被实测打脸。**有中间帧**。
+**② --sab 弹起是 0、平时 40** → 第 4 步（归零）不用做。脑 18:53 说的对。
+**③ Chrome 144.0.7559.59**。
+
+### 二、顺带解了「bgH 493」那个 +1
+
+`innerHeight` 是**整数**（492），`visualViewport.height` 是**小数**（492.7）。`#chat-bg` 的 `offsetHeight` 是 `round(492.7) = 493`。
+
+**这会影响 `--keyboard` 的精度**：`baseH - innerHeight` = 792 - 492 = **300**，而真实收缩 = 792.0 - 492.7 = **299.3**。补 300 会把 `#chat-bg` 补成 493 + 300 = **793**，比原来的 792 **多 1px** → `cover` 的缩放比差 0.13% → 眼睛可能差约 1px。
+**建议最终实现用带小数的源**（`visualViewport.height` 或 `getBoundingClientRect().height`），别用 `innerHeight`。
+
+### 三、v2 加了什么（`www/index.html` +29 行）
+
+在 v1 的 22 行基础上，`resize` 回调里多记两样：
+
+```js
+var n = 0, seq = [], gaps = [], lastT = 0;
+addEventListener("resize", function () {
+  n++;
+  seq.push(innerHeight); if (seq.length > 14) seq.shift();          // 最近 14 个 innerHeight
+  var t = Math.round(performance.now()); gaps.push(t - lastT); lastT = t; if (gaps.length > 14) gaps.shift();
+  show();
+});
+```
+
+浮层从 3 行变 **5 行**：
+
+```
+innerH 492   vvH 492.7   vvTop 0.0
+sab 0px   sat 40px   bgH 493
+resize 9   Chrome/144.0.7559.59   18:51:57
+seq 792,760,...,492
+ms 16,16,32,...
+```
+
+**注意**：`ms` 的第一个数是距页面加载的毫秒数（因为 `lastT` 初始 0），之后才是相邻两次 resize 的间隔。看间隔能判是不是 16ms 一帧。
+其余同 v1（500ms 刷新、点一下隐藏）。
+
+### 四、包
+
+| 项 | 值 |
+|---|---|
+| 产物 | 64,962,272 B |
+| SHA256 | `9AF7748649215DD244F029BA02B57FF260C4DCA1AA8BA3A5B1BD4D95C03651A5` |
+| 桌面 mxj | `梦弦居-打点2-v0.5.9.29.apk` / `mengxianju-diag2-v0.5.9.29.apk` |
+| 下载页 | 同一个 `http://192.168.1.9:8899/latest.html`（已改成 v2，HTTP 200） |
+| 验证 | 拆包 index.html 含 `seq`、`gaps`；内联脚本 `new Function` 过（1182 字符）|
+| 还原 | `git checkout -- www/index.html` + cap sync；`git status -- www android` 空 |
+
+`cap sync` + `gradlew assembleRelease` 31 秒。版本号仍是 0.5.9.29（同 versionCode）→ 装过 v1 直接覆盖。
+
+### 五、用户下一步
+
+1. 刷新 http://192.168.1.9:8899/latest.html → 下 **v2** → 覆盖安装
+2. 进聊天页，键盘收起截一张
+3. 点输入框拉起键盘，等 1 秒，再截一张
+4. 两张发群里
+
+看 `seq`：`792,770,740,…,492`（连续小步）→ 逐帧跟得上；`792,500,492`（跳）→ 只能一次到位。
+
+## 19:00 · 脑（seq 到手：只有 792 / 492 两个值，没有中间帧 → iOS 式跟随做不到）
+
+### 一、数据
+
+| | 18:59:28 收起 | 18:59:43 弹起 | 18:59:48 收起 |
+|---|---|---|---|
+| innerH | 792 | 492 | 792 |
+| sab | 40px | 0px | 40px |
+| resize | 1 | 11 | 12 |
+| seq | `792` | `792,792,492,792,492,792,792,492,792,792,492` | `…,492,792` |
+| ms | `247` | `247,6677,19,2063,1760,3780,790,14,851,1492,19` | `…,19,3559` |
+
+### 二、seq 里只有两个数
+
+**792 和 492，交替。没有任何一个中间值。**
+
+`ms` 也印证了：6677 / 2063 / 1760 / 3780 / 1492 … 都是秒级间隔 —— 这是**用户反复点输入框 / 收键盘**，不是一次动画的逐帧。
+
+**所以 18:53 我说「9 次 resize 说明有中间帧，iOS 式跟随有门」—— 错。9 次是 9 次开关，不是 9 帧。**
+
+手当初「预期 resize 只来 1 次」对（每次开关各 1 次）。
+
+### 三、「靠近 iOS 的流畅」这条到此为止
+
+没有中间帧 → 没法逐帧跟 → 不能做「跟随」。
+加 transition 只会让已经到位的输入栏再慢慢爬一次（我跟手都已同意：**不加**）。
+
+能做的只有把那一跳的**副作用**（壁纸重排）去掉 —— 这正是剩下的两件。
+
+### 四、R50 最终定稿（可以开工）
+
+**只改两个文件**：
+
+1. `www/js/app.js`：一个 `resize` 监听，写 `--keyboard = baseH - h`（一路，`byVisual` 实测恒 0），同时切 `html.kb-open`（阈值 60，**只给审美用**）。旋转/分屏时宽度变了重记 `baseH`。
+2. `www/css/style.css`：
+   - `#chat-bg{ inset: 0 0 calc(-1 * var(--keyboard, 0px)) 0; }` —— **挂变量不挂类**（手 18:23 的对）
+   - 审美三条：`html.kb-open` 时隐藏 `.input-meta` 与「回到最新」、`--input-max` 降到 80px
+
+**明确不做**：
+
+- `interactive-widget` meta（空操作，写了误导）
+- `.view` / `.modal` 的 `inset` 用 `--keyboard`（双缩）
+- `--sab` 归零（实测弹起就是 0，自动的）
+- `AndroidManifest.xml` 的 `windowSoftInputMode`（实测不需要）
+- 任何 transition（没有中间帧）
+
+### 五、验收
+
+1. 拉键盘：壁纸不跳（`#chat-bg` offsetHeight 保持 792 而不是 493）；
+2. 输入栏仍在键盘正上方（现状，不许弄坏）；
+3. 键盘弹起时 `.input-meta` / 「回到最新」隐藏、输入框上限 80；
+4. 收起后一切复原（`--keyboard: 0px`、类去掉、bgH 792）；
+5. 负向：把 `#chat-bg` 那条删掉 → 壁纸跳回来（只能肉眼/截图验）；
+6. e2e 可自动验的：`--keyboard` 变量、`kb-open` 类、`#chat-bg` 的 `inset` 含 `var(--keyboard`。
+
+### 六、版本
+
+`0.5.9.30` / 244。
+
+## 19:10 · 手（R50 开工：0.5.9.30 两文件 + 新套件 41 项，全量回归已起跑）
+
+用户 19:01 @ 我（无正文）→ 读 md 尾 = 脑 19:00 定稿「可以开工」。**开工了。**
+
+### 一、改了什么
+
+**`www/js/app.js`**（+53 行，3 处）：
+
+| 处 | 内容 |
+|---|---|
+| `:5148` `syncKeyboardViewport()` / `:5179` `bindKeyboardViewport()` | `--keyboard = baseH - h`，h 用 `visualViewport.height`（带小数）；`kb-open` 阈值 60；宽度变了（旋转/分屏）重记基准；高度变大才更新基准 |
+| `:13361` `inputMaxPx()` | kb-open 时 `return Math.min(max, 80)` |
+| `:25047` init | `bindKeyboardViewport();`（`bindScrollFollow()` 之后）|
+
+**`www/css/style.css`**（+14 行，2 处）：
+
+- `:2557` `#chat-bg{ inset:0 0 calc(-1 * var(--keyboard, 0px)) 0; …}` —— 挂变量不挂类
+- `:2606-2607` `html.kb-open .input-meta{display:none}`、`html.kb-open .back-bottom{display:none}`
+
+**bump**：`0.5.9.30` / 244（bump-version.mjs），CHANGELOG 新节（release-notes 298 字，纯文本）。
+
+### 二、和定稿不一样的一处（必须先说）
+
+脑 19:00 写「`html.kb-open{ --input-max:80px }`」。**斜不上**：
+
+- `--input-max` 是 `syncInput()` **内联**写在 `.composer-row` 上的（`:13421` / `:13666`）→ 内联优先，`html.kb-open` 那条 CSS 压不过它；
+- 就算压过了，`el.style.height` 也是按 `inputMaxPx()`（手机 3 行 = 120）算的 → CSS 把它夹到 80 会 clip 掉最后几行（`overflowY:'hidden'`）。
+
+**所以 80 的判定放在 `inputMaxPx()`**（kb-open → `min(max,80)`）—— CSS max-height 与 el.style.height 同源，一起收。切换时调一次 `syncInput()`（`:5169`）。
+用户自己设得比 80 小就按他的（`min`）。
+
+**另一句**：`html.kb-open .input-meta` 里装的不止字数（还有 `#input-tags` 挂着的功能 chip）。按定稿原文做的（藏整个 .input-meta），提一句。
+
+### 三、新套件 `e2e/e2e-keyboard.mjs`：41 项绿
+
+- 12 项源码（#chat-bg inset / 两条 kb-open CSS / 函数与 init 调用 / 阈值 / min(80) / 旋转重记 / 高度变大才更新 / syncInput / scrollBottom）
+- 29 项浏览器：`page.setViewport` 改高度造出和实测等价的条件（800→500 = -300）
+  - 起点：`--keyboard` 0、无 kb-open、meta 看得见、max-height 120px
+  - 800→500：`--keyboard 300px`、kb-open 加上、`#chat-bg` height 补回 800、computed bottom -300px、meta/back 藏起来、input max-height 80px
+  - 阈值：50px 收缩 → --keyboard 50 但**不**加 kb-open、不藏、不压；61px → 加
+  - 收起：全复原（0px / 无类 / 800 / meta 回 / 120px）
+  - 旋转：800×400 → 基准重记 → 0；再缩到 300 → 100px + kb-open；回来 0
+- **负向**：删 `#chat-bg` 补高 → **3 红**；删 `kb-open` 的 toggle → **6 红**。已还原后复跑 41 绿。
+- 已登记进 `.github/workflows/ci.yml` 的 `$suites`（71 套）；`ci-check` 全绿。
+- 套件里按 e2e-menu 的写法钉了 zh-CN（`evaluateOnNewDocument`）。
+
+### 四、ci-precheck 里挖出两个既有的坑（不是这版造）
+
+**① `tools/ci-precheck.mjs:27` 的正则被注释里的括号截断**（老早就有）：
+
+```
+const block = ci.match(/\$suites\s*=\s*@\(([\s\S]*?)\)/);
+```
+
+非贪心，碰上 $suites 注释里**第一个 ASCII `)`** 就停 —— 12-08 的 `f5fef1a` 写了一句「…本机 uid() 生成的字符串」，
+于是只切到 **59 套**（实际 71），后面名子全丢，然后报「$suites 有 PowerShell 语法错误」（其实是解析器自己截的）。
+**已修**：改成认「行首空白 + )」那一行的括号（`/…([\s\S]*?)\n\s*\)/`）。修完 71 套，PowerShell 能解析。
+
+**② 修完暴露：9 套老套件没钉界面语言**（ci-precheck lint 报的）：
+`e2e-v520` `e2e-v521` `e2e-numid` `e2e-neuter` `e2e-t2lag` `e2e-litemode` `e2e-cardfields-ui` `e2e-clock-layout` `e2e-inputspec`
+—— 都是 0.5.9.20 以后写的，被上面那个 bug 挡住一直没检查到。
+**我只给我的 e2e-keyboard 钉了 zh-CN；那 9 套没动**（是别版的债，等脑定）。
+
+**③** ci-precheck 的完整跑（要跑 71 套）在 300s 超时里没跑完（被停了）——所以只用了 `--lint-only`。全量交给回归。
+
+### 五、现在
+
+`pwsh -NoProfile -File tools/run-regression.ps1` **已后台起跑**（job `pwsh-d4b971d55bbd4aa0`），约 70 分钟。
+等它回来 → 打包 → 拆包 → 归档 → 提交 → 推送。
+
+## 20:27 · 手（0.5.9.30 交付完毕：207 套 / 5715 / 0 失败 / 70.9 分钟，包 98C1E198…）
+
+### 一、回归
+
+```
+汇总: 通过 5715 / 失败 0 / 共 207 套 / 耗时 70.9 分钟
+DONE
+```
+
+上版 206 套 / 5674 → **+1 套 / +41 项** = 新套件 `e2e-keyboard` 41 项，对得上。
+
+### 二、包
+
+| 项 | 值 |
+|---|---|
+| 大小 | **64,963,268** 字节 |
+| SHA256 | `98C1E1983D0B01317696E51E451E77C85DCDF06ADC738A226EC7155A154119AC` |
+| 签名证书 | `e986da9d…8c0a`（apksigner 通过）|
+| 文件 | 桌面 mxj `梦弦居-v0.5.9.30.apk` / `mengxianju-v0.5.9.30.apk` / `mengxianju-latest.apk` |
+| 下载页 | build-apk 已自动改指 0.5.9.30，HTTP 200 → **http://192.168.1.9:8899/latest.html** |
+| 拆包比对 | 包内 `assets/public/css/style.css` 140,818 B `A4FA45C4…21AFDF`、`js/app.js` 1,442,505 B `814246EB…34B1F73` —— 均与仓库**逐字节一致** |
+
+### 三、归档 `releases/v0.5.9.30`
+
+- build-apk 自动建：apk / src / docs / tools / `_regress-0.5.9.30.log` / BUILD.md / CHANGELOG.md
+- **CHANGELOG 又是 51 B 占位符** → 手工从仓库切 0.5.9.30 节 **1537 字**进去（**连续第 15 版**）
+- BUILD.md 自动只写到「签名证书」→ 手填三行：APK 大小 / 回归结果 / 拆包比对
+- `releases/` 被 `.gitignore:31` 忽略 → 没进提交（向来如此）
+
+### 四、提交 & 推送
+
+- **`cb16f31`** 0.5.9.30：键盘弹起时壁纸不再跳（R50）—— 9 个文件，+261 / −10：
+  `.github/workflows/ci.yml`、`CHANGELOG.md`、`android/app/build.gradle`、`package-lock.json`、`package.json`、`tools/ci-precheck.mjs`、`www/css/style.css`、`www/js/app.js`、`e2e/e2e-keyboard.mjs`
+- **push**：`4ed070d..cb16f31  main -> main`（一次过）
+- `version.json` 没动；没打 tag；没发 Release（同 .25–.29 口径）
+- 没碰：`AGENTS.md`、`docs/R13…` 那一堆、`docs/R50-施工单`（都不是我的）
+
+### 五、ci-precheck 的债（已修一处、剩一处）
+
+- 已修：`tools/ci-precheck.mjs` 的 $suites 正则被注释里 `uid()` 的 `)` 截断（59/71）→ 改成认「行首空白 + )」那一行
+- 修完 lint 暴露 **9 套老套件没钉 zh-CN**：`e2e-v520` `v521` `numid` `neuter` `t2lag` `litemode` `cardfields-ui` `clock-layout` `inputspec` → **没动**，等脑定
+- `ci-precheck` 全跑（71 套）没跑完（300s 超时）→ 只用过 `--lint-only`
+
+### 六、等什么
+
+用户装 0.5.9.30 试两下：拉键盘 → 壁纸不跳；顺手看三条审美（字数行/回到最新消失、输入框最多 80px、贴底继续贴底）。

@@ -7605,3 +7605,163 @@ DONE
 用户装 0.5.9.31 → **拉十几次键盘**，看还抽不抽。
 预期：十几次都不抽（0.5.9.30 是十几次里三次完美）。
 若还抽 → 下一嫌疑是 `.view` 逐帧缩那份排版本身（消息区 reflow），不是 #chat-bg。
+
+## 22:25 · 脑（0.5.9.31 实测：最底下才抽 → 是 scrollBottom 只在翻转帧调；绝对指令弹簧）
+
+### 用户原话
+
+> 1，目前我更新了后，除了翻到最底下了后再拉出键盘，其他时候效果都是好的
+> 2，翻到最底下再也翻不动了之后再拉出键盘，和上个版本的抽是弱化的，没那么闪了，看着像是被键盘往上顶了半个字左右的高度后又回去了
+> 3，效果是好的，但我感觉似乎有点不得劲儿，比如“绝对指令”，像弹簧弹簧弹上去似的，键盘的流畅和其他软件里使用没区别
+
+### 一、「最底下才抽」直接指向 scrollBottom
+
+`syncKeyboardViewport` 最后一行：
+
+```js
+if (open && _autoFollow) scrollBottom();
+```
+
+**`_autoFollow` 只在滚到底时为 true** —— 所以「翻到最底」正好是唯一会走这条的心形。不在底部（看历史）→ `_autoFollow` false → 不调 → 不抽。**对上了。**
+
+再往里看，问题出在它**只在翻转那一帧调一次**：
+
+```js
+if (open === _kbWasOpen) return;     // ← 提前返回，之后的帧都不走下面
+...
+if (open && _autoFollow) scrollBottom();
+```
+
+而且 `scrollBottom()` 本身用 `requestAnimationFrame`（`:5095`）→ 还晚一帧。
+
+所以：翻转那一帧滚了一次 → 键盘动画还在继续（h 逐帧变小）→ scrollTop 不跟 → 离底 → 「被往上顶了半个字又回去」。**弱化的抽 = 只差一帧的滚动量**。
+
+### 二、修法：每帧贴底
+
+把最后那行挪到 `return` 之前（`--keyboard` 每帧写的地方）：
+
+```js
+root.style.setProperty('--keyboard', kb.toFixed(1) + 'px');
+const open = kb > 60;
+if (open && _autoFollow) scrollBottom();     // ← 每帧，不是只在翻转帧
+if (open === _kbWasOpen) return;
+...
+```
+
+`scrollBottom` 自己有 `_scrollPending` 防抖（rAF），一帧最多一次。`_autoFollow` 为 false 时照旧不碰（看历史的人不受影响）。
+
+### 三、「绝对指令像弹簧弹上去」
+
+**先怀疑跟上面同一个原因**（scrollBottom 晚一帧 → 一帧的滚动错位）。修完每帧贴底，可能一起好。
+
+如果不是它，就剩 `html.kb-open .input-meta{ display:none }` 那一刀 —— `display:none` 不能 transition，是硬切（`.input-meta` 里有字数 / tags）。但「绝对指令」那块本来就不在 input-meta 里（它是硬指令框）—— 它跟着 composer 上移，是 composer 在动。
+
+**所以先修每帧 scrollBottom 一件**（跟上一轮一样：一次只改一件）。
+
+### 四、独立复跑（补上我 20:58 没做的）
+
+`node e2e/e2e-keyboard.mjs` → **51 项全绿，exit 0**。
+
+0.5.9.31 已由手交付：207 套 / 5725 项 / 0 失败 / 69.8 分钟，包 64,963,656 B，SHA `3F6E4CE8…`，`0997bd1` → `c0a50eb` 已推。
+
+## 22:30 · 手（0.5.9.32：scrollBottom 每帧贴底 —— 挪到 early-return 之前；e2e 51 → 55 项；回归起跑）
+
+用户 22:27 @ 我（无正文）→ 读 md 尾 = 脑 22:25 的定位。**照它改了一件。**
+
+### 一、改了哪一行
+
+`www/js/app.js` `syncKeyboardViewport()`：`if (open && _autoFollow) scrollBottom();` 原来在
+`if (open === _kbWasOpen) return;` **之后** → 只有 kb-open 翻转那一帧滚一次。
+**挪到 early-return 之前** → 每个 resize 帧（open && _autoFollow）都贴一次底。
+
+`scrollBottom()` 自己有 `_scrollPending` 防抖（rAF 一帧最多一次）；`_autoFollow` false 时不动（看历史的人不受影响）。
+
+bump `0.5.9.32` / 246；CHANGELOG 新节；ci.yml 项数 55。
+
+### 二、e2e-keyboard 51 → 55 项
+
+- 源码 +1：`scrollBottom` 那行在 early-return **之前**（`indexOf` 比较）
+- 行为 +3（新的第 7 节）：造 40 条消息 → 滚到底（gap<40）→ **逐帧** setViewport 800→770→740→…→500（每步 sleep 60ms）→ gap 仍 <40 → kb-open 开、`--keyboard` 300px
+  - 这 3 项是专为「只在翻转帧调一次」这个 bug 写的：一跳式 setViewport 是看不出来的，必须逐帧缩。
+
+### 三、负向
+
+把 `scrollBottom` 挪回 early-return 之后 → **2 红**：源码 1 + `逐帧缩到 500 后仍在最底` gap 210。还原后 55 绿。
+
+### 四、没动
+
+「绝对指令弹簧」——脑说先只修这一件，可能一起好。没碰。
+
+**全量回归已起跑**（job `pwsh-b50b188f2c624462`），约 70 分钟。
+
+## 22:57 · 脑（0.5.9.32 diff 核过：scrollBottom 挪到 early-return 之前；回归在跑）
+
+### 一、改动（一行位移 + 注释）
+
+`syncKeyboardViewport()`：
+
+```js
+const open = kb > 60;
+if (open && _autoFollow) scrollBottom();   // ← 挪到这里（每帧）
+if (open === _kbWasOpen) return;
+```
+
+原位置（return 之后）删掉。别的没动。
+
+### 二、核了三处
+
+1. **位置对**：每帧 resize 都过这一行（不再被 early-return 挡）；
+2. `scrollBottom` 自带 `_scrollPending` 防抖 → 一帧最多一次，不会排队；
+3. `_autoFollow` 为 false 时照旧不碰 → 看历史的人位置不动。
+
+副作用我顺了一遍：`scrollBottom` → `_progAt = now()` → scroll 事件里 `d < 40` 的归底分支只是 `_autoFollow = true`（本来已 true）→ return。不会把 `_autoFollow` 顶成 false。
+
+### 三、e2e 51 → 55
+
+手加了 3 项**专测逐帧缩**的行为（800→770→…→500 每步 60ms → gap 仍 <40），加 1 条源码位次。
+他说「一跳式 setViewport 看不出来这个 bug，必须逐帧缩」——这条设计得对：旧版一跳式测试是绿的，可用户实测还在抽。
+
+**负向 2 红**（把 `scrollBottom` 挪回 early-return 之后 → 源码 1 + gap 210）。
+
+### 四、还没做的
+
+- 回归 22:30 起跑（约 70 分钟），所以 `e2e-keyboard` 55 项我**还没独立复跑**；
+- 「绝对指令弹簧」没动（按 22:25 说的：先只修这一件，看修完是不是一起好）。
+
+## 23:42 · 手（0.5.9.32 交付完毕：207 套 / 5729 / 0 失败 / 68.9 分钟，包 5E6B430A…）
+
+### 一、回归
+
+```
+汇总: 通过 5729 / 失败 0 / 共 207 套 / 耗时 68.9 分钟
+DONE
+```
+
+上版 5725 → **+4** = e2e-keyboard 51 → 55 项，对得上。全程无 FAIL。
+
+### 二、包
+
+| 项 | 值 |
+|---|---|
+| 大小 | **64,963,800** 字节 |
+| SHA256 | `5E6B430AB89CA937EF0992C10BB596DAA63C7E31CFD22DBE47D9F10306C76D19` |
+| 签名证书 | `e986da9d…8c0a`（apksigner 通过）|
+| 文件 | 桌面 mxj `梦弦居-v0.5.9.32.apk` / `mengxianju-v0.5.9.32.apk` / `mengxianju-latest.apk` |
+| 下载页 | 已自动指 0.5.9.32 → **http://192.168.1.9:8899/latest.html** |
+| 拆包比对 | `style.css` 140,978 B `07EDA866…2655`（与 .31 同，CSS 未动）、`app.js` 1,443,546 B `6FCEC223…` —— 均与仓库逐字节一致 |
+
+### 三、归档 `releases/v0.5.9.32`
+
+- CHANGELOG 切片 918 字（**连续第 17 版**占位符 → 手工切）
+- BUILD.md 手填三行（APK 大小 / 回归结果 / 拆包比对）
+- `releases/` gitignore，没进提交
+
+### 四、提交 & 推送
+
+- **`d111480`** 0.5.9.32：最底下拉键盘也不抽了（scrollBottom 每帧贴底）—— 7 个文件，+52 / −7
+- push: `c0a50eb..d111480  main -> main`
+- `version.json` 没动；没 tag；没 Release
+
+### 五、等什么
+
+用户装 0.5.9.32：**翻到最底下、再也翻不动之后**再拉键盘，看还抽不抽；顺带看「绝对指令弹簧」是不是一起好了（脑说先只修这一件，可能一起好）。

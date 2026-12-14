@@ -412,6 +412,7 @@ console.log('== 9. CSS 的基础输入规则必须是排除式（不许再写 ty
 //   0.5.9.25 用户又报 s-ctx-budget（type=number）白底 —— 同一个坑换个 type 又来一次。
 //   所以这里卡死两件事：基础规则必须含 :not([type=checkbox]) 和 :not([type=radio])，
 //   并且不许再退回 input[type=text] 那种白名单写法。
+//   （0.5.9.29 起检查方式改了，见下面那段 —— 这两句是 0.5.9.25 当时写的，保留作历史。）
 //   ⚠️ 必须用「那条规则自己的选择器」当锚点，而不是扫整个文件 ——
 //      否则注释里提一句 input[type=text] 也会红（本文件自己就先撞上了）。
 {
@@ -434,10 +435,16 @@ console.log('== 9. CSS 的基础输入规则必须是排除式（不许再写 ty
   //         0.5.9.28 的 Q3 时间弹窗就是它咬的。
   //    · 新写法（0.5.9.29 起）：一层 `:not([type=radio])` → (0,1,1)。
   //      checkbox / range 靠它们自己的规则（同特异性 + 写在后面），
-  //      radio / file 各补一条 —— 所以「四种控件各有着落」这件事现在分在四个地方。
+  //      radio 由基础规则的 `:not([type=radio])` 直接排除 —— **不需要**自己的规则
+//            （0.5.9.24 也是这样，浏览器默认 13×13）；file 补一条。
+//      所以「四种控件各有着落」= 一个排除式 + 三条自有规则（checkbox / range / file）。
   //    所以这里改成查两件事：① 基础规则不许是白名单、必须是不限 type 的排除式；
   //    ② checkbox / radio / range / file 四种，各自要么在排除列表里、要么有自己的规则。
-  //    负向验证：删掉 input[type=radio] 或 input[type=file] 那条补规则，这一项必须红。
+  //    负向验证两条（都验过）：
+//      ① 删掉 input[type=file] 那条规则 → 必须红（file 只能靠自己的规则）；
+//      ② 把基础规则里的 :not([type=radio]) 去掉 → 必须红（radio 失去着落，退成白名单输入框）。
+//    ⚠️ 删「radio 的补规则」**不会红** —— radio 本来就没有补规则，走的是排除式那支。
+//       0.5.9.29 第一版注释写成「删 input[type=radio] 必须红」，那是错的（脑 17:52 指出）。
   if (/^input\[type=[^\]]+\]/.test(sel) || /input\[type=(text|password)[^\]]*\]/.test(sel)) {
     console.log('   ✗ 基础输入规则里又出现了 type 白名单写法：' + sel.replace(/\s+/g, ' ').slice(0, 80));
     console.log('     白名单的毛病是漏 type（number / url / search / 没写 type 的都会退回浏览器默认白底）');

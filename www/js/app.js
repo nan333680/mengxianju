@@ -5174,14 +5174,18 @@ function syncKeyboardViewport() {
   const kb = Math.max(0, _kbBaseH - h);
   root.style.setProperty('--keyboard', kb.toFixed(1) + 'px');
   const open = kb > 60;
+  // 0.5.9.32：每帧贴底 —— 不是只在 kb-open 翻转那一帧。
+  //   0.5.9.31 把它放在下面的 early-return 之后 → 只有翻转帧滚一次；键盘动画还在逐帧缩，
+  //   后面每帧就离底一点 → 「在最底下拉键盘时被顶半个字又回去」。
+  //   scrollBottom() 自己有 _scrollPending 防抖（rAF，一帧最多一次）；
+  //   _autoFollow 才动 —— 正在看历史的人不受影响。
+  if (open && _autoFollow) scrollBottom();
   if (open === _kbWasOpen) return;
   _kbWasOpen = open;
   root.classList.toggle('kb-open', open);
   // 审美三条的另两条在这里落地（display:none 那两条在 CSS 里）：
   //  · 输入框上限：inputMaxPx() 在 kb-open 时返回 min(80, 原值) → syncInput 重算高度与 --input-max
-  //  · 自动滚到底：原本跟着底部（_autoFollow）才贴，用户在看历史就不动他
   try { syncInput(); } catch { /* 表单还没起好也不该把 resize 打断 */ }
-  if (open && _autoFollow) scrollBottom();
 }
 function bindKeyboardViewport() {
   window.addEventListener('resize', syncKeyboardViewport);
@@ -24707,7 +24711,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.31';
+const WEB_VERSION_FALLBACK = '0.5.9.32';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

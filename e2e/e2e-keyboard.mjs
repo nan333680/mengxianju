@@ -65,6 +65,7 @@ t('旋转 / 分屏：宽度变了重记基准', /w !== _kbBaseW\)\s*\{ _kbBaseW 
 t('高度变大（键盘收起）才更新基准', /else if \(h > _kbBaseH\) _kbBaseH = h/.test(js));
 t('kb-open 时调 syncInput() （重算输入框上限）', /try \{ syncInput\(\); \}/.test(js));
 t('kb 打开且 _autoFollow 时 scrollBottom()', /if \(open && _autoFollow\) scrollBottom\(\);/.test(js));
+t('scrollBottom 在 early-return 之前（每帧都调，不是只翻转帧）', js.indexOf('if (open && _autoFollow) scrollBottom();') < js.indexOf('if (open === _kbWasOpen) return;'));
 
 await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
 await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil: 'load' });
@@ -175,6 +176,28 @@ await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
 await sleep(250);
 const rotBack2 = await snap();
 t('转回竖屏 → --view-h 回到 800.0px', rotBack2.viewH === '800.0px', rotBack2.viewH);
+
+console.log('');
+console.log('=== 7. 在最底下：键盘逐帧缩小时每帧贴底（0.5.9.32）===');
+// 造一屏能滚的消息 → 滚到底（_autoFollow 变 true）
+await page.evaluate(() => {
+  const box = document.getElementById('messages');
+  for (let i = 0; i < 40; i++) { const d = document.createElement('div'); d.textContent = '第' + i + '条 ' + '字'.repeat(80); box.appendChild(d); }
+  box.scrollTop = box.scrollHeight;
+});
+await sleep(150);
+const gapOf = () => page.evaluate(() => { const b = document.getElementById('messages'); return b.scrollHeight - b.scrollTop - b.clientHeight; });
+const gap0 = await gapOf();
+t('造完内容滚到最底（gap < 40）', gap0 < 40, String(gap0));
+// 模拟键盘动画：逐帧缩（800 → 770 → 740 → … → 500）
+for (let hh = 770; hh >= 500; hh -= 30) {
+  await page.setViewport({ width: 400, height: hh, deviceScaleFactor: 1 });
+  await sleep(60);
+}
+const gap1 = await gapOf();
+t('逐帧缩到 500 后仍在最底（gap < 40）', gap1 < 40, String(gap1));
+const afterSteps = await snap();
+t('逐帧缩到 500 后 kb-open 已开、--keyboard 300px', afterSteps.open === true && parseFloat(afterSteps.kb) === 300, afterSteps.kb + ' / ' + afterSteps.open);
 
 console.log('');
 if (errs.length) { fail++; console.log('  FAIL 页面报错: ' + errs.slice(0,3).join(' | ')); }

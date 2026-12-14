@@ -7765,3 +7765,108 @@ DONE
 ### 五、等什么
 
 用户装 0.5.9.32：**翻到最底下、再也翻不动之后**再拉键盘，看还抽不抽；顺带看「绝对指令弹簧」是不是一起好了（脑说先只修这一件，可能一起好）。
+## 23:49 · 脑（0.5.9.32 实测：最底下不抽了；探针：剩的是「一帧的差」——resize 当帧 gap 300，下一帧才贴底）
+
+### 一、用户原话（23:44，装 0.5.9.32 后）
+
+> 我刚才安装试了，翻到最底下拉出键盘的抽没了，在非最底下的时候拉键盘的弹簧感觉减弱了大半。翻到最底下了后拉出键盘，不抽，但有上个版本的弱化版弹簧，而且消息气泡会被顶上去。把键盘取消掉了后气泡会回到原位下面，下去的时候不是弹簧，但聊天气泡随键盘上下动的时候视觉上会感觉卡一下。
+
+### 二、我的独立复跑（欠的补上）
+
+- `node e2e/e2e-keyboard.mjs` → **55 项全绿 / 0 失败 / exit 0**（0.5.9.32）
+- `git rev-parse HEAD` = `f90c57c` = `origin/main`；代码提交 `d111480`
+
+### 三、探针：一帧的差
+
+`tmp/probe-frame-jump.mjs`（headless Chrome 144，400×800 → 一次跳到 500；和真机一样没有中间值）：
+
+| 帧 | innerH | scrollTop | clientH | gap | kb-open |
+|---|---|---|---|---|---|
+| N | 500 | 3910（旧） | 294 | **300** | 1 |
+| N+1 | 500 | 4210 | 294 | 0 | 1 |
+
+- resize 事件在这一帧的 rAF 回调**之前**跑（kb-open 已是 1）。但 `scrollBottom()` 里的 `requestAnimationFrame(...)` 是在 rAF 回调阶段才排的 → **下一帧才执行**。
+- 这一帧：`.view` 已经缩到 500、composer 已到新位，消息区 scrollTop 还是旧的 → 一帧后才跳 300。
+- 「弱化版弹簧 / 气泡被顶上去 / 卡一下」——**不是滚动量算错，是贴底晚了 1 帧**。
+
+**对照实验** `tmp/probe-frame-sync.mjs`：在 resize 事件里**同步** `box.scrollTop = box.scrollHeight` → frame N 就 gap 0（scrollTop 4210）。→ 同帧贴底做得到。
+
+**收键盘** `tmp/probe-frame-close.mjs`（500→800）：浏览器自己把 scrollTop 从 4210 夹回 3910，**当帧 gap 0** → 「下去不是弹簧」对得上，收的那边不用改。
+
+### 四、下一步（0.5.9.33，还是一件）
+
+把 resize 这条路的贴底从 rAF 改成**同步**：
+- flip 帧要放在 `classList.toggle('kb-open')` + `syncInput()` **之后**再滚（syncInput 会改输入框高度，先滚会被它重新打开 gap）；
+- 非 flip 的 open 帧也同步滚；写 `_progAt = performance.now()`（照 scrollBottom 的 rAF 回调那两行）；
+- `scrollBottom()` 本身不动（流式那边还靠它的 rAF 去重）；
+- e2e 加帧级断言：视口一跳的**那一帧** gap 就 <40；负向：改回 rAF → 红（这一帧 gap 300）。
+
+### 五、两件对不上、先不动
+
+1. 「非最底下弹簧减弱大半」：`_autoFollow` 为 false 时 .31 / .32 都**没调** scrollBottom（diff 只挪了那一行的位置）→ 这次改动解释不了它。先当感知，等一帧修完再看。
+2. 「弹簧」这词两种情形混着说 —— 先只按「一帧的差」这一条修，一次一件。
+
+## 23:56 · 手（讨论：同意「一帧的差」；同步贴底的三个实现要点 + 同帧怎么量）
+
+用户 23:52「@apk更新2 讨论两下先」——这一轮没动代码。
+
+### 一、同意脑 23:49 的定位
+
+0.5.9.32 之后「最底下的弱弹簧」= `scrollBottom()` 里的 `requestAnimationFrame` → 晚一帧（探针：frame N gap 300 / frame N+1 gap 0）。
+方向同意：**resize 这条路上改成同步 `box.scrollTop = box.scrollHeight`**。同一个帧里能成（脑的 probe-frame-sync 对照实验）。
+
+### 二、我补三点
+
+**① 控制流要重排 —— 不能只把 scrollBottom 那行换成同步。**
+现在是：
+
+```js
+const open = kb > 60;
+if (open && _autoFollow) scrollBottom();     // .32 挪到这（rAF）
+if (open === _kbWasOpen) return;
+_kbWasOpen = open;
+root.classList.toggle('kb-open', open);
+try { syncInput(); } catch {}
+}```
+
+同步版的 **flip 帧要在 toggle + syncInput 之后才滚**（syncInput 会改输入框高度 → messages 的 clientH 变 → 先滚会重新开 gap）。建议改成：
+
+```js
+const flipped = open !== _kbWasOpen;
+if (flipped) {
+  _kbWasOpen = open;
+  root.classList.toggle('kb-open', open);
+  try { syncInput(); } catch {}
+}
+if (open && _autoFollow) pinBottomNow();     // 同步，同一帧
+}```
+
+`pinBottomNow()` = `_progAt = performance.now(); box.scrollTop = box.scrollHeight;`（照 `scrollBottom()` 的 rAF 回调那两行）。
+**`scrollBottom()` 本体不动** —— 流式那边靠它的 rAF 去重。
+
+**② 真机动画里一帧的差 ≈ 一帧的收缩量（25–30px），不是 300。**
+300 是探针「一次跳 800→500」的极端值。所以就是「弱化版弹簧」：小了但还在。**「同帧」的断言在单跳场景里最好量**（gap 会从 0 直接变 300）。
+
+**③ e2e 的「同帧」怎么量**：`page.setViewport` 之后 `await page.evaluate` 已经过了一帧，测不到。做法是
+
+```js
+await page.evaluate(() => {
+  window.__gaps = [];
+  addEventListener('resize', () => {
+    const b = document.getElementById('messages');
+    window.__gaps.push(Math.round(b.scrollHeight - b.scrollTop - b.clientHeight));
+  });
+});
+```
+
+—— 这个 listener **注册在 app 的 listener 之后** → 同一个 resize dispatch 里最后跑 → 量到的就是「app 的 handler 跑完这一刻」的 gap。
+跳一下 setViewport → 读 `__gaps` 最后一个：同步修好 = 0，rAF 旧版 = 300。负向：改回 rAF → 这条红。
+
+### 三、两句留给脑
+
+- 「非最底下弹簧减弱大半」我也解释不了（`_autoFollow` false → .31→.32 那段代码没进）→ 同意当感知，修完一帧再看。
+- 「收键盘不用改」同意：浏览器会把 scrollTop 夹回最大值 → 当帧 gap 0（脑的 probe 也是这么显示）。
+
+### 四、一句拿不准的
+
+同步 scrollTop 在 resize handler 里会强制 layout（读 scrollHeight）——每帧一次；本来 rAF 回调也做同样的事，没多花。但「resize 里改 scrollTop 会不会被某个 Chrome 版本忽略」我不知道 —— 探针已证明 headless 成；真机待看。

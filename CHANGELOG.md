@@ -5,6 +5,25 @@
 本地迭代用四段（`0.3.0` → `0.3.0.1` → …），**不上传**，只在本地并排留着对比；攒够了再打个三段版发出去。
 每一版对应的 versionCode 写在各节标题上；历史版本见发布页。
 
+### 0.5.9.30（versionCode 244）
+
+<!-- release-notes -->
+这一版修拉出键盘时壁纸跳一下的问题。键盘弹起来，系统把输入法占的那片地方从窗口里扣掉，页面跟着变矮——气泡区和输入栏都正常往上让，偏偏铺满整屏的聊天背景也跟着变矮：它用的是 cover 铺法，宽高比一变就按新的重新缩放平移，图就跳了。现在把背景被扣掉的那一截补回来——壁纸按原来的高度铺着，只是下面那截被键盘盖住，看起来像裁掉一块，而不是整张图跳。顺带三件键盘弹起时的小改动：字数那一行和「回到最新」按钮不再占地方；输入框最高八十像素（设置里自己设得比这更小的，仍按你设的）；本来贴着最新消息的话，键盘弹起后继续贴底。这些都是键盘弹起时才有，收起来全部复原。只动安卓端的网页部分，桌面版不受影响。
+<!-- /release-notes -->
+
+一句话：**键盘把页面压矮后，通栏的背景也跟着重算 cover —— 现在把被挤掉的那截补回去。**
+
+> 回滚口径（R50）：只动 `www/js/app.js` + `www/css/style.css`，不碰提示词、不碰 manifest / meta。
+>
+> **实测**（Chrome 144.0.7559.59）：键盘弹起时 Capacitor 的 SystemBars 给 DecorView 加底部 padding（`@capacitor/android .../SystemBars.java:202 / :222`）→ WebView 真的变矮：innerHeight 792→492、`--sab` 40→0（自动）、resize 每次开/关各 1 次（seq 只有 792 / 492 两个值，无中间帧）。`.view{inset:0}` 跟着缩（布局本来就对），`#chat-bg` 也跟着缩 → `background-size:cover` 重算 → 壁纸跳。
+>
+> **① `www/js/app.js`**：`syncKeyboardViewport()` 算 `--keyboard = baseH - h`（h 用 `visualViewport.height` 带小数 492.7；用整数 innerHeight 会把背景补成 793 而原文是 792）；`kb-open` 阈值 60；宽度变了（旋转 / 分屏）重记基准，高度变大才更新基准；`inputMaxPx()` 在 kb-open 时返回 `min(80, 原值)`；切换时调 `syncInput()`、`_autoFollow` 时 `scrollBottom()`。
+> **② `www/css/style.css`**：`#chat-bg` 的 `inset:0` → `inset:0 0 calc(-1 * var(--keyboard, 0px)) 0`；`html.kb-open .input-meta{display:none}`、`html.kb-open .back-bottom{display:none}`。
+>
+> **不做的**：`interactive-widget` meta（空操作）；`.view/.modal` 的 inset 用 `--keyboard`（双缩）；`--sab` 归零（实测弹起就是 0）；`windowSoftInputMode`；任何 transition（没有中间帧）。
+>
+> 断言：新套件 `e2e-keyboard` 41 项。负向验证：删 `#chat-bg` 补高 → 3 红；删 `kb-open` 的 toggle → 6 红。
+
 ### 0.5.9.29（versionCode 243）
 
 <!-- release-notes -->

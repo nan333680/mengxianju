@@ -5145,6 +5145,43 @@ function bindScrollFollow() {
   };
 }
 
+// ===== 键盘视口（0.5.9.30 / R50）=====
+// 键盘弹起时 Capacitor 的 SystemBars 给 DecorView 加底部 padding
+//   （@capacitor/android SystemBars.java:202 / :222）→ WebView 真的变矮 → innerHeight 变小
+//   → .view 跟着缩（布局是对的）→ #chat-bg 也跟着缩 → background-size:cover 按新宽高比重算 → 壁纸跳。
+// 这里把落差的量写成 --keyboard，CSS 拿它把 #chat-bg 被挤掉的那截补回来。
+// ⚠️ 不要用 visualViewport 那路差值（innerHeight - vv.height - vv.offsetTop）：
+//    Chrome 144 实测 vvTop 恒 0、vv.height 只比 innerHeight 大 0.7 → 那一路恒 0。
+// ⚠️ 用 vv.height（带小数 492.7）而不是 innerHeight（整数 492）：整数差 792-492=300
+//    会把 #chat-bg 补成 493+300=793（原 792）→ cover 的缩放比差 0.13%。
+const _kbHeight = () => (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+let _kbBaseW = window.innerWidth;
+let _kbBaseH = _kbHeight();
+let _kbWasOpen = false;
+function syncKeyboardViewport() {
+  const root = document.documentElement;
+  const w = window.innerWidth;
+  const h = _kbHeight();
+  if (w !== _kbBaseW) { _kbBaseW = w; _kbBaseH = h; }   // 旋转 / 分屏：宽度一变就重记基准
+  else if (h > _kbBaseH) _kbBaseH = h;                  // 高度变大（键盘收起）才更新基准
+  const kb = Math.max(0, _kbBaseH - h);
+  root.style.setProperty('--keyboard', kb.toFixed(1) + 'px');
+  const open = kb > 60;
+  if (open === _kbWasOpen) return;
+  _kbWasOpen = open;
+  root.classList.toggle('kb-open', open);
+  // 审美三条的另两条在这里落地（display:none 那两条在 CSS 里）：
+  //  · 输入框上限：inputMaxPx() 在 kb-open 时返回 min(80, 原值) → syncInput 重算高度与 --input-max
+  //  · 自动滚到底：原本跟着底部（_autoFollow）才贴，用户在看历史就不动他
+  try { syncInput(); } catch { /* 表单还没起好也不该把 resize 打断 */ }
+  if (open && _autoFollow) scrollBottom();
+}
+function bindKeyboardViewport() {
+  window.addEventListener('resize', syncKeyboardViewport);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', syncKeyboardViewport);
+  syncKeyboardViewport();
+}
+
 /**
  * 这个角色的累计消息序号：每发一条 +1，永不回退。
  * 记忆的节奏全靠它计数，这样归档掉多少、清空多少次都不影响。
@@ -13324,9 +13361,15 @@ function inputMetrics(el) {
 function inputMaxPx() {
   const n = Number(S.inputMaxH);
   const rows = (Number.isFinite(n) && n > 0 ? n : 3);
-  if (!isDesktopShell()) return rows * 40;
-  const m = inputMetrics($('input'));
-  return Math.round(rows * m.line + m.box);
+  let max;
+  if (!isDesktopShell()) max = rows * 40;
+  else { const m = inputMetrics($('input')); max = Math.round(rows * m.line + m.box); }
+  // 0.5.9.30（R50）：键盘弹起时把上限再压到 80px（用户自己设得比 80 小就按他的）。
+  // ⚠️ 只写 CSS 的 html.kb-open{--input-max:80px} 没用：--input-max 是 syncInput() 内联写在
+  //    .composer-row 上的（:13421 / :13666），内联优先，那条 CSS 永远压不过。
+  //    判定落在这一处：CSS 的 max-height 和 el.style.height 都从 inputMaxPx() 取值，一起收。
+  if (document.documentElement.classList.contains('kb-open')) return Math.min(max, 80);
+  return max;
 }
 
 /**
@@ -24657,7 +24700,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.29';
+const WEB_VERSION_FALLBACK = '0.5.9.30';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';
@@ -25000,6 +25043,8 @@ async function init() {
   bindEvents();
   // 滚动跟随（v0.5.7.6）：输出中用户上滑看历史时不再被拽回底部。
   bindScrollFollow();
+  // 键盘视口（0.5.9.30 / R50）：--keyboard 变量 + kb-open 类
+  bindKeyboardViewport();
   // 小说层（v0.5.2）：书架/阅读页/开戏弹窗的绑定。
   // 和 bindEvents 分开是为了让这块能独立复跑（E2E 会重复进 init 的路径）。
   bindSceneUI();

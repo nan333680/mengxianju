@@ -2550,7 +2550,11 @@ input[type="range"] { touch-action: pan-y; }
 /* 为什么是真实 div 而不是 #view-chat 的伪元素：.view.active::after 已经被左缘投影占着，
    两套属性会合到同一个伪元素上 —— 遮罩会带上投影，opacity 又把投影一起调透明。
    .bg-img 用负 inset 把图放大一圈，模糊后四边不留白边，所以不需要 scale。 */
-#chat-bg{ position:absolute; inset:0; z-index:-2; overflow:hidden; pointer-events:none; }
+/* 0.5.9.30（R50）：键盘弹起时 Capacitor 给 DecorView 加底部 padding（SystemBars.java:202/222），
+   .view 跟着缩 → 这里也跟着缩 → cover 重算 → 壁纸跳。--keyboard 是收缩量（app.js
+   syncKeyboardViewport 写的），把它补回 inset-bottom。
+   ⚠️ 挂变量不挂 kb-open 类：补高要精确到 0.1px，阈值（60）只管审美。 */
+#chat-bg{ position:absolute; inset:0 0 calc(-1 * var(--keyboard, 0px)) 0; z-index:-2; overflow:hidden; pointer-events:none; }
 #chat-bg .bg-img{ position:absolute; inset:-14px; background-image:var(--bg-img);
   background-size:cover; background-position:center; filter:var(--bg-filter, none); }
 #chat-bg .bg-dim{ position:absolute; inset:0; background:var(--bg-dim-color); opacity:var(--bg-dim); }
@@ -2593,3 +2597,11 @@ input[type="range"] { touch-action: pan-y; }
    颜色用 --fg2 而不是自己造一个 --warn：两套主题都现成，而且这不是错误、是「金额偏小」的提醒，
    用 --danger 会读成「出事了」。醒目靠前面那个 ⚠️ 就够。 */
 .usage-warn{ margin:8px 0 0; font-size:12px; color:var(--fg2); }
+
+/* ===== 键盘弹起时的审美两条（0.5.9.30 / R50）=====
+   kb-open 由 app.js syncKeyboardViewport 写在 <html> 上（收缩 > 60px 才加）。
+   --input-max 的 80 不在这里：那个变量是 syncInput() 内联写在 .composer-row 上的，
+   html.kb-open{--input-max:80px} 会被内联压住 —— 80 的判定在 app.js inputMaxPx()。
+   ⚠️ 别用 :has(input:focus)：:936 的注释写着 :has 要 WebView ≥105。 */
+html.kb-open .input-meta{ display:none; }
+html.kb-open .back-bottom{ display:none; }

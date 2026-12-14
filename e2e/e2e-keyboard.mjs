@@ -1,0 +1,164 @@
+// e2e-keyboard.mjs —— 键盘视口（0.5.9.30 / R50）
+//
+// 背景：键盘弹起时 Capacitor 的 SystemBars 给 DecorView 加底部 padding
+//   （@capacitor/android SystemBars.java:202 / :222）→ WebView 变矮 → innerHeight 变小。
+//   这台 Chrome 144 实测：innerH 792→492（-300）、--sab 40→0（自动，不用管）、
+//   resize 每次开/关各 1 次（seq 只有 792 / 492 两个值，没有中间帧）。
+//   布局本来就是对的（.view 跟着缩），坏的是 #chat-bg 也跟着缩 → cover 重算 → 壁纸跳。
+//
+// 0.5.9.30 的修法（两个文件）：
+//   app.js  syncKeyboardViewport(): --keyboard = baseH - h（vv.height 带小数）、kb-open 类（>60）
+//   style.css #chat-bg 的 inset-bottom 补回 var(--keyboard)
+//   审美：kb-open 时 .input-meta / .back-bottom 隐藏；inputMaxPx() → min(80, 原值)；本来在底部就 scrollBottom()
+//
+// ⚠️ headless 不会弹真键盘 —— 这里模拟的是【等价条件】：page.setViewport 改高度 →
+//    真的触发 window resize → syncKeyboardViewport 跑。钉的是「代码对这一条件的反应」，
+//    真机那一步（键盘 → DecorView padding → innerHeight 变）由 18:59 的截图实测确认。
+import puppeteer from 'puppeteer-core';
+import { readCode } from './e2e-src.mjs';
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const R = path.resolve(import.meta.dirname, '..').split(path.sep).join('/');
+const WWW = `${R}/www`;
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8' };
+const server = http.createServer((req,res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]); if (p === '/') p = '/index.html';
+  const f = path.join(WWW, p);
+  if (!fs.existsSync(f)) { res.writeHead(404); res.end('404'); return; }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); res.end(fs.readFileSync(f));
+});
+await new Promise(r => server.listen(0,'127.0.0.1',r));
+const port = server.address().port;
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox','--disable-gpu'] });
+const page = await browser.newPage();
+// CI 的 runner 是 en-US（界面语言默认「跟随系统」）→ 钉成中文，照 e2e-menu.mjs 那份写
+await page.evaluateOnNewDocument(() => {
+  Object.defineProperty(navigator, 'language', { get: () => 'zh-CN', configurable: true });
+  Object.defineProperty(navigator, 'languages', { get: () => ['zh-CN', 'zh'], configurable: true });
+});
+const errs = []; page.on('pageerror', e => errs.push(e.message));
+let pass = 0, fail = 0;
+const t = (n, ok, ex = '') => { if (ok) { pass++; console.log('  OK   ' + n); } else { fail++; console.log('  FAIL ' + n + (ex ? '  -> ' + ex : '')); } };
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+console.log('=== 1. 源码：几处改动都在 ===');
+const css = readCode(`${WWW}/css/style.css`);
+const js = readCode(`${WWW}/js/app.js`);
+const bgRule = (css.match(/#chat-bg\{[^}]*\}/) || [''])[0];
+t('#chat-bg 的 inset 补了 var(--keyboard)', /inset:0 0 calc\(-1 \* var\(--keyboard/.test(bgRule), bgRule.slice(0,140));
+t('kb-open 时 .input-meta 隐藏', /html\.kb-open\s+\.input-meta\{[^}]*display:none/.test(css));
+t('kb-open 时 .back-bottom 隐藏', /html\.kb-open\s+\.back-bottom\{[^}]*display:none/.test(css));
+t('app.js 有 syncKeyboardViewport / bindKeyboardViewport', /function syncKeyboardViewport/.test(js) && /function bindKeyboardViewport/.test(js));
+t('init 里调了 bindKeyboardViewport()', /bindKeyboardViewport\(\);/.test(js));
+t('--keyboard 写在 documentElement 上', /setProperty\('--keyboard'/.test(js));
+t('阈值 60 只管 kb-open（--keyboard 本身没有阈值）', /const open = kb > 60/.test(js));
+t('inputMaxPx 在 kb-open 时压到 min(80, 原值)', js.includes("classList.contains('kb-open')) return Math.min(max, 80)"));
+t('旋转 / 分屏：宽度变了重记基准', /w !== _kbBaseW\)\s*\{ _kbBaseW = w; _kbBaseH = h/.test(js));
+t('高度变大（键盘收起）才更新基准', /else if \(h > _kbBaseH\) _kbBaseH = h/.test(js));
+t('kb-open 时调 syncInput() （重算输入框上限）', /try \{ syncInput\(\); \}/.test(js));
+t('kb 打开且 _autoFollow 时 scrollBottom()', /if \(open && _autoFollow\) scrollBottom\(\);/.test(js));
+
+await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
+await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil: 'load' });
+await sleep(900);
+const snap = () => page.evaluate(() => {
+  const de = document.documentElement;
+  const bg = document.getElementById('chat-bg');
+  const input = document.getElementById('input');
+  return {
+    kb: getComputedStyle(de).getPropertyValue('--keyboard').trim(),
+    open: de.classList.contains('kb-open'),
+    innerH: innerHeight,
+    vvH: window.visualViewport ? window.visualViewport.height : null,
+    bgH: bg ? bg.offsetHeight : null,
+    bgBottom: bg ? getComputedStyle(bg).bottom : null,
+    meta: getComputedStyle(document.getElementById('input-meta')).display,
+    back: getComputedStyle(document.getElementById('btn-back-bottom')).display,
+    inputMax: getComputedStyle(input).maxHeight,
+  };
+});
+// 把这两个原本带 hidden 的元素摊开，才量得出「kb-open 把它们藏了」
+// ⚠️ syncInput() 会在每次切换时重新把 hidden 加回去（空框没有字数/没有挂命令）——
+//    所以每次 setViewport 之后都要再摘一次 hidden，才量得到 CSS 那条规则。
+const unHide = () => page.evaluate(() => {
+  document.getElementById('input-meta').classList.remove('hidden');
+  document.getElementById('btn-back-bottom').classList.remove('hidden');
+});
+await unHide();
+const base = await snap();
+console.log('');
+console.log('=== 2. 起点（等效键盘收起）===');
+t('起始 --keyboard 是 0px', parseFloat(base.kb) === 0, base.kb);
+t('起始没有 kb-open', base.open === false);
+t('起始 .input-meta 看得见', base.meta !== 'none', base.meta);
+t('起始 .back-bottom 看得见', base.back !== 'none', base.back);
+t('起始 input max-height 是 120px（默认 3 行）', base.inputMax === '120px', base.inputMax);
+
+// ---- 3. 模拟键盘弹起：高度 800 → 500（= 实测那台的 -300）----
+await page.setViewport({ width: 400, height: 500, deviceScaleFactor: 1 });
+await sleep(250);
+await unHide();
+const down = await snap();
+console.log('');
+console.log('=== 3. 高度 800 → 500（等效键盘弹起 -300）===');
+t('innerHeight 真的变了（-300）', down.innerH === 500, String(down.innerH));
+t('--keyboard = 300px', parseFloat(down.kb) === 300, down.kb);
+t('kb-open 加上', down.open === true);
+t('#chat-bg 的 height 补回原值 800（不再跟着缩）', down.bgH === base.bgH, `base=${base.bgH} down=${down.bgH}`);
+t('#chat-bg 的 computed bottom = -300px', down.bgBottom === '-300px', down.bgBottom);
+t('kb-open 时 .input-meta 隐藏', down.meta === 'none', down.meta);
+t('kb-open 时 .back-bottom 隐藏', down.back === 'none', down.back);
+t('kb-open 时 input max-height 压到 80px', down.inputMax === '80px', down.inputMax);
+
+console.log('');
+console.log('=== 4. 阈值：<=60 不算 kb-open，--keyboard 照样写 ===');
+await page.setViewport({ width: 400, height: 750, deviceScaleFactor: 1 });
+await sleep(250);
+await unHide();
+const th50 = await snap();
+t('50px 收缩：--keyboard 照写 50px', parseFloat(th50.kb) === 50, th50.kb);
+t('50px 收缩：不到 60 → 没有 kb-open', th50.open === false);
+t('50px 收缩：.input-meta 没藏', th50.meta !== 'none', th50.meta);
+t('50px 收缩：input max-height 没压', th50.inputMax === '120px', th50.inputMax);
+await page.setViewport({ width: 400, height: 739, deviceScaleFactor: 1 });
+await sleep(250);
+await unHide();
+const th61 = await snap();
+t('61px 收缩：--keyboard 61px 且 kb-open 加上', parseFloat(th61.kb) === 61 && th61.open === true, th61.kb + ' / ' + th61.open);
+
+console.log('');
+console.log('=== 5. 收起：全部复原 ===');
+await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
+await sleep(250);
+await unHide();
+const up = await snap();
+t('收起后 --keyboard 回到 0px', parseFloat(up.kb) === 0, up.kb);
+t('收起后 kb-open 摘掉', up.open === false);
+t('收起后 #chat-bg 回到 800', up.bgH === base.bgH, String(up.bgH));
+t('收起后 .input-meta 回来', up.meta !== 'none', up.meta);
+t('收起后 .back-bottom 回来', up.back !== 'none', up.back);
+t('收起后 input max-height 回到 120px', up.inputMax === '120px', up.inputMax);
+
+console.log('');
+console.log('=== 6. 旋转 / 分屏：宽度变了要重记基准（不然横屏会算成巨大假键盘）===');
+await page.setViewport({ width: 800, height: 400, deviceScaleFactor: 1 });
+await sleep(250);
+const rot = await snap();
+t('转横屏（宽变了）→ 基准重记，--keyboard 归 0', parseFloat(rot.kb) === 0, rot.kb);
+t('转横屏后没有 kb-open', rot.open === false);
+await page.setViewport({ width: 800, height: 300, deviceScaleFactor: 1 });
+await sleep(250);
+const rotKb = await snap();
+t('横屏下再缩 100 → --keyboard 100px', parseFloat(rotKb.kb) === 100, rotKb.kb);
+t('横屏下再缩 100 → kb-open 加上', rotKb.open === true);
+await page.setViewport({ width: 800, height: 400, deviceScaleFactor: 1 });
+await sleep(250);
+const rotBack = await snap();
+t('横屏收起 → 0px', parseFloat(rotBack.kb) === 0, rotBack.kb);
+
+console.log('');
+if (errs.length) { fail++; console.log('  FAIL 页面报错: ' + errs.slice(0,3).join(' | ')); }
+console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
+await browser.close();
+server.close();
+process.exit(fail ? 1 : 0);

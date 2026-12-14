@@ -24,7 +24,11 @@ const lintOnly = process.argv.includes('--lint-only');
 
 // 套件清单以 CI 的 workflow 为【唯一来源】，免得两边漂移
 const ci = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
-const block = ci.match(/\$suites\s*=\s*@\(([\s\S]*?)\)/);
+// ⚠️ 2026-12-14（0.5.9.30）：原来是 /@\(([\s\S]*?)\)/ —— 非贪心，碰上注释里第一个 ASCII `)` 就停。
+//    12-08 的 f5fef1a 在 $suites 的注释里写了一句「本机 uid() 生成的字符串」→ 清单只切到 59 套
+//    （实际 71），后面的名字全没了，接着报一句「$suites 有 PowerShell 语法错误」——
+//    其实是解析器自己截的。改成认「行首空白 + )」那一行的右括号，注释里写什么括号都不怕。
+const block = ci.match(/\$suites\s*=\s*@\(([\s\S]*?)\n\s*\)/);
 if (!block) { console.error('读不出 ci.yml 里的 $suites 清单'); process.exit(2); }
 // 解析 $suites：先逐行剥掉 # 注释，再按逗号切。
 // ⚠️ 为什么不能直接 split(',')：bcda026 在数组里加了一行注释（PowerShell 合法、CI 跑得好好的），

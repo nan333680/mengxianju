@@ -427,19 +427,39 @@ console.log('== 9. CSS 的基础输入规则必须是排除式（不许再写 ty
     process.exit(1);
   }
   const sel = m[1].trim();
-  const need = [':not([type=checkbox])', ':not([type=radio])'];
-  const lack = need.filter(x => !sel.includes(x));
+  // ⚠️ 0.5.9.29 更新（债）。这一项的【目的】没变：不许再退回 input[type=text] 那种白名单。
+  //    但检查方式必须跟着改，原因写在这里（免得后来人以为是谁为了让红灯变绿而改的）：
+  //    · 旧写法（0.5.9.25 起）：九层 `:not([type=…])`，特异性 (0,9,1)。
+  //      —— 代价是全仓 11 条局部 input 规则全被压死（写 68px 算出来 100%），
+  //         0.5.9.28 的 Q3 时间弹窗就是它咬的。
+  //    · 新写法（0.5.9.29 起）：一层 `:not([type=radio])` → (0,1,1)。
+  //      checkbox / range 靠它们自己的规则（同特异性 + 写在后面），
+  //      radio / file 各补一条 —— 所以「四种控件各有着落」这件事现在分在四个地方。
+  //    所以这里改成查两件事：① 基础规则不许是白名单、必须是不限 type 的排除式；
+  //    ② checkbox / radio / range / file 四种，各自要么在排除列表里、要么有自己的规则。
+  //    负向验证：删掉 input[type=radio] 或 input[type=file] 那条补规则，这一项必须红。
+  if (/^input\[type=[^\]]+\]/.test(sel) || /input\[type=(text|password)[^\]]*\]/.test(sel)) {
+    console.log('   ✗ 基础输入规则里又出现了 type 白名单写法：' + sel.replace(/\s+/g, ' ').slice(0, 80));
+    console.log('     白名单的毛病是漏 type（number / url / search / 没写 type 的都会退回浏览器默认白底）');
+    process.exit(1);
+  }
+  if (!/input:not\(/.test(sel)) {
+    console.log('   ✗ 基础输入规则不是排除式（选择器里没有 input:not(…)）：' + sel.replace(/\s+/g, ' ').slice(0, 80));
+    process.exit(1);
+  }
+  // 四种特殊控件各自有没有着落：在排除列表里，或者有自己的规则
+  const owned = (tp) => sel.includes(':not([type=' + tp + '])') ||
+                      new RegExp('input\\[type=' + tp + '\\]\\s*\\{').test(cssNoC);
+  const lack = ['checkbox', 'radio', 'range', 'file'].filter(tp => !owned(tp));
   if (lack.length) {
-    console.log('   ✗ 基础输入规则不是排除式，缺：' + lack.join(' '));
+    console.log('   ✗ 这些控件既没被排除、也没有自己的规则：' + lack.join(' '));
     console.log('     当前选择器：' + sel.replace(/\s+/g, ' '));
-    console.log('     后果：没写 type、或者写了被白名单漏掉的 type 的输入框，会退回浏览器默认白底');
+    console.log('     后果：它们会被套上 width:100% / padding:11px 13px，圆点被撑成方块、勾选框被撑成 46×70');
     process.exit(1);
   }
-  if (/input\[type=text\]/.test(sel)) {
-    console.log('   ✗ 基础输入规则里又出现了 input[type=text] 白名单写法');
-    process.exit(1);
-  }
-  console.log('   ✓ 基础输入规则是排除式（含 checkbox / radio / range / file / hidden）');
+  const covered = ['checkbox', 'radio', 'range', 'file']
+    .map(tp => tp + (sel.includes(':not([type=' + tp + '])') ? '(排除式)' : '(自己规则)')).join(' / ');
+  console.log('   ✓ 基础输入规则是排除式，四种特殊控件各有着落：' + covered);
 }
 
 console.log('CI 静态检查通过');

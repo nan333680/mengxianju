@@ -50,7 +50,9 @@ const q3c = css.match(/\.clock-time input\{[^}]*\}/)?.[0] || '';
 t('Q3 三处都不带 !important（加了就是新的债）',
   q3 && q3b && q3c && !/!important/.test(q3 + q3b + q3c),
   [q3, q3b, q3c].map(s => (/!important/.test(s) ? '有' : '无')).join('/'));
-t('radio 有补规则（被删的八层排除之一）', /input\[type=radio\]\{/.test(css));
+// radio 不需要自己的规则：基础规则里 `:not([type=radio])` 已经把它排除了（0.5.9.24 也是这样，
+// 浏览器默认 13×13）。所以这里断的是「排除式还在」，不是「有没有补规则」。
+t('radio 在排除式里（不需要自己的规则）', /input:not\(\[type=radio\]\)/.test(css));
 t('file 有补规则', /input\[type=file\]\{/.test(css));
 t('checkbox 显式清了 padding/border/background', (() => { const m = css.match(/input\[type=checkbox\]\{[^}]*\}/)?.[0] || ''; return /padding:0/.test(m) && /border:none/.test(m) && /background:none/.test(m); })());
 
@@ -72,6 +74,7 @@ const CASES = [
   ['checkbox',        '<input type="checkbox">'],
   ['radio',           '<input type="radio">'],
   ['range',           '<input type="range">'],
+  ['file',            '<input type="file">'],
   ['plain',           '<input type="text">'],
 ];
 const m = await page.evaluate((cases) => {
@@ -109,7 +112,10 @@ console.log('');
 console.log('=== 3. 特殊控件没被默认规则撑坏 ===');
 t('checkbox 仍是 24×24', m['checkbox'].w === 24 && m['checkbox'].h === 24, m['checkbox'].w + 'x' + m['checkbox'].h);
 t('checkbox 内距 0（不然 24 会变 46 高）', m['checkbox'].pad === '0px', m['checkbox'].pad);
-t('radio 没被撑满（交回浏览器默认 13）', m['radio'].w === 13 && m['radio'].h === 13, m['radio'].w + 'x' + m['radio'].h);
+t('radio 被默认规则排除（13×13 且内距 0）', m['radio'].w === 13 && m['radio'].h === 13 && m['radio'].pad === '0px', m['radio'].w + 'x' + m['radio'].h + ' pad=' + m['radio'].pad);
+// radio 靠【排除式】就够了（基础规则 :not([type=radio])），不需要自己的规则 ——
+// 0.5.9.24 也是这样。所以这条的负向验证是「去掉 :not([type=radio])」，不是「删一条 radio 规则」。
+t('file 有自己的规则（没被撑满）', m['file'].pad === '0px' && m['file'].w !== 320, m['file'].w + 'x' + m['file'].h + ' pad=' + m['file'].pad);
 t('range 高度 4px', m['range'].pad === '0px' && m['range'].h === 4, m['range'].pad + ' / h=' + m['range'].h);
 t('普通 input 仍走默认（100% 宽 / 11px 13px）',
   m['plain'].cssW === '320px' && m['plain'].pad === '11px 13px',

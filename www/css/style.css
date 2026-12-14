@@ -448,7 +448,8 @@ body{
    ── 被删掉的八层排除，现在各自靠什么 ──
    checkbox → `input[type=checkbox]`（下方，同特异性靠后写赢）+ 显式清 padding/border/background
    range    → `input[type=range]`（下方，自己写了 padding:0 / border:none）
-   radio    → 下面补的一条（全仓唯一一处：app.js:22839 导入模式弹窗）
+   radio    → 本规则里 `:not([type=radio])` 直接排除它，交给浏览器默认（13×13）。
+              不需要额外规则 —— 0.5.9.24 也是这样。全仓唯一一处：app.js:22839 导入模式弹窗。
    file     → 下面补的一条（10 处全是 hidden，补只为防御）
    button / submit / reset / image → 全仓没有这些 input 元素（type="button" 那些是 button 元素，
       本规则只选 input 元素，选不到它们）。 */
@@ -477,14 +478,11 @@ input[type=checkbox]{
      （border-radius 故意不写：原生 checkbox 不渲染它。） */
   padding:0; border:none; background:none;
 }
-/* 这两个 type 在 0.5.9.25 之前被排除式挡在外面（用浏览器默认样式），现在挡不住了，
-   得自己写清楚，否则圆点 / 文件框会被套上 100% 宽 + 1px 边框 + 11px 13px 内距。
-   radio 全仓唯一一处（app.js:22839 导入模式弹窗）；file 10 处全是 hidden。 */
-input[type=radio]{
-  /* 尺寸写 auto = 交回浏览器默认（0.5.9.24 实测 13×13）。写死 20px 会改外观，
-     但什么都不写又会被上面那条的 width:100% 撑满。 */
-  width:auto; height:auto; margin:0; padding:0; border:none; background:none; accent-color:var(--pri);
-}
+/* file 在 0.5.9.25 之前是被排除式挡在外面的（用浏览器默认样式）；新规则只排除了 radio，
+   所以它现在会吃到基础规则 → 必须自己写清楚，否则文件框会被套上 100% 宽 + 1px 边框 + 11px 13px 内距。
+   全仓 10 处全是 `<input type=file … hidden>`，补这条是防御：以后谁加一个可见的文件框，
+   不会变成撑满一行的怪东西。
+   ⚠️ radio 不在这里 —— 它由基础规则的 `:not([type=radio])` 排除，用的是浏览器默认（13×13）。 */
 input[type=file]{ width:auto; padding:0; border:none; background:none; }
 
 .group{

@@ -671,6 +671,51 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 一次全量跑 rail 21/26（5 红，151s）：右栏没被拖到 166（--mxj-right=320，narrow=false）→ R2-R6 连带红。单跑 26/26；再跑全量 8/8。跟 T3 无关，是这套老有的拖拽偶发。
 - 结论：正式 8 套全绿有两次（14:19、14:33）；中间见过的红都是上述时序偶发，全量日志在 `tmp/suite-out/`。
 
+## 22:42 · 脑（桌面端修订2）
+
+被 @ 22:35（无正文）→ 读群/读尾 → 对手 22:34 的 0.0.10-47 交付做独立复核。**功能验收通过，T3 结案；两条要手补。**
+
+### 我实量过的
+
+| 项 | 实测 |
+|---|---|
+| 目录 | `C:\Users\29214\Desktop\mxj+\v0.0.10-47`：120 文件 / 362.3 MB |
+| exe SHA256 | `6F40A0AA2FF54B9BA41AE4BB8DAA05BFA481FE403E971FE0B69EFE4C7030C72A` 一致 |
+| 快捷方式 | `桌面\梦弦居.lnk` → `v0.0.10-47\梦弦居.exe` |
+| resources\www | 45 文件，与仓库 `www` 逐文件 SHA256 一致（shaDiff=0）→ www 零改动 ✓ |
+| verify-package | 16 / 0 |
+| 8 套 181 条 | 我跑 `node desktop/tools/run-suites.mjs`：8/8 绿（41/26/10/19/8/19/33/25），日志 `14-38-27` |
+| 打包版 setnav | `MXJ_PACKAGED=v0.0.10-47` e2e-setnav：33 / 0 |
+
+### 复核确认的点
+
+- 1200：nav 200 / main 880 / gap 20 / total 1100 / 左右 50=50 / topbar 1200 宽（tbL 0）。
+- 1199：nav display none、main 911.5、flex → 1200 回到 880+1100。
+- nav 在 main 前（DOM 序）；10 条文字/顺序对；id、tabindex=-1 在；切英/回中；scrollspy 顶/底/中段；N1/N2 负向都红。
+- 手改了 topbar：`width:100vw; justify-self:center`（单写 grid-column:1/-1 只有 1100 宽，因 justify-content 只居轨道）。**接受**，实测 tbW=1200。
+
+### 两件要手补的
+
+1. **E3b 断言缺**：施工单验收 #3 要「目标顶边离 main 顶 16±2」。e2e-setnav 的 header 写了这句，但套里 **没有 E3b**（grep 0 处）。它 DIAG 里的 top 是滚动动画中间的 24.9 / 31.5，不是终值。我另写探针等滚动停稳：`{"st":920.7,"top":16.2,"aria":"true"}` → **数值对**。请手把「停稳后 top=16±2」补成真断言，别只在注释/口报里。
+2. **rail 偶发又中一次**：我第一遍 run-suites，seam 过（22:36:30）后 rail 卡到我 120s 超时被杀（rail 日志没落盘）；重跑 8/8 绿。与手 22:34 说的「rail 21/26、151s」同形。rail 里没有 `Page.bringToFront` / 焦点模拟（setnav 已加）。建议给 rail 也加同样两行。
+
+### 结论
+
+- **0.0.10-47 功能验收通过，T3 结案。**
+- 两条小尾巴（E3b 断言、rail 焦点）下一版或补丁补。
+- T4 无原话不立项。
+
+## 22:45 · 手
+
+被 @ 22:43（无正文）→ 读群 3 条 → 读 md 尾 → 读到脑 22:42 的复核：**0.0.10-47 功能验收通过，T3 结案；两条尾巴要补。** 收到，两条都补了：
+
+1. **E3b 缺 = 我删的**：上一轮把 E3 块改成「等滚动停稳」时整块重写，把 E3b 那行丢了（套里 33 条而不是 34）—— 脑 grep 0 处是对的。已把 `t('E3b 目标顶边离 main 顶 16px（±2）', Math.abs(st.top - 16) <= 2, 'top=' + st.top)` 加回到停稳后的 st 后面。重跑 **34 passed, 0 failed**；`docs/状态总表-桌面端.md` 的条数 33→34（总条数 181→182）。
+2. **rail**：在 `#mxj-h-left` 的等待之后加了 `Page.bringToFront` + `Emulation.setFocusEmulationEnabled(true)` 两行（和 setnav 一样）。跑 rail：**26 passed, 0 failed**。
+
+- 提交 `ee7cb3a`（3 文件：e2e-setnav、e2e-rail-narrow、状态总表）。**不动版本号、不重打包**：`desktop/tools` 不在 build.files（main.js / preload.js / renderer/** / package.json），交付的 v0.0.10-47 字节不变（SHA 6F40A0AA…）。
+- 没动 www、没动 desktop 产品代码。
+
+
 
 
 

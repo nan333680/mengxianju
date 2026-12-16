@@ -11,6 +11,7 @@
 import { kv, msgs, uid } from '/js/db.js'
 import { activePath } from '/js/branch.js'
 import { snapshot, merge, applyDelta, findCycles } from './sync-core.js'
+import { applyI18n } from '/js/i18n.js'
 
 const TAG = '[desktop-view]'
 
@@ -1161,6 +1162,81 @@ function mountResizers() {
   }
 }
 
+
+// ── 设置页左导航（0.0.10-47 / T3）──────────────────────────
+// ≥1200 才显示；<1200 时 nav display:none，旧版心一像素不动（desktop.css）。
+// 条目 = 每个 section.group 的标题；点击走原生锚点（不 preventDefault），
+// 目标有 tabindex="-1"，CSS 有 scroll-margin-top:16px。
+let _setNavTimer = 0
+
+function updateSettingsNav() {
+  const view = document.getElementById('view-settings')
+  const nav = document.getElementById('mxj-set-nav')
+  if (!view || !nav) return
+  const main = view.querySelector(':scope > main')
+  if (!main) return
+  const links = nav.querySelectorAll('a.mxj-set-link')
+  if (!links.length) return
+  const max = main.scrollHeight - main.clientHeight
+  const st = main.scrollTop
+  let cur = 0
+  if (max > 0 && st >= max - 2) cur = links.length - 1
+  else {
+    const mt = main.getBoundingClientRect().top
+    for (let i = 0; i < links.length; i++) {
+      const g = document.getElementById(links[i].getAttribute('href').slice(1))
+      if (g && g.getBoundingClientRect().top - mt <= 24) cur = i
+    }
+  }
+  for (let i = 0; i < links.length; i++) {
+    if (i === cur) links[i].setAttribute('aria-current', 'true')
+    else links[i].removeAttribute('aria-current')
+  }
+}
+
+function mountSettingsNav() {
+  const view = document.getElementById('view-settings')
+  if (!view || document.getElementById('mxj-set-nav')) return
+  const main = view.querySelector(':scope > main')
+  if (!main) return
+  const groups = [...main.querySelectorAll(':scope > section.group')]
+  if (!groups.length) return
+  const nav = document.createElement('nav')
+  nav.id = 'mxj-set-nav'
+  nav.setAttribute('aria-label', '本页目录')
+  const title = document.createElement('div')
+  title.className = 'mxj-set-title'
+  title.setAttribute('data-i18n-en', 'On this page')
+  title.textContent = '本页目录'
+  nav.appendChild(title)
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]
+    if (!g.id) g.id = 'mxj-set-' + (i + 1)
+    g.tabIndex = -1
+    const head = g.querySelector(':scope > h3') || g.querySelector(':scope > .fold-head > span')
+    const label = head ? String(head.dataset.i18nZh || head.textContent).trim() : ('第 ' + (i + 1) + ' 节')
+    const a = document.createElement('a')
+    a.className = 'mxj-set-link'
+    a.href = '#' + g.id
+    a.textContent = label
+    const en = head && head.getAttribute('data-i18n-en')
+    if (en) a.setAttribute('data-i18n-en', en)
+    nav.appendChild(a)
+  }
+  // nav 必须在 main 前面：Tab 先到导航（USWDS / 施工单）。
+  view.insertBefore(nav, main)
+  applyI18n(nav)
+  // scrollspy：滚动 / 改窗口大小都要重算（手动滚也要换；底部 = 最后一条）。
+  // 不用 rAF：--hidden 的测试窗口里 rAF 不跑（本文件 :1130 记过这个坑）。
+  const bump = () => {
+    if (_setNavTimer) return
+    _setNavTimer = setTimeout(() => { _setNavTimer = 0; updateSettingsNav() }, 0)
+  }
+  main.addEventListener('scroll', bump, { passive: true })
+  window.addEventListener('resize', bump)
+  updateSettingsNav()
+  console.log(TAG + ' settings-nav ' + groups.length)
+}
 // ── 轮询（判据 C3 跟随 / C8 性能）──────────────────────────
 // lastCharId 是唯一的角色来源：curCharId 是 app.js 私有的（:430），拿不到。
 // 500ms 读两次的代价可忽略，但重绘必须只在【变了】的时候做。
@@ -1966,6 +2042,7 @@ window.__mxjPose.maybeHint = maybeHint
 
 mount()
 mountResizers()
+mountSettingsNav()
 // 启动恢复面板放在 mountResizers 【之后】：setRailView 会调 railTgHome，
 // 而它要读 _colw —— 那个值是在 mountResizers 里的 colwLoad() 才从 localStorage 读进来的。
 setRailView(railLoad())

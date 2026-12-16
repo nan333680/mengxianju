@@ -36,6 +36,7 @@ const SUITES = [
   { key: 'hit', file: 'e2e-hit-test.mjs', tier: 'ci', what: '全屏页返回键能不能点中（elementFromPoint）' },
   { key: 'read', file: 'e2e-read.mjs', tier: 'ci', what: '版心跟不跟着中栏走 + 输入框与正文同线' },
   { key: 'align', file: 'e2e-align.mjs', tier: 'ci', what: '0.0.10-46 T2=B：正文左对齐 24 + 上限 1100 + 输入框同线' },
+  { key: 'setnav', file: 'e2e-setnav.mjs', tier: 'ci', what: '0.0.10-47 T3：设置页左导航 + scrollspy（200+20+880=1100）' },
   { key: 'usage', file: 'e2e-usage-limit.mjs', tier: 'ci', what: '0.0.10-45：限额框回填 / 新用量出数 / 旧用量行删除' },
   { key: 'shot', file: 'shot-seam.mjs', tier: 'local', what: '真窗口截图 + 悬停（需要屏幕合成）' },
   { key: 'pkg', file: 'verify-package.mjs', tier: 'local', what: '交货核对（需要 dist 里的 asar）' }

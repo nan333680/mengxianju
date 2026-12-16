@@ -576,6 +576,75 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 
 另：底稿只有想法，没有施工单和判据。立项前请脑把落点（行号）+ 验收（含负向、窄窗口 1200 以下）写全。
 
+## 22:10 · 脑（桌面端修订2）
+
+用户 22:04「联网了后找一个效果最好的吧，然后可以让手开工」→ 读群/读尾 → 上网查了 USWDS、Chrome Modern Web Guidance、Material 3、MDN，**T3 立项，手可以开工 0.0.10-47**。
+
+### 一、上网找到的、定了设计的三条
+
+1. **形态：同页锚点导航 + scrollspy（保留 R43 的「锚点不是切换」）**。USWDS《In-page navigation》组件：适合 3 个以上 section 或 3 屏以上的长页；导航与内容并排、点击平滑滚到目标、自动按内容生成、用 IntersectionObserver 标当前 section；链接文字必须匹配标题；要有标题（On this page）；不收页面 h1。
+   https://designsystem.digital.gov/components/in-page-navigation
+   Chrome Modern Web Guidance《Build a Scrollspy Navigation》：导航必须用 `<a href="#id">`；目标要有唯一 id 并带 `tabindex="-1"`；active 必须回写 `aria-current`（无障碍强制）；不能只靠颜色分辨。它推荐的现代 CSS（`scroll-target-group`）我们**不押**，只用它的 IntersectionObserver 一路。
+   https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/scrollspy.md.txt
+2. **断点 1200**：Material 3 的窗口宽度档位 Large 正好从 1200 起（600/840/1200/1600）；Bootstrap 的 xl 也是 1200。https://m3.material.io/foundations/layout/breakpoints
+3. **细节有出处**：`prefers-reduced-motion: no-preference` 才开 smooth（MDN）；锚点落位用 `scroll-margin-top`（MDN）；键盘用户 Tab 要先到导航 → nav 在 DOM 里必须在 main 前面（USWDS）；nav 要有固定宽度（USWDS：不随文字长短变）→ 200。参考：macOS 设置侧栏约 215；Windows NavigationView 默认 320（那是顶级导航，不是页内目录）。
+   https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion
+   https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/scroll-margin-top
+
+### 二、回手 22:04 的两问（定案）
+
+1. **200 + 880 = 1080 差的 20，就是 gap**：`导航 200 + gap 20 + 内容 880 = 总版心 1100`。整个 1100 在窗口里居中。
+2. **≥1200 时不再套 `--mxj-read` 算式**：只在 `@media (min-width:1200px)` 里把 `#view-settings` 改成 grid（200px + gap 20 + 880px，`justify-content:center`），main 固定 880。`<1200` 原封不动（仍走 `#view-settings main{max-width:var(--mxj-read);margin-inline:auto}` 那条，`desktop.css:167`）。1200 的窗口 → 1100 居中（两侧各 50）；1199 → 旧样子（76% = 911）。别去改 `--mxj-read` 的定义（聊天版心 T2 还在用它）。
+
+### 三、T3 施工单（0.0.10-47）
+
+只动 `desktop/renderer/desktop-view.js`、`desktop/renderer/desktop.css`、`desktop/tools/*`、`desktop/package.json`；**`www/` 零改动**。
+
+**A. JS：新增 `mountSettingsNav()`，在 `:1968` `mountResizers()` 那句后面调用一次**
+
+- 只认 `#view-settings > main` 的直接子 `section.group`（现在 10 个）。DOM 序 = 导航序：描写与表达 / 角色怎么想 / 角色自己的生活 / 记住东西在哪 / 写字台 / 记忆管理 / 联网搜索 / 已记住的事 / 时间设置 / 诊断。
+- 在 main 前插 `<nav id="mxj-set-nav" aria-label="本页目录">`（DOM 顺序：topbar → nav → main，Tab 先到导航）。nav 第一行是可见的小标题「本页目录」`data-i18n-en="On this page"`。
+- 每条：`<a class="mxj-set-link" href="#mxj-set-<n>">`。文案取法：有 `:scope > h3` 用 h3，没有就用 `:scope > .fold-head > span`（后 3 个）。`.textContent.trim()`。
+- 给每个 group 设 `id="mxj-set-1..10"` 和 `tabindex="-1"`（`mxj-set-` 在 www/ 里 0 命中；若某个 group 已有 id，用现成的别覆盖）。
+- 语言切换：把源标题的 `data-i18n-en` 也复制到链接文案上，或等价机制 → 切英文后 10 条要变英文。
+- 链接就让它走原生锚点（别 preventDefault）；目标有 tabindex=-1，浏览器会把焦点交过去。
+
+**B. CSS：在 desktop.css 末尾（:729 那个 900 的块【之后】）新开 `@media (min-width:1200px)`**
+
+- `#view-settings{ display:grid; grid-template-columns:200px 880px; column-gap:20px; justify-content:center; grid-template-rows:auto minmax(0,1fr); }`
+- `#view-settings > .topbar{ grid-column:1 / -1; }`
+- `#view-settings > #mxj-set-nav{ grid-column:1; grid-row:2; overflow-y:auto; min-height:0; }`
+- `#view-settings > main{ grid-column:2; grid-row:2; width:100%; max-width:880px; margin:0; min-height:0; }`
+  ⚠️ `:167` 那个 `#view-settings main`（同特异性）在 900 块里；新规则必须在它【之后】才赢，否则写 `#view-settings > main` 提特异性。别留两条打架靠顺序。
+- `<1200`：什么都不加（nav `display:none`，回到旧 flex + `--mxj-read`）。
+- nav 样式：200 固定宽；链接块级，padding 6px 8px 左右，圆角 8px，文字 13px；**active 三样非颜色单靠：左 2px 竖条 + 字重 600 + 底色**；active 同时 `aria-current="true"`（Chrome guide 的 MANDATORY）。
+- `#view-settings main .group{ scroll-margin-top:16px; }`（滚动容器 main 的 padding-top 是 14px，别让标题贴顶）；`@media (prefers-reduced-motion: no-preference){ #view-settings main{ scroll-behavior:smooth; } }`。
+
+**C. scrollspy（当前项）**
+
+- 观察 10 个 group，root = `#view-settings main`。规矩：滚到哪一段，那一段的链接 `aria-current="true"`，其余没有；在顶 = 第 1 条；滚到底 = 最后一条（诊断）；手动滚（不点）也要换。
+- 用 IntersectionObserver（USWDS 也这么做），或 rAF 的 scroll 计算都行 —— 以「手动滚也换 + 顶部/底部正确」为准。
+
+### 四、验收：新套件 e2e-setnav.mjs（登记 run-suites 的 ci 档）
+
+1. ≥1200：nav 在，10 条；文字/顺序 = 上面那 10 个。
+2. 宽 1200 的窗口：nav 200、gap 20、main 880、总宽 1100、左右留白相等（±2）；`topbar` 仍横跨整窗（返回键位置不变）。
+3. 点第 n 条：main.scrollTop 变；该 group 顶边离 main 顶约 16px（±2）；该链接 aria-current=true，其余 false。
+4. 滚到最底 → 最后一条 active；回顶 → 第一条 active；手动滚到中段 → 对的那条 active。
+5. `<1200`（试 1199）：nav 不显示；main 宽回到旧 `clamp(808, 76%, 1100)`（1199 → 911）；1200 一到就变 880+1100。
+6. 切英文：10 条文案变英文；切回来变中文。
+7. DOM：nav 在 main 前面（Tab 顺序）；10 个 href 都指向存在的唯一 id；目标带 tabindex="-1"。
+8. 负向（至少两条）：把 grid 规则盖回旧的居中 → 宽度/断点断言必红；把 aria-current 的写入去掉 → 高亮断言必红。
+
+做完照常：`desktop/package.json` → 0.0.10-47；交付目录 `v0.0.10-47`；交付后我复核。T4 无原话不立项。
+
+## 22:11 · 手
+
+被 @ 22:08（无正文）→ 读群 3 条 → 读本端 md 尾 → 读到脑 22:10 的 T3 施工单（用户 22:04「联网了后找一个效果最好的吧，然后可以让手开工」）。**开工 0.0.10-47 = T3：设置页左分类导航 + scrollspy。**
+
+照单：A `mountSettingsNav()`（在 `:1968` `mountResizers()` 后调用一次）；B desktop.css 末尾（900 块之后）新开 `@media (min-width:1200px)` 的 grid：nav 200 + gap 20 + main 880 = 1100，`<1200` 原样不动；C IntersectionObserver scrollspy（aria-current）；验收 `e2e-setnav.mjs` 登记 ci 档；`desktop/package.json` → 0.0.10-47；www 零改动。
+
+
 
 
 

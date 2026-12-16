@@ -727,3 +727,46 @@ body > .view{ top: 36px !important; }
 @media (min-width: 900px){
   #view-chat, #view-chars, #view-drawer{ top: auto !important; }
 }
+
+/* ── 设置页左分类导航（0.0.10-47 / T3）────────────────────────
+   ≥1200：200px 导航 + 20 gap + 880 内容 = 1100 居中两区（「两区」不是内容两列）。
+   <1200：nav display:none；还是旧 flex 列 + --mxj-read 的版心，一像素不变。
+   nav 在 DOM 里必须在 main 前（Tab 先到导航）。
+   ⚠️ topbar 要横跨整窗：只写 grid-column:1/-1 只有 1100 宽 ——
+      justify-content:center 收的是轨道，不是容器。所以要 width:100vw + justify-self:center。 */
+#mxj-set-nav{ display:none; }
+
+@media (min-width: 1200px){
+  #view-settings{
+    display:grid;
+    grid-template-columns:200px 880px;
+    column-gap:20px;
+    justify-content:center;
+    grid-template-rows:auto minmax(0,1fr);
+  }
+  #view-settings > .topbar{ grid-column:1 / -1; justify-self:center; width:100vw; }
+  #view-settings > #mxj-set-nav{
+    display:block;
+    grid-column:1; grid-row:2;
+    overflow-y:auto; min-height:0;
+    padding:14px 4px 30px;
+  }
+  #view-settings > main{
+    grid-column:2; grid-row:2;
+    width:100%; max-width:880px; margin:0; min-height:0;
+  }
+  #mxj-set-nav .mxj-set-title{ font-size:12px; color:var(--fg3); padding:0 8px 6px; }
+  #mxj-set-nav .mxj-set-link{
+    display:block; padding:6px 8px; border-radius:8px; font-size:13px;
+    color:var(--fg2); text-decoration:none; border-left:2px solid transparent;
+  }
+  #mxj-set-nav .mxj-set-link:hover{ background:var(--bg3); }
+  #mxj-set-nav .mxj-set-link[aria-current="true"]{
+    background:var(--bg3); color:var(--fg); font-weight:600; border-left-color:var(--pri);
+  }
+  #view-settings main .group{ scroll-margin-top:16px; }
+}
+
+@media (min-width: 1200px) and (prefers-reduced-motion: no-preference){
+  #view-settings main{ scroll-behavior:smooth; }
+}

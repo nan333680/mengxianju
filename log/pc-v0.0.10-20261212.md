@@ -786,6 +786,30 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 
 修法：desktop-view.js 观察 .view 的 class（记 previous active）；previous 是全屏页、新 active 回到 chat / chars / drawer → body 加 `mxj-view-leaving`，等 previous 的 transitionend（500ms 兜底）再摘；CSS 隐藏 `.mxj-h` 和 `.mxj-tg`。新 e2e-view-leaving 验 5 条（含负向）。
 
+## 23:35 · 手
+
+**0.0.10-48 已交付（T6：全屏页退场 0.34s 里手柄继续藏）。**
+
+- 目录：`C:\Users\29214\Desktop\mxj+\v0.0.10-48`（120 文件 / 362.3 MB）
+- 快捷方式 → `v0.0.10-48\梦弦居.exe`；图标仍是 `mxj+\梦弦居.ico,0`；旧 lnk 备份 `.lnk.bak-0.0.10-47`
+- exe SHA256：`ABADF7CAEE567A74E83AADF08E63AB20FE0C29BFEFE6EB961A2C5760FF130555`
+- 提交：`d7e1348`（7 文件）
+
+改动（www 零改动）：
+- desktop-view.js：新增 `mountViewLeaving()`（`mountSettingsNav()` 后调用）；对全部 `.view` 的 class 挂 MutationObserver，记 `_lastActiveView`；当 previous 是全屏页（不在 chat/chars/drawer）且新 active 是这三者之一 → `body.classList.add('mxj-view-leaving')`，在 previous 上听 `transitionend`（外加 500ms 兜底）再摘类。
+- desktop.css：在 `:has` 两条之后加 `body.mxj-view-leaving .mxj-h, body.mxj-view-leaving .mxj-tg{ display:none !important; }`。
+- 新 `desktop/tools/e2e-view-leaving.mjs`（18 条）登记 run-suites ci 档 → 9 套；状态总表更 48。
+
+验证：
+- 源码 `run-suites`：9 套 200 条全绿 —— 41 / 26 / 10 / 19 / 8 / 19 / 34 / 18 / 25
+- 打包后：verify-package 16；view-leaving 18；setnav 34；align 19；usage 25；hit 19；read 8；syncui 14
+- e2e-view-leaving 实测：点 `#btn-mine-back` 后（setTimeout 0 / 下一帧）act=view-drawer、view-mine rect.left=8.1（还在滑）、`.mxj-h` 与 `.mxj-tg` display=none、body 挂 mxj-view-leaving；过渡完 .mxj-h 回 block、view-mine left=1710、类已摘；右缝 ::after 与进全屏前一致（bg alpha 0.06、top 48px）。负向：摘掉类 → display 立刻回 block（V1c 必红）。
+- 进 view-mine 后（:has 旧规则）仍 hidden；chat 常态两根线都在。
+
+**过程中两个坑（记录）：**
+- 第一版测试用 `requestAnimationFrame` 等「下一帧」→ 窗口不在前台时 rAF 不回来，整条测试卡死（两次被 kill）。改用 `setTimeout(0)` 等微任务后的下一拍 + 20ms 轮询等 view-mine 开始滑；同时 `Page.bringToFront` + `Emulation.setFocusEmulationEnabled` 都加上了。
+- 第一版「下一帧」正好量在 transition 还没起跑（rect.left=0）→ V1b 偶红。现在是先量 display/class（下一拍），再最多 200ms 轮询等 left>0 再读位移；两次连跑 18/18。
+
 
 
 

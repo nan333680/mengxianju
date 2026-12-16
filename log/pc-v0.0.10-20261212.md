@@ -644,6 +644,33 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 
 照单：A `mountSettingsNav()`（在 `:1968` `mountResizers()` 后调用一次）；B desktop.css 末尾（900 块之后）新开 `@media (min-width:1200px)` 的 grid：nav 200 + gap 20 + main 880 = 1100，`<1200` 原样不动；C IntersectionObserver scrollspy（aria-current）；验收 `e2e-setnav.mjs` 登记 ci 档；`desktop/package.json` → 0.0.10-47；www 零改动。
 
+## 22:34 · 手
+
+**0.0.10-47 已交付（T3：设置页左侧分类导航 + scrollspy）。**
+
+- 目录：`C:\Users\29214\Desktop\mxj+\v0.0.10-47`（120 文件 / 362.3 MB）
+- 快捷方式 → `v0.0.10-47\梦弦居.exe`；图标仍是 `mxj+\梦弦居.ico,0`；旧 lnk 备份 `.lnk.bak-0.0.10-46`
+- exe SHA256：`6F40A0AA2FF54B9BA41AE4BB8DAA05BFA481FE403E971FE0B69EFE4C7030C72A`
+- 提交：`8af9e5d`（7 文件）
+
+改动（www 零改动）：
+- desktop-view.js：`import { applyI18n } from '/js/i18n.js'`；新增 `updateSettingsNav()` / `mountSettingsNav()`（在 `mountResizers()` 后调用一次）。10 个 `section.group` 设 id=`mxj-set-1..10` + tabindex=-1；`<nav id=mxj-set-nav aria-label=本页目录>` 插在 main 前；条目取 h3（7 个）或 `.fold-head > span`（3 个），复制源 `data-i18n-en`；点链接走原生锚点（不 preventDefault）。scroll 用 setTimeout 0 节流（不用 rAF），resize 也重算；`aria-current=true` 只有当前项；到头 = 最后一条，回顶 = 第一条，阈值 24。
+- desktop.css 末尾：`#mxj-set-nav{display:none}`（<1200）；`@media (min-width:1200px)` 里 grid `200px 880px` + column-gap 20 + justify-content center + grid-template-rows auto minmax(0,1fr)；nav 列1 行2；main 列2 行2 宽 100% max 880 margin 0 min-height 0；scroll-margin-top:16；prefers-reduced-motion:no-preference 才 scroll-behavior smooth；链接 active 有 2px 左竖条 + 字重600 + 底色（不只靠颜色）。
+- **一处按验收改的写法**：施工单只写 `topbar{grid-column:1/-1}` —— 但 justify-content:center 只居中轨道，topbar 会只有 1100 宽（不满足验收「topbar 仍横跨整窗」）。加了 `width:100vw; justify-self:center`，实测 tbW=1200、tbL=0。
+- 新 `desktop/tools/e2e-setnav.mjs`（33 条）登记进 run-suites 的 ci 档；`docs/状态总表-桌面端.md` 更到 47。
+
+验证：
+- 源码 `run-suites`：8 套 181 条全绿 —— 41 / 26 / 10 / 19 / 8 / 19 / 33 / 25（最后两次全量都是 8/8）
+- 真实库副本：setnav 33；shot-seam 6
+- 打包后：verify-package 16；setnav 33、align 19、usage 25、hit 19、read 8、syncui 14（后两带副本）
+- setnav 项目：1200 时 nav 200 / main 880 / gap 20 / total 1100 / 左右 50=50 / topbar 1200 宽；点第 5 条后 top=16；底=最后、顶=第一、中段=对应条；1199→nav none + main 911.5 + flex；切英/回中；DOM 序；两条负向都红。
+
+**要报的偶发（都不是这次的产品断言挂了，是测试环境的时序问题）：**
+- 第一次全量跑 setnav 29/33（E3a/E3c/E4a/E4c）：点链接后 `location.hash=#mxj-set-5`、`activeElement=mxj-set-5` 都对，但 `main.scrollTop` 一直 0（锚点滚动没发生）。单独重跑 7 次全绿，run-suites 又全绿。判断：窗口不在前台时 smooth 滚动可能不走。已在测试里加 `Page.bringToFront` + 焦点模拟，之后没再出。
+- 还没加 bringToFront 时，setnav 紧接着跑 shot-seam 连续两次 2 过/4 红（悬停语义失败，像窗口没前台）；加了之后连着两次 6/6。
+- 一次全量跑 rail 21/26（5 红，151s）：右栏没被拖到 166（--mxj-right=320，narrow=false）→ R2-R6 连带红。单跑 26/26；再跑全量 8/8。跟 T3 无关，是这套老有的拖拽偶发。
+- 结论：正式 8 套全绿有两次（14:19、14:33）；中间见过的红都是上述时序偶发，全量日志在 `tmp/suite-out/`。
+
 
 
 

@@ -1433,7 +1433,6 @@ function help() {
       { name: 'sayas', args: ['text', 'charId?'], returns: 'Promise<{ok,id}>', desc: '以【角色】的身份写一句。不触发生成', http: 'POST /mxj/sayas {"text":"...","charId":"?"}' },
       { name: 'sys', args: ['text', 'charId?'], returns: 'Promise<{ok,id}>', desc: '系统旁白（narration:true）。不触发生成', http: 'POST /mxj/sys {"text":"..."}' },
       { name: 'gen', args: ['{force?}'], returns: 'Promise<{ok,submitted?,reason?}>', desc: '让她现在回一句 —— 【唯一会花用户 token 的】。走 #btn-continue（send({cont:true})），不加用户消息、不读输入框。前置：no-api-key / busy / pending-images / input-dirty / rate-limited', http: 'POST /mxj/gen {"force":false}' },
-      { name: 'genUsage', args: [], returns: 'Promise<{used,limitDay,limitHour,tokens}>', desc: '今日已用次数与 token 估算，设置页用', http: null },
       {
         name: 'send',
         args: ['text', '{force?}'],
@@ -1507,7 +1506,6 @@ function renderHttpPanel(st) {
       (on ? '<button class="mxj-hp-btn" id="mxj-hp-regen">重新生成 Key</button><button class="mxj-hp-btn" id="mxj-hp-copy">复制 Key</button>' : '') +
       '</div>' +
       '<div class="mxj-hp-hint">配置写在 http.json，agent 读它就能发现端口和 key。只绑 127.0.0.1，必须带 X-MXJ-Key。</div>' +
-      '<div class="mxj-hp-row" id="mxj-gen-usage">今天已用 — 次</div>' +
       '<div class="mxj-hp-row" id="mxj-gen-limit">每小时 <input class="mxj-num" id="mxj-limit-hour" type="number" min="1" max="999"> 次 · 每天 <input class="mxj-num" id="mxj-limit-day" type="number" min="1" max="9999"> 次</div>' +
     '</div>' +
     '<div class="mxj-hp-block">' +
@@ -1555,23 +1553,14 @@ function renderHttpPanel(st) {
   bindLimit(hInp, 'perHour')
   bindLimit(dInp, 'perDay')
 
-  // 用量：这一行比限额本身更重要 —— 用户不需要精确控制，
-  // 只需要看见一次调用实际花了多少。
-  const ue = document.getElementById('mxj-gen-usage')
-  if (ue) {
-    (async () => {
-      try {
-        const u = await genUsage()
-        const hi = document.getElementById('mxj-limit-hour')
-        const di = document.getElementById('mxj-limit-day')
-        if (hi && document.activeElement !== hi) hi.value = u.limitHour
-        if (di && document.activeElement !== di) di.value = u.limitDay
-        ue.textContent = '今天已用 ' + u.used + ' 次' +
-          (u.tokensKnown ? ' · 约 ' + u.tokens.toLocaleString() + ' tokens' : ' · token 数需成功回复后才有') +
-          '（上限 ' + u.limitDay + '/天、' + u.limitHour + '/小时）'
-      } catch (e) { ue.textContent = '用量读取失败' }
-    })()
-  }
+  // 旧用量行删掉后，顺手填限额框的那段也一起走了 ——
+  // 两个 input 没有 value，用 readLimit() 填回。守卫照旧：用户正在改的框不覆盖。
+  readLimit().then((lim) => {
+    const hi = document.getElementById('mxj-limit-hour')
+    const di = document.getElementById('mxj-limit-day')
+    if (hi && document.activeElement !== hi) hi.value = lim.perHour
+    if (di && document.activeElement !== di) di.value = lim.perDay
+  }).catch(() => {})
 
   // ── 门2：配对状态 + 解除配对 ──────────────────────────
   // 「解除配对」必须一击生效且状态行立刻变「未配对」——
@@ -1791,7 +1780,11 @@ async function sysLine(text, charId) {
 // 注释写得很清楚：「必须传 {cont:true}，不能直接 send —— 不带参数的 send 会去读输入框」。
 // 这正好是「让她现在回一句」的语义：不加用户消息、不读输入框、直接生成。
 const LIMIT_DEF = { perHour: 20, perDay: 100 }
-const todayKey = () => new Date().toISOString().slice(0, 10)
+// 本地日 —— 不用 toISOString()：那是 UTC 日，北京早上 8 点就换天了（和 usage.js 同一条）。
+const todayKey = () => {
+  const d = new Date()
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+}
 
 async function readLimit() {
   try {
@@ -1862,29 +1855,6 @@ async function gen(opts) {
     usedDay: log.length, limitDay: lim.perDay,
     note: '只保证已提交，不保证回复成功'
   }
-}
-
-/** 今日用量（设置页显示用）。tokens 从最近 assistant 消息的 usage 求和。 */
-async function genUsage() {
-  const key = 'genLog:' + todayKey()
-  let log = []
-  try { log = await kv.get(key, []) } catch (e) {}
-  if (!Array.isArray(log)) log = []
-  const lim = await readLimit()
-  let tokens = 0
-  try {
-    const cid = await currentCid()
-    if (cid) {
-      const all = await msgs.list(cid, 0, true)
-      const start = new Date(); start.setHours(0, 0, 0, 0)
-      for (const m of all) {
-        if (m && m.usage && (Number(m.ts) || 0) >= start.getTime()) {
-          tokens += Number(m.usage.total_tokens || (Number(m.usage.prompt_tokens) || 0) + (Number(m.usage.completion_tokens) || 0)) || 0
-        }
-      }
-    }
-  } catch (e) {}
-  return { used: log.length, limitDay: lim.perDay, limitHour: lim.perHour, tokens: tokens, tokensKnown: tokens > 0 }
 }
 
 // ── 写入段 L2：发消息 ──────────────────────────────────
@@ -1958,7 +1928,7 @@ window.mxj = {
   get version() { return META.version },
   help: help, state: state, chars: chars, messages: messages, pose: pose, on: on,
   setChar: setChar, setView: setView, send: send,
-  say: say, sayas: sayas, sys: sysLine, gen: gen, genUsage: genUsage
+  say: say, sayas: sayas, sys: sysLine, gen: gen
 }
 // 同步核心暴露给测试/调试用。⚠️ 现在【不进 mxj】——
 // 同步还没接传输层，先单机验 merge/applyDelta 的语义。

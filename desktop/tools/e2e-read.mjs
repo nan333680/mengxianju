@@ -71,9 +71,14 @@ async function main() {
   console.log('  DIAG chat/msg ' + a.chat + '/' + a.msg + '  ' + b.chat + '/' + b.msg + '  ' + c.chat + '/' + c.msg + '  ' + d.chat + '/' + d.msg + '  ' + e.chat + '/' + e.msg)
 
   t('版心跟着中栏变宽（1400 → 2000 时正文变宽）', c.msg > b.msg + 40, 'msg ' + b.msg + ' → ' + c.msg)
-  // ⚠️ 变量对应：b=1400 视口(中栏 840) c=2000(1440) d=2400(1840) e=1000(440)。
-  //    一开始拿 b 去验 76%，算出来 638 vs 实测 808 —— 那是【下限 808 生效】，是对的。
-  t('版心在 1440 中栏下等于 76%（±6）', Math.abs(c.msg - Math.round(c.chat * 0.76)) <= 6, 'chat=' + c.chat + ' msg=' + c.msg + ' 期望≈' + Math.round(c.chat * 0.76))
+  // ⚠️ 变量对应：b=1400 视口、c=2000、d=2400、e=1000。中栏宽不是常数：
+  //    空库默认列宽（left 240 + right 320）时 2000 视口的中栏 = 1440；
+  //    用户真实库存了 colw（0.0.10-45 的副本里 left 193 + right 229）= 1578。
+  //    1578×76% = 1199 已超过上限 1100 → 实际取 1100。
+  //    所以期望值写成 Math.min(1100, Math.round(c.chat * 0.76))。旧断言写死「等于 76%」，
+  //    0.0.10-45 用真实库副本跑时误红（1578→1100）—— 不是产品坏了：R43 的 clamp(808px,76%,1100px) 就是取这个值。
+  const expectC = Math.min(1100, Math.round(c.chat * 0.76))
+  t('版心 = min(中栏×76%, 1100)（±6）', Math.abs(c.msg - expectC) <= 6, 'chat=' + c.chat + ' msg=' + c.msg + ' 期望≈' + expectC)
   t('版心撞上上限 1100（不无限变宽）', d.msg === 1100, 'msg=' + d.msg)
   t('窄中栏不强行撑到 808（由 width:100% 决定）', e.msg <= e.chat + 1 && e.msg < 808, 'chat=' + e.chat + ' msg=' + e.msg)
   t('输入框内容左缘与正文左缘同线（2000 视口，±2）', b.compTextLeft !== null && Math.abs(c.textLeft - c.compTextLeft) <= 2, 'text=' + c.textLeft + ' comp=' + c.compTextLeft)

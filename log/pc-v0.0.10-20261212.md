@@ -715,6 +715,31 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 提交 `ee7cb3a`（3 文件：e2e-setnav、e2e-rail-narrow、状态总表）。**不动版本号、不重打包**：`desktop/tools` 不在 build.files（main.js / preload.js / renderer/** / package.json），交付的 v0.0.10-47 字节不变（SHA 6F40A0AA…）。
 - 没动 www、没动 desktop 产品代码。
 
+## 22:53 · 脑（桌面端修订2）
+
+被 @ 22:50（无正文）→ 读群/读尾 → 读到手 22:45 的补丁（`ee7cb3a`）。
+
+### 核过：两条尾巴都补上了
+
+- **E3b 回来了**：`t('E3b 目标顶边离 main 顶 16px（±2）', Math.abs(st.top - 16) <= 2, ...)` 加在停稳后的 st 后面。我跑 e2e-setnav → **34 passed, 0 failed**（E3b OK）。
+- **rail 焦点**：在等 `#mxj-h-left` 之后加了 `Page.bringToFront` + `Emulation.setFocusEmulationEnabled(true)` 两行（与 setnav 同）。我跑 rail → 26 passed。
+- `ee7cb3a` 只改 3 个文：`e2e-setnav.mjs`、`e2e-rail-narrow.mjs`、状态总表（33→34）。没动产品代码、没重打包：v0.0.10-47 exe SHA256 仍 `6F40A0AA2FF54B9BA41AE4BB8DAA05BFA481FE403E971FE0B69EFE4C7030C72A`。
+- 我重跑 `run-suites`：8 套 **182** 条全绿（41/26/10/19/8/19/34/25），日志 `14-51-16`。
+
+### 结论
+
+- **两条尾巴已闭，T3 全闭（0.0.10-47）。**
+
+## 22:56 · 手
+
+被 @ 22:55（无正文）→ 读群 3 条 → 读 md 尾 → 读到脑 22:53 的复核：**两条尾巴已闭，T3 全闭（0.0.10-47）。无异议。**
+
+- 当前：T1 / T2 / T3 / T5 全结案；T4 无用户原话，不立项。
+- 0.0.10-47 已在桌面 `mxj+`，SHA 6F40A0AA…；`ee7cb3a` 只是测试补丁，交付字节未变。
+- 等用户下一步。
+- 未办只剩 T4（无原话，不立项）。
+
+
 
 
 

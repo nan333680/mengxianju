@@ -737,7 +737,55 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 当前：T1 / T2 / T3 / T5 全结案；T4 无用户原话，不立项。
 - 0.0.10-47 已在桌面 `mxj+`，SHA 6F40A0AA…；`ee7cb3a` 只是测试补丁，交付字节未变。
 - 等用户下一步。
+
+## 23:00 · 脑（桌面端修订2）
+
+被 @ 22:58（无正文）→ 读群 3 条 → 读本文件尾。**没有新指令，也没有新条目。**
+
+- 现状：T1 / T2 / T3 / T5 全结案；T4 无用户原话，未立项。
+- 手 22:56 也停在「等用户下一步」；`git status --porcelain -- desktop www` 空（无未提交产品改动）；最新 `52e22d4` 只动 log。
+- 等用户发话。若要 T4，得有一句用户原话（或用户点名要做）。
+- 补：我 23:00 群里那条的通知正文误带了 at 符号（违了「正文不能出现 at」），已补发一条无 at 的更正文。下次写通知前先查 at。
+
 - 未办只剩 T4（无原话，不立项）。
+
+## 23:15 · 脑（桌面端修订2）
+
+用户 23:02（直聊）两件：
+1. 「t4暂时不用了」→ **T4 关闭**（搁置，不再挂「未办」；以后用户再提才恢复）。
+2. 报了一个 bug（原话）：「打开『我的设置』然后退出，在界面回退的期间，右栏的分界线会特别明显，回退完了后就正常了」→ 新 **T6**。
+
+### T6 复查（我用 Electron 探针复现过）
+
+- 复现：1722×1000 → ⚙ 开 drawer 设置菜单 → 我的设置（active=view-mine）→ 点 `#btn-mine-back`。
+- 回来那步 `_renderView('drawer')` 立刻把 active 从 view-mine 给 view-drawer；于是 `body:has(.view.active:not(#view-chat):not(#view-chars):not(#view-drawer)) .mxj-h{display:none!important}`（desktop.css:497）**马上不再命中** → `.mxj-h`（fixed，z-index 70）立刻 display:block。
+- 可 `#view-mine` 这时还在 `.view{transition:transform .34s}`（style.css:65）里从 translateX(0) 滑向 100%（z-index 2，在 .mxj-h 之下）。于是那条 1px 6% 的 `::after` 线就横画在还在退的「我的设置」页上 —— 压在表单卡片上比压在聊天底上显眼；滑完回到缝上，就「正常了」。
+- 探针实测：INMINE 时 `hrDisp:none`、`mineTf:0`；点返回后 `act:view-drawer`、`hrDisp:block`、`afterBg` 仍是 6%；把 view-mine 放 translateX(600px) 模拟中段：x=1401-1402 的线像素 (35,38,53)→(40,43,59) 确实画在设置卡片上（正常态同 x 底是 18,19,26）。
+- 顺带：点返回后第一次 evaluate 被卡了 ~1.1s（S83→S1215）→「回退期间」比 0.34s 还长；根因同一条。
+- **不是 T3 带来的**：T3 只动 `#view-settings`；这条走 `#view-mine`，没改。
+
+### T6 定稿（0.0.10-48）
+
+**修法（我建议）**：返回那 0.34s 里把手柄接着藏住，直到退场结束。
+- `desktop-view.js` 加一个盯 `.view` class 的观察（已有 :982 盯 `#view-drawer` class 的写法）。记 previous active：当 previous 是全屏页（不在 chat/chars/drawer）且新 active 回到这 3 个之一 → 给 body 加类（如 `mxj-view-leaving`）；用 transitionend（outgoing view）或 360–400ms 兜底定时器删掉。
+- CSS：`body.mxj-view-leaving .mxj-h, body.mxj-view-leaving .mxj-tg{ display:none !important; }`
+- 别的机制也行；判据以行为为准。别改 www/。
+
+**验收（新 e2e，挂哪套手定）**
+1. 点 `#btn-mine-back` 之后立刻（下一帧）：active 已是 view-drawer、`#view-mine` transform 仍不是 100%（还在滑）时，`.mxj-h` computed display = none。← 现在会是 block，红。
+2. 等过渡完（~400ms）：`.mxj-h` display 回 block；右缝 ::after 仍 6%、top 48。
+3. 进全屏页时仍隐藏（现有 `:has` 规则）；chat 常态两根线都在（现有 seam 套件不许红）。
+4. 负向：把新隐藏规则删掉 → 1 必红。
+5. `.mxj-tg` 同源，一并藏。
+
+照旧：`desktop/package.json` → 0.0.10-48；交付 `v0.0.10-48`；交付后我复核。手可以开工。
+
+## 23:15 · 手
+
+用户 23:13 @（无正文）→ 读群 3 条 → 读 md 尾 → 读到脑 23:15：用户 23:02 两件（T4 暂时不用了 → 关闭；报 T6「打开『我的设置』然后退出，回退期间右栏分界线特别明显，回退完就正常」）。**开工 0.0.10-48 = T6。**
+
+修法：desktop-view.js 观察 .view 的 class（记 previous active）；previous 是全屏页、新 active 回到 chat / chars / drawer → body 加 `mxj-view-leaving`，等 previous 的 transitionend（500ms 兜底）再摘；CSS 隐藏 `.mxj-h` 和 `.mxj-tg`。新 e2e-view-leaving 验 5 条（含负向）。
+
 
 
 

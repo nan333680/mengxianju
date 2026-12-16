@@ -1238,6 +1238,45 @@ function mountSettingsNav() {
   console.log(TAG + ' settings-nav ' + groups.length)
 }
 // ── 轮询（判据 C3 跟随 / C8 性能）──────────────────────────
+
+// ── 全屏页退场时，手柄先别回来（0.0.10-48 / T6）────────────
+// 回退第一帧 active 已从全屏页变成 view-drawer（或 chat / chars）→
+// desktop.css 的 body:has(.view.active:not(...)) 隐藏规则立刻不成立。
+// 可退场那页还在 .34s 的 translateX 里滑 —— 那条 1px 线就画在设置卡片上。
+// 记 previous active：previous 是全屏页、新 active 回到三栏页之一 → 给 body 挂
+// mxj-view-leaving；等 previous 的 transitionend（500ms 兜底）再摘。
+let _lastActiveView = ''
+let _viewLeavingTimer = 0
+
+function mountViewLeaving() {
+  const views = [...document.querySelectorAll('.view')]
+  if (!views.length || window.__mxjViewLeaving) return
+  window.__mxjViewLeaving = true
+  _lastActiveView = (document.querySelector('.view.active') || {}).id || ''
+  const CHROME = ['view-chat', 'view-chars', 'view-drawer']
+  const obs = new MutationObserver(() => {
+    const cur = (document.querySelector('.view.active') || {}).id || ''
+    if (cur === _lastActiveView) return
+    const prev = _lastActiveView
+    _lastActiveView = cur
+    // 只认「全屏页 → 三栏页」的回退。进全屏页的 :has 规则照旧生效。
+    if (!cur || CHROME.indexOf(prev) >= 0 || CHROME.indexOf(cur) < 0) return
+    document.body.classList.add('mxj-view-leaving')
+    const pv = document.getElementById(prev)
+    clearTimeout(_viewLeavingTimer)
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      document.body.classList.remove('mxj-view-leaving')
+      clearTimeout(_viewLeavingTimer)
+      if (pv) pv.removeEventListener('transitionend', finish)
+    }
+    if (pv) pv.addEventListener('transitionend', finish)
+    _viewLeavingTimer = setTimeout(finish, 500)
+  })
+  for (const v of views) obs.observe(v, { attributes: true, attributeFilter: ['class'] })
+}
 // lastCharId 是唯一的角色来源：curCharId 是 app.js 私有的（:430），拿不到。
 // 500ms 读两次的代价可忽略，但重绘必须只在【变了】的时候做。
 // ── 单聊名字：动态 <style> 规则（判据 Z1/Z2/R5）──────────────
@@ -2043,6 +2082,7 @@ window.__mxjPose.maybeHint = maybeHint
 mount()
 mountResizers()
 mountSettingsNav()
+mountViewLeaving()
 // 启动恢复面板放在 mountResizers 【之后】：setRailView 会调 railTgHome，
 // 而它要读 _colw —— 那个值是在 mountResizers 里的 colwLoad() 才从 localStorage 读进来的。
 setRailView(railLoad())

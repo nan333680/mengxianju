@@ -497,6 +497,16 @@
   body:has(.view.active:not(#view-chat):not(#view-chars):not(#view-drawer)) .mxj-h{ display:none !important; }
   body:has(.view.active:not(#view-chat):not(#view-chars):not(#view-drawer)) .mxj-tg{ display:none !important; }
 
+  /* ── T6（0.0.10-48）：全屏页退场的 0.34s 里，手柄还得藏着 ─────
+     回退第一帧 active 已从全屏页变成 view-drawer（或 chat / chars）→ 上面的 :has
+     隐藏规则立刻不成立 → .mxj-h 又变 block。可退场那页还在 .view 的 translateX
+     过渡里往右滑 —— 那条 1px 的线就画到「我的设置」的表单卡片上，特别明显。
+     回退那一刻给 body 挂 mxj-view-leaving（见 desktop-view.js 的 mountViewLeaving），
+     等 previous 的 transitionend（500ms 兜底）再摘。
+     ⚠️ .mxj-tg 同源（同一个 active 判据），一并藏。 */
+  body.mxj-view-leaving .mxj-h,
+  body.mxj-view-leaving .mxj-tg{ display:none !important; }
+
   /* 收起的一侧不显示手柄 —— 否则能拖一个 0 宽的栏 */
   body.mxj-l-collapsed #mxj-h-left,
   body.mxj-r-collapsed #mxj-h-right{ display:none !important; }

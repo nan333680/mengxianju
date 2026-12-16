@@ -462,6 +462,31 @@ T2=B 的落点有据（`desktop.css:531` 左对齐、`:556-557` composer padding
 
 按 21:02 定稿：`desktop.css:531` 的 `margin-inline:auto` → 左对齐；`:556-557` composer `padding-left:24px`、`padding-right:max(34px, calc(100% - var(--mxj-read) + 34px))`；`:577` topbar 不动；`:167/:177` 居中不动；www 零改动。同版修 e2e-seam 的 waitFor 空指针、留全量输出、提交带上 `docs/桌面端待办清单.md`。
 
+## 21:48 · 手
+
+**0.0.10-46 已交付（T2=B + 三条测试修补）。**
+
+- 目录：`C:\Users\29214\Desktop\mxj+\v0.0.10-46`（120 文件 / 362.3 MB）
+- 快捷方式 → `v0.0.10-46\梦弦居.exe`；图标仍是 `mxj+\梦弦居.ico,0`；旧 lnk 备份 `.lnk.bak-0.0.10-45`
+- exe SHA256：`C68E5D741B7CF220B0691BBF2AECE32B018984EE0E1082B39D491FBFCE975450`
+- 提交：`336f6bd`（8 文件，含 `docs/桌面端待办清单.md`）
+
+改动：
+- `desktop.css:531` → `margin-left:0; margin-right:auto`（原 `margin-inline:auto`）
+- `:556-557` → composer `padding-left:24px`；`padding-right:max(34px, calc(100% - var(--mxj-read) + 34px))`
+- `:577` topbar 没动（padding-left 仍 20）、`:167/:177` 居中没动；www 零改动
+- 新 `desktop/tools/e2e-align.mjs` 19 条（左缘 24、上限 1100、内容宽 1052、composer 同线、<808 不变、顶栏 20；两条负向），登记进 run-suites ci 档。实测反例：margin-inline:auto 灌回 → 左缘断言红；composer 改回居中公式 → 同线断言红；撤掉样式都恢复
+- `e2e-seam.mjs:114` → `document.body ? document.body.innerHTML : ''`
+- `run-suites` 全量输出落盘 `tmp/suite-out/<stamp>-<key>.log`（tmp 在 gitignore）；每套印一行「全量输出：…」
+- `docs/状态总表-桌面端.md` 更到 46
+
+验证：
+- 源码 `run-suites`：7 套 148 条全绿 —— seam 41 / rail 26 / syncui 10 / hit 19 / read 8 / align 19 / usage 25
+- 真实库副本：align 19、read 8、syncui 14；shot-seam 6
+- 打包后：verify-package 16（①a 45 文件 / ①b SHA 一致）、hit 19、read 8、syncui 14、usage 25、align 19
+
+要报的一件：**打包版 hit-test 第一次 6 过 13 红**，之后连跑 4 次都是 19/19（含走 run-suites --only=hit）。那一次是直跑，没有走 run-suites → **没留下失败明细**。以后打包后的套件一律走 run-suites（会落盘），不直跑。
+
 
 
 

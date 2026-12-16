@@ -161,6 +161,7 @@ async function main() {
   }
   st = JSON.parse(await ev("JSON.stringify((function(){var v=document.getElementById('view-settings'),mm=v.querySelector(':scope > main');var l=[...document.querySelectorAll('#mxj-set-nav a.mxj-set-link')][4];var g=document.getElementById(l.getAttribute('href').slice(1));return {st:Math.round(mm.scrollTop*10)/10,top:Math.round((g.getBoundingClientRect().top-mm.getBoundingClientRect().top)*10)/10,aria:l.getAttribute('aria-current')||''}})())"))
   t('E3a 点第 5 条后 main.scrollTop 变了', st.st > before + 10, 'before=' + before + ' after=' + st.st)
+  t('E3b 目标顶边离 main 顶 16px（±2）', Math.abs(st.top - 16) <= 2, 'top=' + st.top)
   const mAfterClick = await meas()
   t('E3c 该链接 aria-current=true，其余没有', mAfterClick.aria[4] === 'true' && mAfterClick.aria.filter((x) => x === 'true').length === 1, JSON.stringify(mAfterClick.aria))
 

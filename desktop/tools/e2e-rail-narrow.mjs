@@ -96,6 +96,9 @@ async function main() {
   ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
   for (let i = 0; i < 100; i++) { if (await ev("!!document.getElementById('mxj-h-left')")) break; await sleep(300) }
+  // 0.0.10-47 脑：窗口被前一套的残留窗口挡在后面时，CDP 的 mouse 拖拽不走。和 setnav 同两行。
+  await raw('Page.bringToFront', {}).catch(() => {})
+  await raw('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
   // ⚠️ 这里原来是固定 await sleep(2600)。冷启动（首次跑、以及 CI 上【每次】都是首次）
   //    会超过它 —— 后续测量读到还没落定的布局，第 1 段五条一起红。
   //    实测：改文件后第一次跑 17/22，之后连跑 7 次全绿 —— 就是这类 flaky。

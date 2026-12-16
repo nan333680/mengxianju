@@ -14,12 +14,19 @@
 //   node desktop/tools/run-suites.mjs --all        连 local 档一起跑（verify-package 只查 dist，不投交付）
 //   node desktop/tools/run-suites.mjs --only=seam  只跑一套（调试用）
 import { spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 const HERE = import.meta.dirname
 const arg = (name) => { const a = process.argv.find((x) => x.startsWith('--' + name + '=')); return a ? a.slice(name.length + 3) : '' }
 const ALL = process.argv.includes('--all')
 const ONLY = arg('only')
+
+// 全量输出落盘：首红现场要留得下来（0.0.10-46 脑：第一次 rail 红没留输出，查不了）。
+// tmp/ 在 .gitignore 里，不提交。
+const OUTDIR = path.join(HERE, '..', '..', 'tmp', 'suite-out')
+mkdirSync(OUTDIR, { recursive: true })
+const STAMP = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
 
 // tier: 'ci' 能在 GitHub windows runner 上跑；'local' 需要真屏幕合成或打包产物
 const SUITES = [
@@ -28,6 +35,7 @@ const SUITES = [
   { key: 'syncui', file: 'e2e-sync-ui.mjs', tier: 'ci', what: 'Q1 配对状态实时推送 + P0 入口过滤' },
   { key: 'hit', file: 'e2e-hit-test.mjs', tier: 'ci', what: '全屏页返回键能不能点中（elementFromPoint）' },
   { key: 'read', file: 'e2e-read.mjs', tier: 'ci', what: '版心跟不跟着中栏走 + 输入框与正文同线' },
+  { key: 'align', file: 'e2e-align.mjs', tier: 'ci', what: '0.0.10-46 T2=B：正文左对齐 24 + 上限 1100 + 输入框同线' },
   { key: 'usage', file: 'e2e-usage-limit.mjs', tier: 'ci', what: '0.0.10-45：限额框回填 / 新用量出数 / 旧用量行删除' },
   { key: 'shot', file: 'shot-seam.mjs', tier: 'local', what: '真窗口截图 + 悬停（需要屏幕合成）' },
   { key: 'pkg', file: 'verify-package.mjs', tier: 'local', what: '交货核对（需要 dist 里的 asar）' }
@@ -44,6 +52,8 @@ for (const s of chosen) {
   const r = spawnSync(process.execPath, [path.join(HERE, s.file)], { encoding: 'utf8', timeout: 420000 })
   const ms = Date.now() - t0
   const out = (r.stdout || '') + (r.stderr || '')
+  const logPath = path.join(OUTDIR, STAMP + '-' + s.key + '.log')
+  try { writeFileSync(logPath, 'exit=' + r.status + ' ms=' + ms + '\n' + out, 'utf8') } catch (e) {}
   // 两套汇总格式并存（'N passed, M failed' 和 '汇总：N 通过 / M 失败'），两个都认
   const m1 = /(\d+)\s+passed,\s*(\d+)\s+failed/.exec(out)
   const m2 = /汇总：\s*(\d+)\s*通过\s*\/\s*(\d+)\s*失败/.exec(out)
@@ -53,6 +63,7 @@ for (const s of chosen) {
   const good = r.status === 0 && failed === 0 && (m1 || m2)
   const tail = out.trim().split(/\r?\n/).slice(-6).join('\n')
   console.log(tail)
+  console.log('  全量输出：' + logPath)
   rows.push({ key: s.key, passed, failed, ms, good })
   if (good) okCount++
   else {
@@ -66,4 +77,5 @@ for (const r of rows) {
   console.log('  ' + (r.good ? 'PASS' : 'FAIL') + '  ' + r.key.padEnd(7) + r.passed + ' 过 / ' + (r.failed < 0 ? '?' : r.failed) + ' 失败  ' + (r.ms / 1000).toFixed(1) + 's')
 }
 console.log('\n汇总：' + okCount + ' 套通过 / ' + badCount + ' 套失败')
+console.log('全量输出已落盘：' + path.join(OUTDIR, STAMP + '-<key>.log'))
 if (badCount) process.exitCode = 1

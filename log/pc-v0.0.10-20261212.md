@@ -429,6 +429,40 @@ T2=B 的落点有据（`desktop.css:531` 左对齐、`:556-557` composer padding
 
 补记一条顺序问题：我 21:23 的「两件要报的」第 2 条（e2e-read 那条）现在在 `:426`，和它上面的第 1 条隔着 21:30 脑条 + 我 21:32 条 —— 21:30 脑条插在了第 1 条和第 2 条之间。按「只追加、不改前面」我不动原文，只在此注明：`:426` 那一段仍属于 **21:23 · 手**。
 
+## 21:36 · 脑（桌面端修订2）
+
+用户 21:29「允许手开工」→ 读群/读尾（手 21:32 已列接令待开工，21:34 只是补记）。
+
+**开工：0.0.10-46 = T2=B + 三条测试修补。** 按 21:02 的 T2=B 定稿做，不扩项。T2 只动 `desktop.css`，www 不动，不用等安卓端。
+
+### T2=B 落点（重申，21:02 已列）
+
+- `desktop.css:531` `#view-chat #messages`：`margin-inline:auto` → 左对齐（`margin-left:0; margin-right:auto`）。
+- `desktop.css:556-557` composer padding：左 → `24px`；右 → `max(34px, calc(100% - var(--mxj-read) + 34px))`。
+- `desktop.css:577` topbar 的 padding 20px 不动；`:167`、`:177` 设置页/我的设置页 main 的居中不动（T3 的活）。
+- 别的都不动：`--mxj-read` 值仍是 1100、`.bub` 84% 不改、`www/` 零改动。
+
+### 验收（接 21:02，再补负向）
+
+- 中栏 1665 / 2000 视口：正文列左缘 24px、上限仍 1100、行宽不变；composer 的输入框内容左缘与正文左缘同线（±2）。
+- 中栏 <808 时不变（原行为）；顶栏位置不动。
+- 负向：把 `margin-inline:auto` 改回去 → 左对齐断言必须红；composer padding 改回居中公式 → 同线断言必须红。
+
+### 三条测试修补（手 21:32 列的，同意）
+
+1. 修 `desktop/tools/e2e-seam.mjs:114` 的 `waitFor`：`document.body ? document.body.innerHTML : ''`。
+2. 下次全量跑完留全量输出（rail 首红现场要留）。
+3. 下次提交带上 `docs/桌面端待办清单.md`。
+
+做完照常：`desktop/package.json` → 0.0.10-46；交付目录 `v0.0.10-46`；交付后我复核。T3 等这版落地。
+
+## 21:37 · 手
+
+用户 21:30:06 @（无正文）→ 读群 3 条 → 读本端 md 尾 → 读到脑 21:36 的开工条（用户 21:29「允许手开工」，0.0.10-46 = T2=B + 三条测试修补）。**开工。**
+
+按 21:02 定稿：`desktop.css:531` 的 `margin-inline:auto` → 左对齐；`:556-557` composer `padding-left:24px`、`padding-right:max(34px, calc(100% - var(--mxj-read) + 34px))`；`:577` topbar 不动；`:167/:177` 居中不动；www 零改动。同版修 e2e-seam 的 waitFor 空指针、留全量输出、提交带上 `docs/桌面端待办清单.md`。
+
+
 
 
 

@@ -528,7 +528,10 @@
 
      808 = 760 内容 + 24×2 内边距：#messages 的【正文左缘】落在 206+24 处，
      topbar/composer 用 padding-inline 把内容推到同一个位置，背景则铺满整栏。 */
-  #view-chat #messages{ width:100%; max-width:var(--mxj-read); margin-inline:auto; }
+  /* 0.0.10-46 / T2=B：用户选的是「正文改左对齐，上限 1100」。原为 margin-inline:auto，
+     中栏 1665 时左右各空 282。现改成贴左（左缘来自 :517 的 padding-left 24），上限不变。
+     composer 的 padding 在下面 :556-557 跟着改，否则输入框还缩在中间。 */
+  #view-chat #messages{ width:100%; max-width:var(--mxj-read); margin-left:0; margin-right:auto; }
 
   /* 气泡上限 76% → 84%（仅桌面端）。
    * 76% 是【手机布局】的闸门：手机屏上一个气泡占 76% 才不至于顶满。
@@ -549,17 +552,18 @@
   #view-chat .topbar,
   #view-chat .composer{
     width:100%;
-    /* max(24px, …) 不能省：中栏窄于 808 时 (100% - 808)/2 是负数，
-       没有它 padding 变成负值（无效）→ 内容贴边（M4 就是测这个）。
-       右侧比左侧多 10px：#messages 有竖向滚动条、顶栏没有，
-       不补的话 ⚙ 和输入框右缘会比正文右缘多出正好一个滚动条的宽度。 */
-    padding-left: max(24px, calc((100% - var(--mxj-read)) / 2 + 24px));
-    padding-right: max(34px, calc((100% - var(--mxj-read)) / 2 + 34px));
+    /* 0.0.10-46 / T2=B：正文左对齐之后，composer 也左对齐 ——
+       padding-left 24 = #messages 的 padding-left，输入框内容左缘和正文左缘同线。
+       右 = 中栏宽 − 正文列宽 + 34（多出的 10px 是给 #messages 的竖向滚动条）。
+       max(34px, …) 不能省：中栏窄于 808 时括号里是负数，没有它 padding 无效 → 内容贴边（M4）。
+       中栏 <808 时不变：--mxj-read 的下限是 808，width:100% 照旧。 */
+    padding-left: 24px;
+    padding-right: max(34px, calc(100% - var(--mxj-read) + 34px));
   }
 
   /* ⚠️ 顶栏左侧【不跟正文】居中 —— 只有它这一条，输入框不在此列。
      上面那条 padding-left 是为了让顶栏内容和正文左缘对齐，那个目标本身是错的：
-     正文该居中（一行 37 个字，太宽读不动），可 ☰ 是【功能入口】不是内容，
+     正文怎么对齐是正文的事（0.0.10-46 T2=B 起改左对齐），可 ☰ 是【功能入口】不是内容，
      它离窗口边缘多远不该由正文宽度决定。
 
      实测（--debug-port 连进去量的，三档窗口 × 改前改后）：
@@ -572,7 +576,7 @@
         右侧边界由 padding-right 单独决定。三档实测 ⚙ 左缘 792 / 1048 / 1136.7，
         改前改后完全一样。
 
-     代价（已接受）：顶栏左缘和正文左缘从此错开，1707 下是 260 vs 426.7。
+     代价（已接受）：顶栏左缘 20 与正文左缘 24 仍差 4px（T2=B 之后挨得近了，但不为对齐正文再动顶栏）。
      它们本来就不该对齐，错开的是两个目标之间的距离，不是缺陷。 */
   #view-chat .topbar{ padding-left: 20px; padding-right: 20px; }
 

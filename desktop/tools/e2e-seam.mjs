@@ -111,7 +111,7 @@ async function waitPort() {
 async function waitFor(sel, ms) {
   const t0 = Date.now()
   while (Date.now() - t0 < ms) {
-    const raw2 = await evaluate("JSON.stringify({ok: !!document.querySelector('" + sel + "'), head: document.body.innerHTML.slice(0, 60)})")
+    const raw2 = await evaluate("JSON.stringify({ok: !!document.querySelector('" + sel + "'), head: (document.body ? document.body.innerHTML : '').slice(0, 60)})")
     const o = JSON.parse(raw2)
     if (o.ok) return true
     if (String(o.head).indexOf('启动失败') >= 0) throw new Error('页面启动失败：' + o.head)

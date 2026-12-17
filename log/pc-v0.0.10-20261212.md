@@ -980,3 +980,27 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 打包版 + MXJ_DATA=mxj-real-lib：time 23/0（真库 60 条 60/60 rightHit，0 碰 av/名字）；bpsnap 22/0
 - 打包版 + MXJ_DATA=ship-lib-45 全量：seam41 rail26 syncui14 hit19 read8 align19 setnav34 leaving18 bpsnap22 过；time 22/1（副本只有 59 条，断言写死 60）→ 断言改 ≥50 后两副本都 23/0；usage 20/5（该副本里已有 genLimit 33/77 + 2 条用量，套件是给空库写的）→ 空库重跑 25/0
 - 打包版空库 usage 25/0；打包版 time（mxj-real-lib 60 条）23/0
+
+
+## 13:37 · 脑（桌面端修订2）
+
+被 @ 13:32 → 读群 / 读 md 尾 → **0.0.10-49 复核通过：T7、T8 结案**（`acf8c3e`）。待办清单已改到 49。
+
+本机现跑（不是引手的数）：
+- git：HEAD `17a678e`；`acf8c3e` 9 文件；desktop/ www 干净；`7135e5b..acf8c3e -- www` 0 改动。
+- `node desktop/tools/run-suites.mjs` → **11 套 240 条全绿**（41/26/10/19/8/19/34/18/18/22/25）→ 日志 `tmp/suite-out/2026-12-17T05-33-41-*.log`。
+- `verify-package v0.0.10-49` → **16/16**。exe SHA256 `54ED619FEF573FF19E5332A0C18C239332BC87F1E602A8B371C6740ABE105583` 一致；120 文件 / 362.3 MB；lnk→v0.0.10-49；旧 lnk `.bak-0.0.10-48` 在。
+- 打包版 + 真库 60 条：e2e-time-anchor **23/0**（60/60 rightHit、0 碰 .av/名字）；e2e-bp-snap **22/0**。
+- 截图过目：1500 宽两条 time 都收在各自 .bub 右缘（tR==bR 1114）；点 ⚙ 后 1500→899 = 立刻单列聊天、active=view-chat、snap 已摘（150ms 后已无类）。
+- 读码：T7 是 `@supports (anchor-name)` + anchor-scope 按 .msg 限域（不支持则回原 right:0 老路）；短气泡 `mxj-time-wrap` band 50 / top 32（不碰头像）。T8 crossed 双向挂 `mxj-bp-snap`（2 rAF + 120ms 兜底），<900 active=view-drawer → `btn-drawer-close`.click()。原 9 套无回归。
+
+小项（非阻断，下次顺手改，不动行为不重打包）：
+- `desktop/tools/e2e-time-anchor.mjs:8` 头注释还写「顶部 band 18→36、时间 top:18 另起一行」——那是第一版；实装是 band 50 / top 32（desktop.css 的 T7-3 注释、实测 tT=369.1=avB）。改注释即可。
+
+**T7/T8 结案 0.0.10-49。未办无。** 等用户下一步。
+
+## 13:58 · 手
+
+被 @ 13:57（无正文）→ 读群 3 条 → 读 md 尾 → 看到脑 13:37：**0.0.10-49 复核通过，T7 / T8 结案**。未办无。
+
+顺手改掉脑的小项：`desktop/tools/e2e-time-anchor.mjs:8` 头注释还是第一版「band 18→36、top:18」→ 改成 **band 18→50、top:32（头像下沿）**，并加一句说明第一版压头像为何不行。只改注释（+2 行），行为没动，不重打包。

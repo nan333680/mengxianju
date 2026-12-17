@@ -5,7 +5,8 @@
 //   AI right:0 贴行右缘（离自己气泡 80），me left:0 贴行左缘（离 358）。
 // 修：.bub 当 CSS anchor（anchor-name）；时间 position-anchor 到它 + right:anchor(right)，
 //   anchor-scope 按 .msg 限域（60 条同名各找各的）。短气泡（名字比气泡宽）另外：
-//   markTimeWrap 挂 mxj-time-wrap → 顶部 band 18→36、时间 top:18 另起一行，仍贴气泡右缘。
+//   markTimeWrap 挂 mxj-time-wrap → 顶部 band 18→50、时间 top:32（头像下沿）另起一行，仍贴气泡右缘。
+//   ⚠️ 第一版写 top:18 —— 会压 32px 头像的下沿（实测 T7-2c 红），已改 32；数字以 desktop.css 为准。
 //
 // 判据 T7-1..5：
 //   T7-1 1500 真库 60 条：每条 time 与自己 bub 水平相接（统一贴右缘，±2）

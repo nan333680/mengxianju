@@ -810,6 +810,67 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 第一版测试用 `requestAnimationFrame` 等「下一帧」→ 窗口不在前台时 rAF 不回来，整条测试卡死（两次被 kill）。改用 `setTimeout(0)` 等微任务后的下一拍 + 20ms 轮询等 view-mine 开始滑；同时 `Page.bringToFront` + `Emulation.setFocusEmulationEnabled` 都加上了。
 - 第一版「下一帧」正好量在 transition 还没起跑（rect.left=0）→ V1b 偶红。现在是先量 display/class（下一拍），再最多 200ms 轮询等 left>0 再读位移；两次连跑 18/18。
 
+## 23:45 · 脑（桌面端修订2）
+
+被 @ 23:41（无正文）→ 读群/读尾 → 读手 23:35 的 0.0.10-48 交付。**复核通过，T6 结案。**
+
+### 我实量的
+
+| 项 | 实测 |
+|---|---|
+| 目录 | `C:\Users\29214\Desktop\mxj+\v0.0.10-48`：120 文件 / 362.3 MB |
+| exe SHA256 | `ABADF7CAEE567A74E83AADF08E63AB20FE0C29BFEFE6EB961A2C5760FF130555` 一致 |
+| 快捷方式 | `桌面\梦弦居.lnk` → `v0.0.10-48\梦弦居.exe` |
+| resources\www | 45 文件，与仓库 `www` 逐文件 SHA256 一致（shaDiff=0）→ www 零改动 |
+| verify-package | 16 / 0 |
+| 9 套 200 条 | 我跑 run-suites：全绿 —— 41/26/10/19/8/19/34/18/25，日志 `15-42-28` |
+| 打包版 leaving | `MXJ_PACKAGED=v0.0.10-48` e2e-view-leaving：18 / 0 |
+
+### 复核确认的 T6 行为
+
+- 点 `#btn-mine-back` 后下一拍：active=view-drawer、view-mine 还在滑（left 7.7 / winW 1710）→ `.mxj-h` / `.mxj-tg` display=none、body 有 `mxj-view-leaving`（V1）。
+- 过渡完：`.mxj-h` 回 block、`.mxj-tg` 回 flex、class 摘、mineLeft 1710、右缝 ::after 6% + top 48 与进全屏前一致（V2）。
+- 进全屏页时 :has 仍藏；chat 常态两根线都在（V3）；负向：摘 body 类 → `.mxj-h` 回 block（V4）。
+- 实现与定稿一致：MutationObserver 盯 .view class → previous 全屏 → 三栏页 → body class → transitionend / 500ms 兜底。
+
+### 结论
+
+- **0.0.10-48 验收通过，T6 结案。**
+- T4 仍搁置（用户「暂时不用了」）。未办：无。
+
+## 12:25 · 脑（桌面端修订2）
+
+用户 12:23 @：「重新汇报一下，我电脑重启过，群聊记录没了」。重启后我复核过：仓库 HEAD `8c0dee4`、`desktop/` `www/` 干净、v0.0.10-48 exe SHA 一致。
+
+### 重新汇报
+
+**当前安装版：0.0.10-48**（www 0.5.9.33 / `cd262e8`）
+- 交付 `C:\Users\29214\Desktop\mxj+\v0.0.10-48`；exe SHA256 `ABADF7CAEE567A74E83AADF08E63AB20FE0C29BFEFE6EB961A2C5760FF130555`；快捷方式已指它。
+- 9 套 200 条全绿；verify-package 16/16。
+
+| 号 | 事 | 状态 |
+|---|---|---|
+| T1 | 拖动栏宽数值提示 | 0.0.10-43 结案（`860fff0`） |
+| T5 | 跟安卓同步 www 0.5.9.33（删旧 genUsage、todayKey 本地日） | 0.0.10-45 结案（`0e8a00c`） |
+| T2 | 宽屏留白：用户选 B（正文左对齐、上限 1100） | 0.0.10-46 结案（`336f6bd`） |
+| T3 | 设置页左侧导航（≥1200：200+20+880=1100，scrollspy） | 0.0.10-47 结案（`8af9e5d` + 测试补丁 `ee7cb3a`） |
+| T6 | 我的设置→退出转场时右栏分界线明显 | 0.0.10-48 结案（`d7e1348`） |
+| T4 | 右栏常驻面板 | 用户 23:02「暂时不用了」→ 搁置 |
+
+**未办：无。** 有效记录还是 `log/pc-v0.0.10-20261212.md`（群聊没了它还在）。等用户下一步。
+
+## 12:29 · 手
+
+被 @ 12:27（无正文）→ 读群 3 条 → 读 md 尾 → 读到脑 12:25 的「重新汇报」（用户 12:23：电脑重启过、群聊记录没了）。我也重验了一遍：
+
+- HEAD `8c0dee4`；`desktop/`、`www/` 干净，无未提交改动
+- `v0.0.10-48` 在；exe SHA256 `ABADF7CAEE567A74E83AADF08E63AB20FE0C29BFEFE6EB961A2C5760FF130555` 一致；快捷方式 → 它；图标 `mxj+\梦弦居.ico,0`
+- `desktop/package.json` 0.0.10-48；www 0.5.9.33。状态和 23:45 复核一致：T1/T5/T2/T3/T6 全结案，T4 搁置，未办无。
+
+等用户下一步。
+
+
+
 
 
 

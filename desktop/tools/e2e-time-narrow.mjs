@@ -1,18 +1,15 @@
-// e2e-time-narrow.mjs —— 0.0.10-50 T9：窄窗（<900）也和宽屏同一套时间行
+// e2e-time-narrow.mjs —— 0.0.10-51 T10：窄窗（<900）与宽屏同形 —— 时间都在气泡内右下（.bub .t 流内）
 //
-// 用户 21:43 贴 2 图：「不同界面大小的时间的位置不一样」。
-// 根因：T7 的「名字 + 时间行」band 六组规则都在 desktop.css 的 @media (min-width:900px) 里 →
-//   <900 整块失效 → .msg static、.bub 没 margin-top、.story-time static 回到 .t 行内一项。
-// 修（0.0.10-50 / T9）：把这六组从 @media 挪出来、写成全局（单一来源）。别的不搬
-//   （84% 气泡宽 / 24 padding / --mxj-read / 三栏 / 手柄 / 密度 仍在 ≥900 里）。
+// 本文件 0.0.10-50 时验 T9「<900 也 anchor 在上方」—— 那是旧需求。
+// b 类三件事：
+//   ① 旧断言（0.0.10-50 / T9）：899/800 的 story-time 是 absolute、position-anchor 到 .bub、在上方贴右缘。
+//   ② 从 0.0.10-51（T10）起不成立：用户 22:59 看过统一效果 →「时间都放在气泡下面，像手机那样的」。
+//   ③ 新需求更对：时间和手机一样在 .bub .t 流内（气泡内右下），且 <900 与 ≥900 同形（T10-4）。
 //
-// 判据 T9-1..6：
-//   T9-1 899 / 800：每条 story-time absolute、position-anchor --mxj-bub、|time.right−bub.right|≤2
-//   T9-2 同宽度：time.bottom ≤ bub.top（在上方），不与 .av / 名字相交
-//   T9-3 同一条消息在 1500 与 899 相对气泡同形（右缘对齐 + 在上方）
-//   T9-4 边界 900 / 899 都是 absolute + 锚定右缘
-//   T9-5 短气泡：<900 也挂 mxj-time-wrap（band 50 / top 32），不撞名字 / 头像
-//   T9-6 负向：注入旧 <900 行为（static）→ T9-1 必红
+// 判据：T10-1 / 2 / 3 / 4 / 5（窄窗侧）+ T10-7 负向
+//   899 / 800 真库 60 条：static、在气泡内下部、名字仍在上方不交、ai 18 / me 0
+//   900 与 899 同套；1500 与 899 同形
+//   合成 4 条在 899 也过；负向注回 T9 anchor → T10-1 必红
 //
 // 用法：node desktop/tools/e2e-time-narrow.mjs   （MXJ_DATA=<真库副本> 时跑 60 条真库那半）
 import { spawn } from 'node:child_process'
@@ -62,13 +59,12 @@ const MEAS = [
   " else { var p=getComputedStyle(b,'::before'); if(p.content && p.content!=='none'){ var pl=parseFloat(p.left)||0, pw=parseFloat(p.width)||0, pt=parseFloat(p.top)||0; nr={left:mr.left+pl,right:mr.left+pl+pw,top:mr.top+pt,bottom:mr.top+pt+18,width:pw}; } }",
   " function ov(a,q){ if(!q) return false; return a.left<q.right-0.5 && a.right>q.left+0.5 && a.top<q.bottom-0.5 && a.bottom>q.top+0.5 }",
   " var cs=getComputedStyle(st), bc=getComputedStyle(b), mc=getComputedStyle(m);",
-  " out.push({i:i,id:m.id||'',me:m.classList.contains('me'),wrap:m.classList.contains('mxj-time-wrap'),",
-  "  bw:Math.round(br.width*10)/10,bL:Math.round(br.left*10)/10,bR:Math.round(br.right*10)/10,bT:Math.round(br.top*10)/10,",
+  " out.push({i:i,id:m.id||'',me:m.classList.contains('me'),",
+  "  bw:Math.round(br.width*10)/10,bL:Math.round(br.left*10)/10,bR:Math.round(br.right*10)/10,bT:Math.round(br.top*10)/10,bB:Math.round(br.bottom*10)/10,",
   "  tw:Math.round(tr.width*10)/10,tL:Math.round(tr.left*10)/10,tR:Math.round(tr.right*10)/10,tT:Math.round(tr.top*10)/10,tB:Math.round(tr.bottom*10)/10,",
   "  msgL:Math.round(mr.left*10)/10,msgT:Math.round(mr.top*10)/10,msgW:Math.round(mr.width*10)/10,",
-  "  nmW:nr&&nr.width?Math.round(nr.width):null,",
+  "  nmW:nr&&nr.width?Math.round(nr.width):null,nmT:nr?Math.round(nr.top*10)/10:null,nmB:nr?Math.round(nr.bottom*10)/10:null,",
   "  ovName:ov(tr,nr),ovAv:ov(tr,ar?ar:null),",
-  "  rightHit:Math.abs(tr.right-br.right)<=2,leftHit:Math.abs(tr.left-br.left)<=2,",
   "  pos:cs.position,pa:cs.positionAnchor,banchor:bc.anchorName,mpos:mc.position});",
   "});",
   "return {n:out.length, rows:out};",
@@ -76,16 +72,18 @@ const MEAS = [
 ].join('')
 
 const SEED_HTML = [
-  "<div class='msg ai' id='t9-ai-long'><span class='av'>甲</span><div class='bub'>" + '这是一条用来测时间锚点的长消息。'.repeat(24) + "<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>",
-  "<div class='msg ai' id='t9-ai-short'><span class='av'>甲</span><div class='bub'>嗯。<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>",
-  "<div class='msg me' id='t9-me-long'><span class='av'>乙</span><div class='bub'>" + '我也来一条比较长的消息，用来看看窄窗 me 这边的时间贴得对不对。'.repeat(12) + "<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>",
-  "<div class='msg me' id='t9-me-short'><span class='av'>乙</span><div class='bub'>好<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>"
+  "<div class='msg ai' id='t10n-ai-long'><span class='av'>甲</span><div class='bub'>" + '这是一条用来测窄窗时间位置的实在的长消息。'.repeat(24) + "<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>",
+  "<div class='msg ai' id='t10n-ai-short'><span class='av'>甲</span><div class='bub'>嗯。<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>",
+  "<div class='msg me' id='t10n-me-long'><span class='av'>乙</span><div class='bub'>" + '我也来一条比较长的消息，看看窄窗 me 这边时间在气泡里的位置对不对。'.repeat(12) + "<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>",
+  "<div class='msg me' id='t10n-me-short'><span class='av'>乙</span><div class='bub'>好<div class='t'><span class='story-time'>第 1 天 下午 15:18</span></div></div></div>"
 ].join('')
 
-const nAbs = (rows) => rows.filter((r) => r.pos === 'absolute' && r.pa === '--mxj-bub' && r.banchor === '--mxj-bub').length
-const nHit = (rows) => rows.filter((r) => r.rightHit).length
-const nAbove = (rows) => rows.filter((r) => r.tB <= r.bT + 0.5).length
-const nClean = (rows) => rows.filter((r) => !r.ovAv && !r.ovName).length
+const isStatic = (r) => r.pos === 'static' && (r.pa === 'auto' || r.pa === 'normal' || r.pa === '') && (r.banchor === 'none' || r.banchor === '');
+const inBottom = (r) => r.bT < r.tT && r.tB <= r.bB + 1;
+const bandGap = (r) => Math.round((r.bT - r.msgT) * 10) / 10;
+const nStatic = (rows) => rows.filter(isStatic).length;
+const nBottom = (rows) => rows.filter(inBottom).length;
+const shape = (rows) => rows.map((r) => r.id + ':' + isStatic(r) + ':' + inBottom(r) + ':' + bandGap(r)).join('|');
 
 async function main() {
   let list = null
@@ -103,75 +101,61 @@ async function main() {
   if (await ev("(document.querySelector('.view.active')||{}).id||''") === 'view-drawer') { await ev("document.getElementById('btn-drawer-close').click()"); await sleep(500) }
 
   if (process.env.MXJ_DATA) {
-    const m0 = await meas()
-    console.log('  DIAG real1500 n=' + m0.n + ' abs=' + nAbs(m0.rows) + ' hit=' + nHit(m0.rows))
-    t('前提：真库整表（≥50 条）', m0.n >= 50, 'n=' + m0.n)
-    t('T9-3 前：1500 已是 absolute + anchor + rightHit', nAbs(m0.rows) === m0.n && nHit(m0.rows) === m0.n)
+    const m1500 = await meas()
+    console.log('  DIAG real1500 n=' + m1500.n + ' static=' + nStatic(m1500.rows) + ' bottom=' + nBottom(m1500.rows));
     await setW(899); await sleep(400)
     const a = await meas()
-    console.log('  DIAG real899 n=' + a.n + ' abs=' + nAbs(a.rows) + ' hit=' + nHit(a.rows) + ' above=' + nAbove(a.rows) + ' clean=' + nClean(a.rows))
-    t('T9-1a 899：每条 story-time absolute + anchor 是 --mxj-bub', nAbs(a.rows) === a.n, nAbs(a.rows) + '/' + a.n)
-    t('T9-1b 899：每条 |time.right − bub.right| ≤ 2', nHit(a.rows) === a.n, nHit(a.rows) + '/' + a.n)
-    t('T9-2a 899：time.bottom ≤ bub.top（在上方 band）', nAbove(a.rows) === a.n, nAbove(a.rows) + '/' + a.n)
-    t('T9-2b 899：不与 .av / 名字相交', nClean(a.rows) === a.n, nClean(a.rows) + '/' + a.n)
+    console.log('  DIAG real899 n=' + a.n + ' static=' + nStatic(a.rows) + ' bottom=' + nBottom(a.rows) + ' band=' + JSON.stringify([...new Set(a.rows.map(bandGap))]));
+    t('T10-4a 899 真库：全 static + 气泡内下部（同宽屏）', nStatic(a.rows) === a.n && nBottom(a.rows) === a.n, JSON.stringify({s:nStatic(a.rows),bt:nBottom(a.rows),n:a.n}))
+    t('T10-3c 899 真库：名字不和时间相交', a.rows.every((r) => !r.ovName), 'ov=' + a.rows.filter(r=>r.ovName).length)
+        const nmd = a.rows.filter((r) => r.nmB !== null);
+    t('T10-3d 899 真库：名字仍在上方（nmB≤bT，有名字 ' + nmd.length + ' 条）', nmd.length > 0 && nmd.every((r) => r.nmB <= r.bT + 0.5), 'bad=' + nmd.filter(r=>r.nmB>r.bT+0.5).length)
+    t('T10-5c 899 真库：ai 18 / me 0', a.rows.filter((r) => !r.me).every((r) => Math.abs(bandGap(r) - 18) <= 0.5) && a.rows.filter((r) => r.me).every((r) => Math.abs(bandGap(r)) <= 0.5), JSON.stringify([...new Set(a.rows.map(r=>r.me?'me:'+bandGap(r):'ai:'+bandGap(r)))]))
     await setW(800); await sleep(400)
     const b = await meas()
-    console.log('  DIAG real800 n=' + b.n + ' abs=' + nAbs(b.rows) + ' hit=' + nHit(b.rows) + ' above=' + nAbove(b.rows) + ' clean=' + nClean(b.rows))
-    t('T9-1c 800：absolute + anchor + rightHit 全中', nAbs(b.rows) === b.n && nHit(b.rows) === b.n, JSON.stringify({abs:nAbs(b.rows),hit:nHit(b.rows),n:b.n}))
-    t('T9-2c 800：tB≤bT、不碰 av/名字', nAbove(b.rows) === b.n && nClean(b.rows) === b.n)
+    console.log('  DIAG real800 static=' + nStatic(b.rows) + ' bottom=' + nBottom(b.rows));
+    t('T10-4b 800 真库：全 static + 气泡内下部', nStatic(b.rows) === b.n && nBottom(b.rows) === b.n, JSON.stringify({s:nStatic(b.rows),bt:nBottom(b.rows)}))
+    t('T10-4c 899 与 800 同形', shape(a.rows) === shape(b.rows), 'diff=' + (shape(a.rows) === shape(b.rows) ? 0 : 1))
     await setW(900); await sleep(400)
     const c = await meas()
-    t('T9-4a 900：也是 absolute + anchor + rightHit（和 899 同套）', nAbs(c.rows) === c.n && nHit(c.rows) === c.n, JSON.stringify({abs:nAbs(c.rows),hit:nHit(c.rows)}))
-    await setW(899); await sleep(400)
-    const d = await meas()
-    t('T9-4b 899：同套（absolute + anchor + rightHit）', nAbs(d.rows) === d.n && nHit(d.rows) === d.n)
-    await setW(900); const e = await meas();
-    console.log('  DIAG boundary 900 pos=' + (e.rows[0]&&e.rows[0].pos) + ' 899 pos=' + (d.rows[0]&&d.rows[0].pos));
+    t('T10-4d 900 也是同形（static + inBottom）', nStatic(c.rows) === c.n && nBottom(c.rows) === c.n)
+    t('T10-4e 900 与 899 同形', shape(c.rows) === shape(a.rows), JSON.stringify({s900:nStatic(c.rows),s899:nStatic(a.rows)}))
+    await setW(900); await sleep(300);
   }
 
-  // ── 合成 4 条（ai 长 / ai 短「嗯。」/ me 长 / me 短）—— 在 <900 验 T9-1..5 ──
+  // ── 合成 4 条（899 造），窄窗验 T10-1/2/3/5 ──
   await setW(899); await sleep(300)
   await ev("(function(){var e=document.getElementById('chat-name'); if(e){e.textContent='沈青梧'; return 1} return 0})()")
   await waitExpr("!!document.querySelector('#messages .msg.ai:not(.narr) .bub') && getComputedStyle(document.querySelector('#messages .msg.ai:not(.narr) .bub'),'::before').content.indexOf('沈青梧')>=0", 4000).catch(() => {})
   await ev("(function(){var box=document.getElementById('messages'); box.innerHTML=" + JSON.stringify(SEED_HTML) + "; return box.querySelectorAll('.msg').length})()")
   await sleep(500)
   const syn = await meas()
-  console.log('  DIAG syn899 ' + JSON.stringify(syn.rows.map(r=>({id:r.id,me:r.me,wrap:r.wrap,bw:r.bw,tw:r.tw,pos:r.pos,pa:r.pa,rightHit:r.rightHit,above:r.tB<=r.bT+0.5,ovName:r.ovName,ovAv:r.ovAv,nmW:r.nmW}))))
+  console.log('  DIAG syn899 ' + JSON.stringify(syn.rows.map(r=>({id:r.id,me:r.me,pos:r.pos,pa:r.pa,band:bandGap(r),bT:r.bT,tT:r.tT,bB:r.bB,tB:r.tB,nmW:r.nmW,ovName:r.ovName}))));
   t('合成：4 条都量到 story-time', syn.n === 4, 'n=' + syn.n)
-  t('T9-1d 899 合成：absolute + anchor + rightHit 全中', nAbs(syn.rows) === syn.n && nHit(syn.rows) === syn.n, JSON.stringify({abs:nAbs(syn.rows),hit:nHit(syn.rows)}))
-  t('T9-2d 899 合成：tB≤bT、不碰 av/名字', nAbove(syn.rows) === syn.n && nClean(syn.rows) === syn.n, JSON.stringify({above:nAbove(syn.rows),clean:nClean(syn.rows)}))
-  const short = syn.rows.find((r) => r.id === 't9-ai-short')
-  console.log('  DIAG short ' + JSON.stringify(short))
-  t('T9-5a 短气泡：<900 也挂 mxj-time-wrap', short && short.wrap === true, 'wrap=' + (short && short.wrap))
-  t('T9-5b 短气泡：band 50（bub.top − msg.top = 50）', short && Math.abs((short.bT - short.msgT) - 50) <= 1, short && ('bT−mT=' + (short.bT - short.msgT)))
-  t('T9-5c 短气泡：时间 top 32（tB − msgT = 50，与 bub.top 相接）', short && Math.abs((short.tB - short.msgT) - 50) <= 1, short && ('tB−mT=' + (short.tB - short.msgT)))
-  t('T9-5d 短气泡：仍贴自己气泡右缘且不叠名字/头像', short && short.rightHit === true && short.ovName === false && short.ovAv === false, JSON.stringify(short&&{hit:short.rightHit,ovName:short.ovName,ovAv:short.ovAv}))
-  t('T9-5e 短气泡：名字 33px 还在（同名规则在窄窗也生效）', short && short.nmW === 33, 'nmW=' + (short && short.nmW))
+  t('T10-1c 899 合成：全 static（.t 流内，无 position-anchor）', nStatic(syn.rows) === syn.n)
+  t('T10-2c 899 合成：在气泡内、下部', nBottom(syn.rows) === syn.n)
+  t('T10-3e 899 合成：名字不与时间相交', syn.rows.every((r) => !r.ovName))
+  t('T10-5d 899 合成：ai 18 / me 0', syn.rows.filter((r) => !r.me).every((r) => Math.abs(bandGap(r) - 18) <= 0.5) && syn.rows.filter((r) => r.me).every((r) => Math.abs(bandGap(r)) <= 0.5), JSON.stringify(syn.rows.map(r=>[r.id,bandGap(r)])))
+  const short = syn.rows.find((r) => r.id === 't10n-ai-short')
+  t('T10-3f 短气泡 899：名字 33px 还在、不叠时间、时间在气泡内', short && short.nmW === 33 && short.ovName === false && inBottom(short) && isStatic(short), JSON.stringify(short&&{nmW:short.nmW,ov:short.ovName,bT:short.bT,tT:short.tT,bB:short.bB,tB:short.tB}))
 
-  // ── T9-3：同一条消息在 1500 与 899 相对气泡同形 ──
+  // ── T10-4：1500 与 899 同形 ──
   await setW(1500); await sleep(400)
   const syn1500 = await meas()
-  t('T9-3a 1500 合成：同样 absolute + rightHit + 在上方', nAbs(syn1500.rows) === syn1500.n && nHit(syn1500.rows) === syn1500.n && nAbove(syn1500.rows) === syn1500.n)
-  const sameShape = syn1500.n === syn.n && syn1500.rows.every((r, i) => r.id === syn.rows[i].id && r.rightHit === syn.rows[i].rightHit && (r.tB <= r.bT + 0.5) === (syn.rows[i].tB <= syn.rows[i].bT + 0.5))
-  t('T9-3b 同一条消息：1500 与 899 的「相对气泡位置」同形', sameShape === true)
+  t('T10-4f 1500 合成：同形（static + inBottom）', nStatic(syn1500.rows) === syn1500.n && nBottom(syn1500.rows) === syn1500.n)
+  t('T10-4g 1500 与 899 同形（逐条）', shape(syn1500.rows) === shape(syn.rows), shape(syn1500.rows).slice(0,80) + ' vs ' + shape(syn.rows).slice(0,80))
 
-  // ── T9-4 合成边界：900 / 899 ──
-  await setW(900); await sleep(300)
-  const s900 = await meas()
-  t('T9-4c 900 合成：absolute + anchor + rightHit', nAbs(s900.rows) === s900.n && nHit(s900.rows) === s900.n, JSON.stringify({abs:nAbs(s900.rows),hit:nHit(s900.rows)}))
+  // ── T10-7 负向：注回 T9 anchor 段 → T10-1 必红 ──
   await setW(899); await sleep(300)
-  const s899 = await meas()
-  t('T9-4d 899 合成：与 900 同套（absolute / rightHit 计数相同）', nAbs(s899.rows) === nAbs(s900.rows) && nHit(s899.rows) === nHit(s900.rows), JSON.stringify({a899:nAbs(s899.rows),a900:nAbs(s900.rows)}))
-
-  // ── T9-6 负向：注入旧 <900 行为（static 回退）→ T9-1 必红 ──
-  await ev("(function(){var s=document.createElement('style');s.id='__t9old';s.textContent='#view-chat #messages:not(.reading) .msg{position:static !important} #view-chat #messages:not(.reading) .msg:not(.narr) .bub{margin-top:0 !important} #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{position:static !important;left:auto !important;right:auto !important}';document.head.appendChild(s);return 1})()")
+  const oldCss = '#view-chat #messages:not(.reading) .msg:not(.narr){anchor-scope:--mxj-bub} #view-chat #messages:not(.reading) .msg:not(.narr) .bub{anchor-name:--mxj-bub} #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{position:absolute;top:0;right:0;margin:0;font-size:11px;line-height:18px;position-anchor:--mxj-bub;right:anchor(right);left:auto}'
+  await ev('(function(){var s=document.createElement("style");s.id="__t10nold";s.textContent=' + JSON.stringify(oldCss) + ';document.head.appendChild(s);return 1})()')
   await sleep(200)
   const neg = await meas()
-  console.log('  DIAG neg pos=' + (neg.rows[0]&&neg.rows[0].pos) + ' abs=' + nAbs(neg.rows) + ' hit=' + nHit(neg.rows));
-  t('T9-6 负向：注入旧 <900 行为 → static 回来，T9-1 必红', nAbs(neg.rows) === 0 && nHit(neg.rows) < neg.n, JSON.stringify({abs:nAbs(neg.rows),hit:nHit(neg.rows),n:neg.n}))
-  await ev("document.getElementById('__t9old').remove()"); await sleep(200)
+  const negAbs = neg.rows.filter((r) => r.pos === 'absolute').length
+  t('T10-7 负向：注回 T9 anchor → 899 的 T10-1 必红（absolute 回来）', negAbs > 0 && nStatic(neg.rows) < neg.n, 'abs=' + negAbs + '/' + neg.n)
+  await ev("document.getElementById('__t10nold').remove()"); await sleep(200)
   const back = await meas()
-  t('T9-6b 摘掉负向 style → 回到全绿', nAbs(back.rows) === back.n && nHit(back.rows) === back.n)
+  t('T10-7b 摘掉负向 style → 回到全绿', nStatic(back.rows) === back.n && nBottom(back.rows) === back.n)
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed')
   if (fail) process.exitCode = 1

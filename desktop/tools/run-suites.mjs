@@ -38,9 +38,9 @@ const SUITES = [
   { key: 'align', file: 'e2e-align.mjs', tier: 'ci', what: '0.0.10-46 T2=B：正文左对齐 24 + 上限 1100 + 输入框同线' },
   { key: 'setnav', file: 'e2e-setnav.mjs', tier: 'ci', what: '0.0.10-47 T3：设置页左导航 + scrollspy（200+20+880=1100）' },
   { key: 'leaving', file: 'e2e-view-leaving.mjs', tier: 'ci', what: '0.0.10-48 T6：全屏页退场 0.34s 内 .mxj-h/.mxj-tg 继续藏' },
-  { key: 'time', file: 'e2e-time-anchor.mjs', tier: 'ci', what: '0.0.10-49 T7：剧情时间贴自己气泡右缘（CSS anchor）+ 短气泡另起一行' },
+  { key: 'bottom', file: 'e2e-time-bottom.mjs', tier: 'ci', what: '0.0.10-51 T10：时间回气泡内右下（.bub .t 流内）；名字带留上方（ai 18 / me 0）' },
   { key: 'bpsnap', file: 'e2e-bp-snap.mjs', tier: 'ci', what: '0.0.10-49 T8：跨 900 不滑栏、不弹手机设置（mxj-bp-snap）' },
-  { key: 'narrow', file: 'e2e-time-narrow.mjs', tier: 'ci', what: '0.0.10-50 T9：窄窗（<900）也同一套时间行（band 从 ≥900 媒体块挪到全局）' },
+  { key: 'narrow', file: 'e2e-time-narrow.mjs', tier: 'ci', what: '0.0.10-51 T10：窄窗（<900）与宽屏同形 —— 时间都在气泡内右下（.bub .t 流内）' },
   { key: 'usage', file: 'e2e-usage-limit.mjs', tier: 'ci', what: '0.0.10-45：限额框回填 / 新用量出数 / 旧用量行删除' },
   { key: 'shot', file: 'shot-seam.mjs', tier: 'local', what: '真窗口截图 + 悬停（需要屏幕合成）' },
   { key: 'pkg', file: 'verify-package.mjs', tier: 'local', what: '交货核对（需要 dist 里的 asar）' }

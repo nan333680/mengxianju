@@ -1301,51 +1301,6 @@ function mountViewLeaving() {
   for (const v of views) obs.observe(v, { attributes: true, attributeFilter: ['class'] })
 }
 
-// ── T7（0.0.10-49）短气泡兜底：时间让到第二行 ─────────────────
-// 时间改贴自己气泡右缘后，正常宽度的气泡都放得下（真库 60 条：名字 44 + 时间 88
-// 远小于气泡 628）。但「嗯。」这种 30px 短气泡，名字 33px 比气泡还宽（0.0.10-10
-// 的既知事实：名字允许溢出气泡），同一行硬贴右缘就和名字叠上了 → T7-3 不许。
-// 给这类 .msg 挂 mxj-time-wrap：CSS 把顶部 band 18→50，时间 top:32（头像下沿，仍贴气泡右缘）。
-// ⚠️ 判据用宽度算（名字右缘 + gap + 时间宽 > 气泡右缘），不读「现在有没有叠」——
-//    wrap 之后几何已经变了，用 rect 判断会自己把自己摘掉。
-// ⚠️ 单聊没有 .who，名字是 .bub::before 的 content（上面的 applyNameRule），
-//    它的 used width 能从 getComputedStyle(b,'::before').width 读到（实测 44px）。
-function markTimeWrap() {
-  const msgs = document.querySelectorAll('#messages .msg:not(.narr)')
-  for (let i = 0; i < msgs.length; i++) {
-    const m = msgs[i]
-    const b = m.querySelector('.bub')
-    const st = b && b.querySelector('.t .story-time')
-    if (!st) { m.classList.remove('mxj-time-wrap'); continue }
-    const br = b.getBoundingClientRect()
-    const tw = st.getBoundingClientRect().width
-    let nameRight = 0
-    const who = b.querySelector('.who')
-    if (who) nameRight = who.getBoundingClientRect().right
-    else {
-      const p = getComputedStyle(b, '::before')
-      if (p.content && p.content !== 'none' && p.content !== 'normal') {
-        nameRight = br.left + (parseFloat(p.left) || 0) + (parseFloat(p.width) || 0)
-      }
-    }
-    if (!nameRight || !tw) { m.classList.remove('mxj-time-wrap'); continue }
-    m.classList.toggle('mxj-time-wrap', nameRight + 6 + tw > br.right)
-  }
-}
-
-function mountTimeAnchor() {
-  const box = document.getElementById('messages')
-  if (!box || window.__mxjTimeAnchor) return
-  window.__mxjTimeAnchor = true
-  let t = 0
-  const bump = () => {
-    if (t) return
-    t = setTimeout(() => { t = 0; markTimeWrap() }, 0)
-  }
-  new MutationObserver(bump).observe(box, { childList: true, subtree: true })
-  window.addEventListener('resize', bump)
-  bump()
-}
 // lastCharId 是唯一的角色来源：curCharId 是 app.js 私有的（:430），拿不到。
 // 500ms 读两次的代价可忽略，但重绘必须只在【变了】的时候做。
 // ── 单聊名字：动态 <style> 规则（判据 Z1/Z2/R5）──────────────
@@ -2147,13 +2102,11 @@ export function maybeHint() {
 }
 
 window.__mxjPose.maybeHint = maybeHint
-window.__mxjPose.markTimeWrap = markTimeWrap
 
 mount()
 mountResizers()
 mountSettingsNav()
 mountViewLeaving()
-mountTimeAnchor()
 // 启动恢复面板放在 mountResizers 【之后】：setRailView 会调 railTgHome，
 // 而它要读 _colw —— 那个值是在 mountResizers 里的 colwLoad() 才从 localStorage 读进来的。
 setRailView(railLoad())

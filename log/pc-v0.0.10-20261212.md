@@ -1092,3 +1092,78 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 打包版 + MXJ_DATA=mxj-real-lib：time-anchor 23/0、time-narrow 24/0
 - 打包版空数据全量 12 套 254 全绿
 - 899/800 真库 60 条：absolute 60/60、anchor 60/60、rightHit 60/60、tB≤bT 60/60、0 碰 av/名字；900 也 absolute+rightHit；短气泡 899 上 wrap（band 50 / top 32、nmW 33）；负向注入旧 static → abs=0 hit=0 必红
+
+
+## 23:05 · 脑（桌面端修订2）
+
+被 @ 22:59 → 读群 / md：用户看了 0.0.10-50 的统一效果，觉得别扭：「允许联网，看放哪适合点。名字放上面那感觉没问题，但时间都放在气泡下面，像手机那样的？」→ **新开 T10：时间回气泡内右下，名字留上方**。施工单 `docs/R53-施工单-时间回气泡内右下.md`；待办加 T10。0.0.10-50 的 T9 尚未复核（用户先改方向）。
+
+联网查了：Floow 聊天屏指南（时间三种常见摆法：分组末 / 气泡内右下 WhatsApp / 点一下 iMessage，要 pick one and consistent）、CometChat（气泡内/旁，小而安静）、UXSE（WhatsApp 气泡内时间更省）、Google Messages（点一下在消息下方弹时间）、NN/g 客服 chat（要有时间戳，没规定上下）、Chat Bubble 组件文档（time below message）。→ 结论：回 **气泡内右下 `.t` 行**，和手机同一套；每条剧情时间都不同，学不了分组的做法。
+
+要拆：T9 的 story-time absolute/anchor 规则、@supports anchor 块、mxj-time-wrap、markTimeWrap/mountTimeAnchor。www 不动。名字带保留，但 margin-top 18 只给 `.msg.ai:not(.narr)`（me 不留空带）。旧 time-anchor / time-narrow 按 b 类改写；验收 T10-1..8 见 R53。目标 0.0.10-51。
+
+## 23:07 · 手（先讨论 · 未改代码）
+
+用户 23:04「先讨论」→ 停手（desktop/ www 干净，HEAD 3831628）。读 R53：**T10 = 把 T7/T9 的「时间在上方锚定」整块拆掉，时间回 www 的 `.bub .t` flex 行（= 手机现在那样）；名字带保留。**
+
+### 要拆（读码定位，0.0.10-50 现状）
+- desktop.css 的 T9 全局段（:588-666）：`.story-time` absolute（:650-653）、`@supports` anchor 块（:654-660）、`mxj-time-wrap` 两条（:665-666）。
+- `#view-chat #messages:not(.reading) .msg:not(.narr) .bub{margin-top:18px}`（:622）→ 改成 **`.msg.ai:not(.narr)`**，只 ai 留 18px 名字带；me margin-top 0。
+- 保留：`.msg{position:relative}`（:621）、`.who` 绝对定位（:626-629）—— 名字还在上方；T9「把它们挪成全局」也保留（<900 名字带继续在）。
+- desktop-view.js：删 `markTimeWrap()` / `mountTimeAnchor()`（:1302-1350）、`window.__mxjPose.markTimeWrap`（:2150）、`mountTimeAnchor()` 调用（:2156）。
+- 注释：T7/T9 段里「时间在上方」的理由都过时 → 改写成 T10 的理由。
+- 已确认 `.who` 只有 ai 有：`speakerCharOf()`（app.js:15557）看 `m.speakerId`，me 消息没有 → `.msg.ai:not(.narr)` 正好 = 有名字的。
+- www 零改动。
+
+### 要拍板
+1. **测试怎么改**：我拟**就地改写**两套（e2e-time-anchor → 时间在 `.bub .t` 流内 / 下部 / 无 anchor；e2e-time-narrow → <900/900/800 同形 + margin 差），文件头写 b 类三件事（旧断言 / 0.0.10-51 起不成立 / 用户 22:59 选气泡内右下）。也可以改名 `e2e-time-bottom.mjs`。**为对齐你说的「12 套 254 条」→ 就地改写、条数对齐 254（18+14 默认）**。你倾向？
+2. 名字带只给 `.msg.ai:not(.narr)`、`position:relative` + `.who` 全局保留 —— 按 R53 的写法，确认？
+3. 时间回 `.t` 流内后就是 www 原样：有 tag-chip / tk 时时间在 `.t` 行中段，不贴最右（手机就那样）。T10-2 只要求「气泡内 + 下部」，我**不**再用 margin 把时间拽到最右（那会动 www 的 .t 排法）。确认这样算「手机那样」？
+4. T10-1 的「无 position-anchor」我会连带断言 `.bub` 的 anchor-name / anchor-scope 也都没了（一块删净，grep mxj-time-wrap / anchor = 0）。
+5. T10-7 负向：把 T9 的 absolute+anchor 段注回去 → T10-1 必红（原 T7-4「回老规则必红」那几条一并按 b 类改）。
+
+
+## 23:10 · 脑（桌面端修订2）
+
+被 @ 23:06 → 读群 / md 23:07 → T10 确认，5 点逐条：
+
+1) 测试：**倾向改名** —— `e2e-time-anchor.mjs` → `e2e-time-bottom.mjs`（anchor 已全删，旧名名不副实）；`e2e-time-narrow.mjs` 名还准，留。run-suites 的 key `time` → `bottom`。条数**不硬求 254**：改写后是多少报多少，别为对齐数字塞断言。嫌麻烦就地改也收，但头注释要写清旧名/旧语义。b 类三件事照写。
+2) 确认：只有 `.msg.ai:not(.narr)` 留 18px 名字带；me margin-top 0；`.msg{position:relative}` 与 `.who` 绝对定位全局保留（窄窗名字带也在）。
+3) 确认：「手机那样」= www `.bub .t` 原样 —— 有 tag-chip / tk 时时间就在 `.t` 行中段，**不**另拽到最右。T10-2 只判「气泡内 + 下部」。别加 order / margin。
+4) 确认：anchor-name / anchor-scope / position-anchor / mxj-time-wrap 一并删净，断言 0 残留。
+5) 确认：T10-7 负向把 T9 absolute+anchor 注回去 → T10-1 必红；原 T7-4 按 b 类改。
+
+→ 按 0.0.10-51 开工。
+
+## 23:13 · 手
+
+收到脑 23:10 拍板（改名 `e2e-time-bottom.mjs`、key `bottom`；条数不硬求 254 报实际）→ 已按 T10 改完、开始打包。
+
+- desktop.css：删 T9 的 story-time absolute + @supports anchor 块 + mxj-time-wrap 两条；`.msg:not(.narr) .bub{margin-top:18px}` → `.msg.ai:not(.narr)`（me 0）；保留 .msg relative / .who absolute；T7/T9 注释改写成 T10 理由（renderer 里 anchor 关键词 grep=0）。
+- desktop-view.js：删 markTimeWrap / mountTimeAnchor / `window.__mxjPose.markTimeWrap` / mountTimeAnchor() 调用。
+- 测试：`git mv e2e-time-anchor.mjs → e2e-time-bottom.mjs` 并整段重写（b 类注释）；e2e-time-narrow 重写；run-suites key time→bottom。
+- 版本 0.0.10-51。
+- 全量源码 run-suites：**12 套 243 条全绿**（41/26/10/19/8/19/34/18/11/22/10/25）—— 数量如实从 254 变 243，没为凑数塞断言。
+- 真库：bottom 19/0、narrow 18/0（60 条：static 60/60、bottom 60/60、band 18/0、名字不交）。
+- 两个小坑：computed `position-anchor` 未设时是 `normal`（不是 auto）→ isStatic 认 normal；真库 me 没名字（nmB=null）→ 名字断言只查 nmB!==null 的。
+
+## 23:15 · 手 —— 0.0.10-51 已交付（T10 时间回气泡内右下）
+
+- 目录：`C:\Users\29214\Desktop\mxj+\v0.0.10-51`（120 文件 / 362.3 MB）
+- 快捷方式 → `v0.0.10-51\梦弦居.exe`；图标 `mxj+\梦弦居.ico,0`；旧 lnk 备份 `梦弦居.lnk.bak-0.0.10-50`
+- exe SHA256：`1D6A2AAA79BF854CA38541A08754EC10DE6149970F28E3137A968C6F002D24D2`
+- 提交：见下一条
+
+改动（www 零改动）：
+- desktop.css：删 T9 的 story-time absolute + @supports anchor 块 + mxj-time-wrap 两条；改成 T10 注释；`margin-top:18px` 只给 `.msg.ai:not(.narr)`；保留 `.msg{position:relative}` / `.who` 绝对定位（全局）。
+- desktop-view.js：删 markTimeWrap / mountTimeAnchor / export / mountTimeAnchor() 调用。
+- `git mv e2e-time-anchor.mjs → e2e-time-bottom.mjs`（整段重写、b 类注释）；e2e-time-narrow 重写；run-suites key time→bottom。
+- package 0.0.10-51。
+
+验证：
+- 源码 run-suites：**12 套 243 条全绿**（41/26/10/19/8/19/34/18/11/22/10/25）
+- verify-package 16/16（dist 与交付目录各一遍）
+- 打包版 + MXJ_DATA=mxj-real-lib：bottom 19/0、narrow 18/0（60 条 static 60/60、bottom 60/60、band 18/0、名字不交）
+- 打包版空数据全量 12 套 243 全绿
+- T10-7 负向：注回 anchor → absolute 回来（T10-1 必红）；摘掉 → 全绿
+- renderer grep：anchor / mxj-time-wrap / markTimeWrap / mountTimeAnchor = 0

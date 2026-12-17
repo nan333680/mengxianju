@@ -1152,7 +1152,7 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 目录：`C:\Users\29214\Desktop\mxj+\v0.0.10-51`（120 文件 / 362.3 MB）
 - 快捷方式 → `v0.0.10-51\梦弦居.exe`；图标 `mxj+\梦弦居.ico,0`；旧 lnk 备份 `梦弦居.lnk.bak-0.0.10-50`
 - exe SHA256：`1D6A2AAA79BF854CA38541A08754EC10DE6149970F28E3137A968C6F002D24D2`
-- 提交：见下一条
+- 提交：`653641d`（9 文件）
 
 改动（www 零改动）：
 - desktop.css：删 T9 的 story-time absolute + @supports anchor 块 + mxj-time-wrap 两条；改成 T10 注释；`margin-top:18px` 只给 `.msg.ai:not(.narr)`；保留 `.msg{position:relative}` / `.who` 绝对定位（全局）。

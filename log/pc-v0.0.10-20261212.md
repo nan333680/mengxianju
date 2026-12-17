@@ -967,7 +967,7 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 - 目录：`C:\Users\29214\Desktop\mxj+\v0.0.10-49`（120 文件 / 362.3 MB）
 - 快捷方式 → `v0.0.10-49\梦弦居.exe`；图标 `mxj+\梦弦居.ico,0`；旧 lnk 备份 `梦弦居.lnk.bak-0.0.10-48`
 - exe SHA256：`54ED619FEF573FF19E5332A0C18C239332BC87F1E602A8B371C6740ABE105583`
-- 提交：见下一条
+- 提交：`acf8c3e`（9 文件）
 
 改动（www 零改动）：
 - desktop.css：story-time 改 anchor（`.bub{anchor-name:--mxj-bub}` + `.msg{anchor-scope:--mxj-bub}` + `position-anchor` + `right:anchor(right); left:auto`；删 .me `left:0` 特例）；短气泡 `mxj-time-wrap`（bub margin-top 50、time top 32）。

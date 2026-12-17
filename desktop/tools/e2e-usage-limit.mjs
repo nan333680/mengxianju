@@ -144,13 +144,18 @@ async function main() {
   t('U5b 打开设置页全程没有未捕获异常（R45 #9）', errs.length === 0, JSON.stringify(errs).slice(0, 200))
   t('U5c CDP 没有 exceptionThrown', xErrors.length === 0, JSON.stringify(xErrors).slice(0, 200))
 
-  // ── 本地日：把时区挪到 UTC+14（此时本地日与 UTC 日不是同一天）──
+  // ── 本地日：把时区挪到一个「此刻本地日 ≠ UTC 日」的时区 ──
+  // ⚠️ 原来写死 UTC+14（Pacific/Kiritimati）：只有 UTC 10:00 之后它才跨日。
+  //    下午 13:00 (+08) = UTC 05:00 时，UTC+14 还是同一天（k 和 utc 都 2026-12-17）→
+  //    断言恒红。这是测试挑时区的 bug（c 类），改测试不改产品。
+  //    UTC≥10 用 UTC+14（Kiritimati）；UTC<10 用 UTC−11（Pago_Pago，前一日）。
   if (!chunk) t('U6b 找不到 todayKey 的定义', false)
   else {
-    await raw('Emulation.setTimezoneOverride', { timezoneId: 'Pacific/Kiritimati' })
+    const tzId = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago'
+    await raw('Emulation.setTimezoneOverride', { timezoneId: tzId })
     await sleep(200)
-    const tz = JSON.parse(await ev("(function(){" + chunk + ";var u=new Date().toISOString().slice(0,10);return JSON.stringify({k:todayKey(),utc:u})})()"))
-    t('U6b UTC+14 时区下 todayKey 取本地日，和 UTC 日不是同一天', tz.k !== tz.utc, JSON.stringify(tz))
+    const tz = JSON.parse(await ev("(function(){" + chunk + ";var u=new Date().toISOString().slice(0,10);return JSON.stringify({k:todayKey(),utc:u,tz:Intl.DateTimeFormat().resolvedOptions().timeZone})})()"))
+    t('U6b 此刻本地日 ≠ UTC 日的时区（' + tzId + '）下 todayKey 取本地日', tz.k !== tz.utc, JSON.stringify(tz))
     await raw('Emulation.setTimezoneOverride', { timezoneId: '' }).catch(() => {})
   }
 

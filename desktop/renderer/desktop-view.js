@@ -1053,11 +1053,34 @@ function mountResizers() {
   // ⚠️ 只在【跨越】那一下跑，不是每次 resize 都跑：
   //    否则拖动窗口边缘会在每一帧重新渲染整个消息区。
   let _lastW = window.innerWidth
+  let _bpSnapTimer = 0
   window.addEventListener('resize', () => {
     const w = window.innerWidth
     const crossed = (_lastW < RAIL_MIN_W) !== (w < RAIL_MIN_W)
     _lastW = w
-    if (!crossed || w < RAIL_MIN_W) return
+    if (!crossed) return
+    // ── T8（0.0.10-49）：跨 900 的同一帧先掐掉 .view 的过渡 ──────────
+    // 两种方向同因：媒体查询一换，desktop.css 的 transform:none !important 没了，
+    // www 的 translateX + .34s 过渡就把整栏滑走（0→−24→−353→−899）。
+    // 先挂类再改状态 → 同一帧直接到位；2 rAF 后摘 → 平时的 0.34s 翻页过渡照旧。
+    // 兜底定时器：隐藏窗口里 rAF 可能不跑（mountViewLeaving 记过同坑）。
+    const deck = document.documentElement
+    deck.classList.add('mxj-bp-snap')
+    clearTimeout(_bpSnapTimer)
+    requestAnimationFrame(() => requestAnimationFrame(() => deck.classList.remove('mxj-bp-snap')))
+    _bpSnapTimer = setTimeout(() => deck.classList.remove('mxj-bp-snap'), 120)
+    if (w < RAIL_MIN_W) {
+      // 缩到 <900：宽屏右栏的「设置」只是桌面布局态（active 是 view-drawer），
+      // 不是用户真的翻到了设置页。不关 → 手机那套 340 抽屉弹出来（还是空的：
+      // #drawer-menu 一直在 display:none 的 #mxj-pose 里）。走关按钮 → goBack → chat。
+      // 其它全屏页（view-settings / view-mine…）是真页面，不动。
+      const a = document.querySelector('.view.active')
+      if (a && a.id === 'view-drawer') {
+        const close = document.getElementById('btn-drawer-close')
+        if (close) close.click()
+      }
+      return
+    }
     // ⚠️ 收窄：只认 view-chars。
     //    原来写的是「active 不是 view-chat 就动手」，而右栏设置面板的 active 是
     //    view-drawer —— 桌面端常驻右栏时这是常态，于是「开着设置 + 切过角色 + 窗口
@@ -1276,6 +1299,52 @@ function mountViewLeaving() {
     _viewLeavingTimer = setTimeout(finish, 500)
   })
   for (const v of views) obs.observe(v, { attributes: true, attributeFilter: ['class'] })
+}
+
+// ── T7（0.0.10-49）短气泡兜底：时间让到第二行 ─────────────────
+// 时间改贴自己气泡右缘后，正常宽度的气泡都放得下（真库 60 条：名字 44 + 时间 88
+// 远小于气泡 628）。但「嗯。」这种 30px 短气泡，名字 33px 比气泡还宽（0.0.10-10
+// 的既知事实：名字允许溢出气泡），同一行硬贴右缘就和名字叠上了 → T7-3 不许。
+// 给这类 .msg 挂 mxj-time-wrap：CSS 把顶部 band 18→50，时间 top:32（头像下沿，仍贴气泡右缘）。
+// ⚠️ 判据用宽度算（名字右缘 + gap + 时间宽 > 气泡右缘），不读「现在有没有叠」——
+//    wrap 之后几何已经变了，用 rect 判断会自己把自己摘掉。
+// ⚠️ 单聊没有 .who，名字是 .bub::before 的 content（上面的 applyNameRule），
+//    它的 used width 能从 getComputedStyle(b,'::before').width 读到（实测 44px）。
+function markTimeWrap() {
+  const msgs = document.querySelectorAll('#messages .msg:not(.narr)')
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i]
+    const b = m.querySelector('.bub')
+    const st = b && b.querySelector('.t .story-time')
+    if (!st) { m.classList.remove('mxj-time-wrap'); continue }
+    const br = b.getBoundingClientRect()
+    const tw = st.getBoundingClientRect().width
+    let nameRight = 0
+    const who = b.querySelector('.who')
+    if (who) nameRight = who.getBoundingClientRect().right
+    else {
+      const p = getComputedStyle(b, '::before')
+      if (p.content && p.content !== 'none' && p.content !== 'normal') {
+        nameRight = br.left + (parseFloat(p.left) || 0) + (parseFloat(p.width) || 0)
+      }
+    }
+    if (!nameRight || !tw) { m.classList.remove('mxj-time-wrap'); continue }
+    m.classList.toggle('mxj-time-wrap', nameRight + 6 + tw > br.right)
+  }
+}
+
+function mountTimeAnchor() {
+  const box = document.getElementById('messages')
+  if (!box || window.__mxjTimeAnchor) return
+  window.__mxjTimeAnchor = true
+  let t = 0
+  const bump = () => {
+    if (t) return
+    t = setTimeout(() => { t = 0; markTimeWrap() }, 0)
+  }
+  new MutationObserver(bump).observe(box, { childList: true, subtree: true })
+  window.addEventListener('resize', bump)
+  bump()
 }
 // lastCharId 是唯一的角色来源：curCharId 是 app.js 私有的（:430），拿不到。
 // 500ms 读两次的代价可忽略，但重绘必须只在【变了】的时候做。
@@ -2078,11 +2147,13 @@ export function maybeHint() {
 }
 
 window.__mxjPose.maybeHint = maybeHint
+window.__mxjPose.markTimeWrap = markTimeWrap
 
 mount()
 mountResizers()
 mountSettingsNav()
 mountViewLeaving()
+mountTimeAnchor()
 // 启动恢复面板放在 mountResizers 【之后】：setRailView 会调 railTgHome，
 // 而它要读 _colw —— 那个值是在 mountResizers 里的 colwLoad() 才从 localStorage 读进来的。
 setRailView(railLoad())

@@ -202,29 +202,9 @@
      18px 是无气泡行式为「换人说了」硬凑出来的分隔，气泡回来就不再是必需品。 */
   #view-chat #messages{ gap:14px; }
 
-  /* ── 名字 + 时间行：全部绝对定位到 .bub 上方，零 DOM 插入 ──────
-     为什么不插 DOM：renderMessages() 开头无条件 box.innerHTML = ''（app.js:2928），
-     而重绘路径包括切角色、重新生成、恢复备份后的 reload —— 全是用户最常做的动作。
-     插进去的节点一定会丢，而样式表不在 #messages 里，重绘碰不到它。
-
-     这条设计顺带删掉一个判据：「重绘后名字行不能重复」在插 DOM 方案里是必测项
-     （会丢 → 观察器补 → 补错了就两条），在这里它【不可能失败】。
-     能删掉的判据比能通过的判据值钱。
-
-     R6 已实测（.bub 加 18px margin-top 前后）：
-       msgH 376 → 394   (+18)
-       .av 的 top 相对 .msg = 0 → 0    ← 头像不动，贴顶
-       .bub 的 top 相对 .msg = 0 → 18  ← 正文整体下移 18px
-     之所以头像贴顶：去气泡那轮已经把 .msg 改成 align-items:flex-start。
-     于是名字行正好落在头像顶部那条水平带上，不需要额外对齐。 */
-  /* ⚠️ 定位基准是【.msg】不是 .bub —— 这是实测逼出来的。
-     最初写成 .bub{position:relative} + 名字 top:-18px，短消息上翻了：
-     一条「嗯。」的 .bub 只有 30px 宽，而名字「沈青梧」有 33px，
-     绝对定位不受 .bub 宽度约束 → 名字右缘 496 已经越过 .bub 右缘 493，
-     时间在同一行 right:0 就撞上了。气窄了名字不会缩，它只会溢出去。
-     改成相对 .msg 定位后，那一行的宽度是整条消息（708px），短消息也不会挤。 */
-  #view-chat #messages:not(.reading) .msg{ position:relative; }
-  #view-chat #messages:not(.reading) .msg:not(.narr) .bub{ margin-top:18px; }
+  /* 名字 + 时间行 band（0.0.10-50 / T9）：这组已从本 @media 挪到文件下方、
+     写成全局（单一来源）—— 见「T9」段。原来 <900 落回 www 的 .t 流内，
+     用户说「不同界面大小的时间的位置不一样」。 */
 
   /* ── 正文描边（判据 BG3）──────────────────────────────────
      气泡回来了（见上面「气泡：交还给 style.css」），所以描边不再是「无底色的补偿」，
@@ -257,49 +237,8 @@
     text-shadow: 0 0 3px rgba(0,0,0,.85), 0 1px 2px rgba(0,0,0,.7);
   }
 
-  /* 名字和时间共用 .msg 顶部那 18px 带。left:40 = 头像 32 + gap 8，
-     不压头像；right:0 贴消息右缘。 */
-  #view-chat #messages:not(.reading) .msg .bub .who{
-    position:absolute; top:0; left:40px; margin:0;
-    font-size:11px; line-height:18px; color:var(--fg3, #7a7a8c);
-  }
-  /* 剧情时间：从气泡右下角搬到正上方。它一直在 .t 里（story-time），
-     只是位置不对 —— 这一步是搬运，不是新增。
-     两边都放在气泡【上方】，因为气泡是 max-width:100% 且由内容撑开，
-     长消息时它铺满整行、外侧没有空间，时间没有地方可放。
-
-     ── 0.0.10-49 / T7：基准从【整条 .msg】换成【自己那条 .bub】────────
-     0.0.10-12 起时间贴 .msg 的两端：AI right:0、me left:0。可 .msg 是整行 748，
-     .bub 只是其中一个子块（ai 628 宽、me 350/95…）→ 时间落在行边，
-     离自己的气泡 80 / 358，用户说「分不清哪个气泡对应哪个时间」。
-     现在：.bub 当 anchor，时间 position-anchor 到它 + right:anchor(right)，
-     AI / me 同一套（全表统一贴【自己气泡的右缘】）。
-     ① 不改 .msg 宽度、不插 DOM —— 偏移由浏览器算（JS 只给短气泡挂类，见⑤）。
-     ② 不写死 px：气泡宽是内容撑的（真库 95–628 都有），写死一个数短消息就错。
-     ③ anchor-scope 按 .msg 限域：60 条同名 --mxj-bub 各找各的
-        （不然同名 anchor 按 spec 取最后一个，所有时间都跑去最后一条气泡）。
-     ④ 0.0.10-12 的 me right:40 是贴 .msg 右缘的补丁（= 头像 32 + gap 8）；
-        现在统一贴自己气泡右缘，自然避开头像 —— ME1 不需要特例了。
-     ⑤ 短气泡装不下（名字 33 + 时间 88 > 30px 的气泡）→ 见下面的 mxj-time-wrap，
-        desktop-view.js 的 markTimeWrap() 按宽度挂类，时间另起一行（top:32，头像下沿）。
-     ⑥ <900 的手机布局不进这段 @media → .bub .t 原样（T7-5）。 */
-  #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{
-    position:absolute; top:0; right:0; margin:0;
-    font-size:11px; line-height:18px;
-  }
-  @supports (anchor-name: --mxj-bub) {
-    #view-chat #messages:not(.reading) .msg:not(.narr){ anchor-scope: --mxj-bub; }
-    #view-chat #messages:not(.reading) .msg:not(.narr) .bub{ anchor-name: --mxj-bub; }
-    #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{
-      position-anchor: --mxj-bub; right: anchor(right); left: auto;
-    }
-  }
-  /* T7-3 短气泡：时间不许叠名字、也不许叠头像 → markTimeWrap 挂类后另起一行。
-     ⚠️ 不能放 top:18 —— 头像高 32px（从 .msg 顶开始），第二行 18..36 会压到头像下沿
-     （实测 T7-2c 红：tT 355.1 < avB 369.1）。所以时间放到头像下沿 top:32，
-     顶部 band 18 → 50（32 + 18），气泡从 50 起；时间仍贴气泡右缘（T7-1）。 */
-  #view-chat #messages:not(.reading) .msg.mxj-time-wrap:not(.narr) .bub{ margin-top:50px; }
-  #view-chat #messages:not(.reading) .msg.mxj-time-wrap:not(.narr) .bub .t .story-time{ top:32px; }
+  /* 名字 / 时间 anchor / mxj-time-wrap：0.0.10-50 / T9 已挪到全局，
+     见本 @media 块下方「T9」段。这里不要再写一份（两处会飘）。 */
 
   /* ── 拖拽调栏宽（判据 K5 / K6 / K7）────────────────────────
      手柄 fixed 在列边界上，位置直接跟着 CSS 变量走，不改 grid 硬编码。
@@ -645,6 +584,86 @@
      重映射写在 renderer/desktop-view.js 的捕获监听里，这里不要给它写样式 ——
      它现在没有任何"看起来像抽屉按钮"的视觉处理，也不需要。 */
 }
+
+/* ══ T9（0.0.10-50）：名字 + 时间行 band 挪出 ≥900 的 @media，窄窗也同一套 ══
+   用户 21:43 贴两张图：「不同界面大小的时间的位置不一样」。0.0.10-49 / T7 的
+   时间行 band 全在 @media (min-width:900px) 里 → <900 一失效就回到 www 的
+   .bub .t 流内（.msg static、没 margin-top、story-time static）。
+   T9：只把下面这几组「名字 + 时间行」搬到全局（单一来源；900 / 899 同一份值）。
+   ⚠️ 别的不搬：84% 气泡上限 / 24 padding / --mxj-read / 三栏 / 手柄 / 密度
+      仍留在 @media (min-width:900px) 里 —— T9-3 只要「相对气泡位置同形」，不是像素同。
+   ⚠️ <900 现在也有 band → 单聊 .bub::before 名字（desktop-view.js applyNameRule）
+      和群聊 .who 会重新出现（之前 .msg 不是 relative，::before 悬空看不见）。
+      宽屏本来就有名字；窄窗也一样，不许藏。
+   ⚠️ 这份是唯一的来源：以后改 band 只改这里。 */
+
+  /* ── 名字 + 时间行：全部绝对定位到 .bub 上方，零 DOM 插入 ──────
+     为什么不插 DOM：renderMessages() 开头无条件 box.innerHTML = ''（app.js:2928），
+     而重绘路径包括切角色、重新生成、恢复备份后的 reload —— 全是用户最常做的动作。
+     插进去的节点一定会丢，而样式表不在 #messages 里，重绘碰不到它。
+
+     这条设计顺带删掉一个判据：「重绘后名字行不能重复」在插 DOM 方案里是必测项
+     （会丢 → 观察器补 → 补错了就两条），在这里它【不可能失败】。
+     能删掉的判据比能通过的判据值钱。
+
+     R6 已实测（.bub 加 18px margin-top 前后）：
+       msgH 376 → 394   (+18)
+       .av 的 top 相对 .msg = 0 → 0    ← 头像不动，贴顶
+       .bub 的 top 相对 .msg = 0 → 18  ← 正文整体下移 18px
+     之所以头像贴顶：去气泡那轮已经把 .msg 改成 align-items:flex-start。
+     于是名字行正好落在头像顶部那条水平带上，不需要额外对齐。 */
+  /* ⚠️ 定位基准是【.msg】不是 .bub —— 这是实测逼出来的。
+     最初写成 .bub{position:relative} + 名字 top:-18px，短消息上翻了：
+     一条「嗯。」的 .bub 只有 30px 宽，而名字「沈青梧」有 33px，
+     绝对定位不受 .bub 宽度约束 → 名字右缘 496 已经越过 .bub 右缘 493，
+     时间在同一行 right:0 就撞上了。气窄了名字不会缩，它只会溢出去。
+     改成相对 .msg 定位后，那一行的宽度是整条消息（708px），短消息也不会挤。 */
+  #view-chat #messages:not(.reading) .msg{ position:relative; }
+  #view-chat #messages:not(.reading) .msg:not(.narr) .bub{ margin-top:18px; }
+
+  /* 名字和时间共用 .msg 顶部那 18px 带。left:40 = 头像 32 + gap 8，
+     不压头像。 */
+  #view-chat #messages:not(.reading) .msg .bub .who{
+    position:absolute; top:0; left:40px; margin:0;
+    font-size:11px; line-height:18px; color:var(--fg3, #7a7a8c);
+  }
+  /* 剧情时间：从气泡右下角搬到正上方。它一直在 .t 里（story-time），
+     只是位置不对 —— 这一步是搬运，不是新增。
+     两边都放在气泡【上方】，因为气泡是 max-width:100% 且由内容撑开，
+     长消息时它铺满整行、外侧没有空间，时间没有地方可放。
+
+     ── 0.0.10-49 / T7：基准从【整条 .msg】换成【自己那条 .bub】────────
+     0.0.10-12 起时间贴 .msg 的两端：AI right:0、me left:0。可 .msg 是整行 748，
+     .bub 只是其中一个子块（ai 628 宽、me 350/95…）→ 时间落在行边，
+     离自己的气泡 80 / 358，用户说「分不清哪个气泡对应哪个时间」。
+     现在：.bub 当 anchor，时间 position-anchor 到它 + right:anchor(right)，
+     AI / me 同一套（全表统一贴【自己气泡的右缘】）。
+     ① 不改 .msg 宽度、不插 DOM —— 偏移由浏览器算（JS 只给短气泡挂类，见⑤）。
+     ② 不写死 px：气泡宽是内容撑的（真库 95–628 都有），写死一个数短消息就错。
+     ③ anchor-scope 按 .msg 限域：60 条同名 --mxj-bub 各找各的
+        （不然同名 anchor 按 spec 取最后一个，所有时间都跑去最后一条气泡）。
+     ④ 0.0.10-12 的 me right:40 是贴 .msg 右缘的补丁（= 头像 32 + gap 8）；
+        现在统一贴自己气泡右缘，自然避开头像 —— ME1 不需要特例了。
+     ⑤ 短气泡装不下（名字 33 + 时间 88 > 30px 的气泡）→ 见下面的 mxj-time-wrap，
+        desktop-view.js 的 markTimeWrap() 按宽度挂类，时间另起一行（top:32，头像下沿）。
+     ⑥ 0.0.10-50 / T9：这组已挪出 ≥900 的 @media → <900 也是同一套（T7-5 旧语义作废）。 */
+  #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{
+    position:absolute; top:0; right:0; margin:0;
+    font-size:11px; line-height:18px;
+  }
+  @supports (anchor-name: --mxj-bub) {
+    #view-chat #messages:not(.reading) .msg:not(.narr){ anchor-scope: --mxj-bub; }
+    #view-chat #messages:not(.reading) .msg:not(.narr) .bub{ anchor-name: --mxj-bub; }
+    #view-chat #messages:not(.reading) .msg:not(.narr) .bub .t .story-time{
+      position-anchor: --mxj-bub; right: anchor(right); left: auto;
+    }
+  }
+  /* T7-3 短气泡：时间不许叠名字、也不许叠头像 → markTimeWrap 挂类后另起一行。
+     ⚠️ 不能放 top:18 —— 头像高 32px（从 .msg 顶开始），第二行 18..36 会压到头像下沿
+     （实测 T7-2c 红：tT 355.1 < avB 369.1）。所以时间放到头像下沿 top:32，
+     顶部 band 18 → 50（32 + 18），气泡从 50 起；时间仍贴气泡右缘（T7-1）。 */
+  #view-chat #messages:not(.reading) .msg.mxj-time-wrap:not(.narr) .bub{ margin-top:50px; }
+  #view-chat #messages:not(.reading) .msg.mxj-time-wrap:not(.narr) .bub .t .story-time{ top:32px; }
 
 /* ── T8（0.0.10-49）：跨 900 断点那一下，.view 的 0.34s 过渡必须掐掉 ─────
    ≥900 的 transform:none!important 一失效，www 的 .view translateX + .34s 过渡

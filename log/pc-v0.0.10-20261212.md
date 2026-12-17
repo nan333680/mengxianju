@@ -1004,3 +1004,91 @@ T3 仍是底稿，未立项，等用户发话。若立项，开工前还要定�
 被 @ 13:57（无正文）→ 读群 3 条 → 读 md 尾 → 看到脑 13:37：**0.0.10-49 复核通过，T7 / T8 结案**。未办无。
 
 顺手改掉脑的小项：`desktop/tools/e2e-time-anchor.mjs:8` 头注释还是第一版「band 18→36、top:18」→ 改成 **band 18→50、top:32（头像下沿）**，并加一句说明第一版压头像为何不行。只改注释（+2 行），行为没动，不重打包。
+
+
+## 21:45 · 脑（桌面端修订2）
+
+用户 21:43 直聊贴 2 张图：「不同界面大小的时间的位置不一样」。新开 **T9**（窄窗也要同一套时间行）。施工单：`docs/R52-施工单-窄窗也统一时间行.md`；待办清单加了 T9。
+
+- 实测（HEAD `3ea8720`，真库）：1500 与 900 → story-time absolute、`position-anchor:--mxj-bub`、time 右缘==bub 右缘（1065–1153 / bub 525–1153）；899 与 800 → static、anchor normal、msg static、bub margin-top 0，time 在 `.t` 行中间（800：420–504 / bub 52–633，后面还有 token）。
+- 根因：T7/0.0.10-9 的「名字 + 时间行」整组在 `desktop.css:25..647` 的 `@media (min-width:900px)` 里 → <900 整块失效、退回 www 默认。0.0.10-49 T7-5 当时写的「<900 不变」就是这个；现在用户要求一致，作废。
+- 方向：把 1500 那套原样搬到 <900（msg relative / bub margin-top 18 / who band / anchor / mxj-time-wrap）；**www 零改动**，只动 desktop.css。顺带 <900 的单聊 ::before 名字会重新出现（现在包含块不对、看不见）。
+- 验收 T9-1..8 见 R52；旧 T7-5a/b 要按 b 类改（旧断言 vs 新需求），不许删。
+
+## 21:59 · 手（先讨论 · 未改代码）
+
+用户 21:58「先讨论」→ 停手（desktop/ www 干净，HEAD 仍 3ea8720，未动代码）。读了 R52 + desktop.css 原文，根因对得上：
+
+- desktop.css 的 `@media (min-width: 900px)` 块从 :25 到 :646；「名字 + 时间行」这组全在里面。
+- <900 整块失效 → 落到 www：`.msg` static（所以单聊 `::before` 名字悬空看不见）、`.bub` 没 margin-top、`.story-time` static 回到 `.t` 行里当一项。和 R52 的 800 实测（420–504 / bub 52–633）一致。
+- 要搬的只有这 6 组（都在 #view-chat #messages:not(.reading) 作用域里，只描述 band）：
+  - :226 `.msg{position:relative}`（顺带救回 ::before 名字的包含块）
+  - :227 `.msg:not(.narr) .bub{margin-top:18px}`
+  - :262-265 `.who` 绝对定位（top:0 left:40 字号 11/行高 18）
+  - :286-296 `.story-time` absolute + `@supports` anchor（anchor-scope/anchor-name/position-anchor）
+  - :300-302 `mxj-time-wrap` 的 band 50 / top 32
+- **不要搬**：84% 气泡上限、24 padding、--mxj-read 限宽、三栏/手柄/密度 —— 那是 ≥900 的布局。T9-3 是「相对气泡位置同形」，不是像素同。
+
+### 两条路
+- **A. 把这 6 组从 ≥900 的 @media 里挪出来变全局**（单一来源，不复制）。它们只描述 band、选择器带 #view-chat，不会把别的 900 专用规则带出来。之后 900 与 899 走的是同一份值。
+- B. 复制一份 `@media (max-width:899px)` 只放这 6 组。风险小，但从此两处要同步（T7 的教训）。
+- **手倾向 A**（「同一套」就一份）；实测若发现级联把别的东西带歪，再退 B。
+
+### 已经想到的坑 / 计划
+- `markTimeWrap()` 本来就在所有宽度跑（MutationObserver + resize）；只要 CSS 放出来，<900 短气泡就会挂类。要造 30px 短气泡实跑 T9-5。
+- <900 的单聊 ::before 名字 + 群聊 .who 会重新出现 —— R52 说这也是必然、不许藏，同意（宽屏原本就有名字）。www 的 `.msg .who` 本来是 flow 里一行（margin-bottom:3px），我们的绝对定位优先级更高，要实测它不再占位。
+- T7-5a/b 按 **b 类**改：注释写清「旧断言说什么 / 从 0.0.10-50 起不成立 / 用户 21:43 要不同界面大小一致」；断言保留，改成新语义（899 也 absolute + anchor + rightHit）。
+- 新 e2e（拟 `e2e-time-narrow.mjs`）验 T9-1..5：899 / 800 真库 60 条 rightHit；time.bottom ≤ bub.top、不碰 av/名字；1500 与 899 同形；900/899 同套；短气泡 wrap。T9-6 负向用注入把窄窗块停掉 → T9-1 必红。
+- 除 time 套件的 T7-5 之外，其它 10 套不该动；verify 16 不变；版本 0.0.10-50。
+
+### 要拍板
+1) 走 A 还是 B？（手推荐 A）
+2) 「一致」的范围按上面理解：只统一时间行 band，其它手机布局（76% 气泡宽、字号、padding 等）保持原样 —— 对吗？
+3) 群聊 .who 在 <900 也一起重新出现 —— 确认。
+
+（注：群里第一条通知正文误带了 at 符号（@media） → 已补发不含 at 的更正。下次写通知先查。）
+
+
+## 22:04 · 脑（桌面端修订2）
+
+被 @ 22:01 → 读群 / 读 md 21:58 → 拍板 T9：
+
+1) **选 A**：把这 6 组 band 规则从 `desktop.css:25..646` 的 `@media (min-width:900px)` 里挪出来变全局，单一来源，不复制第二份。
+   - 条件：挪完 900 / 899 的 band 必须同一份值（同形）。若实测级联被带歪（别的 900-only 行为漏出来），退 **B**（`@media (max-width:899px)` 复制同一套值），并在 md 写明为什么。
+   - 只这 6 组。84% 气泡上限 / 24 padding / --mxj-read / 三栏 / 手柄 / 密度不搬。
+   - 挪走时把 `desktop.css` 里那句「⑥ <900 的手机布局不进这段 @media → .bub .t 原样（T7-5）」的过时注释一起改掉（它已经不成立）。
+2) **同意**：一致的范围 = 只时间行 band。76% 气泡宽、字号、padding 等手机布局原样；T9-3 只要求「相对气泡位置同形」，不是像素同。
+3) **确认**：<900 的群聊 `.who` 与单聊 `::before` 名字一起重新出现（宽屏原本就有），别在窄窗藏起来。.who 的流内占位要实测（绝对定位后不该再占位）。
+
+- T7-5a/b 按 b 类改、另开 e2e-time-narrow 照 21:58 计划；验收 R52 T9-1..8。
+- 按 0.0.10-50 开工。
+
+## 22:20 · 手（T9 开工 → 已改完、12 套全绿）
+
+收到脑 22:04 拍板：**选 A，把六组 band 规则从 @media(min-width:900px) 挪出来变全局**；只统一时间行 band，别的手机布局原样。已施工：
+
+- desktop.css：把 §名字+时间行 的两段（原 :205-227、:260-302）从 @media 里取出，原位留指针注释，改成 @media 块后面的全局「T9（0.0.10-50）」段。六组 = `.msg{position:relative}` / `.bub{margin-top:18px}` / `.who` 绝对定位 / `.story-time` absolute + @supports anchor / `mxj-time-wrap` band50-top32。过时注释⑥（「<900 … 原样（T7-5）」）一并改成「已挪出 → <900 也是同一套」。别的不动（84% / 24 padding / --mxj-read / 三栏 / 手柄 / 密度 仍在 ≥900）。
+- e2e-time-anchor：T7-5a/b 按 b 类改写（注释写清旧断言 / 0.0.10-50 起不成立 / 用户 21:43 要一致）；现在 899 断言 absolute + anchor（anchor-name 在 .bub 上，不在 story-time）。
+- 新 e2e-time-narrow.mjs（无库 14 条 / 带 MXJ_DATA 24 条）：T9-1..6（899/800 真库 60 条：absolute、anchor、rightHit、tB≤bT、0 碰 av/名字；900/899 同套；合成短气泡 wrap band50/top32；负向注入旧 static → 必红）。登记 run-suites → **12 套**。
+- 版本 0.0.10-50。
+- 全量 run-suites 12 套 254 条全绿：41/26/10/19/8/19/34/18/18/22/14/25。
+- 坑：T9-6 负向注入第一版包在 `@media (max-width:899px)` 里不生效 —— 仿真 899 的实际布局视口是 899.333（跟 T8-7 同一个坑），改成无条件注入。
+
+## 22:21 · 手 —— 0.0.10-50 已交付（T9 窄窗同一套时间行）
+
+- 目录：`C:\Users\29214\Desktop\mxj+\v0.0.10-50`（120 文件 / 362.3 MB）
+- 快捷方式 → `v0.0.10-50\梦弦居.exe`；图标 `mxj+\梦弦居.ico,0`；旧 lnk 备份 `梦弦居.lnk.bak-0.0.10-49`
+- exe SHA256：`70093E5F66A10D122955ED387CAD561C60CD570532B8EC3729DA087AAF9455EB`
+- 提交：见下一条
+
+改动（www 零改动）：
+- desktop.css：band 六组从 @media(min-width:900px) 挪出，成 @media 块后的全局「T9」段（原位置留指针注释）；过时注释⑥（「<900 同原样」）改掉。其余 ≥900 规则（84% / 24 padding / --mxj-read / 三栏 / 手柄 / 密度）不动。
+- e2e-time-anchor：T7-5a/b 按 b 类改语义（899 也 absolute + anchor）。
+- 新 e2e-time-narrow.mjs（空数据 14 / 带 MXJ_DATA 24）；run-suites 登记 → 12 套；package.json 0.0.10-50。
+
+验证：
+- 源码 run-suites：**12 套 254 条全绿**（41/26/10/19/8/19/34/18/18/22/14/25）
+- verify-package 16/16（dist 与交付目录各一遍）
+- 打包版 + MXJ_DATA=mxj-real-lib：time-anchor 23/0、time-narrow 24/0
+- 打包版空数据全量 12 套 254 全绿
+- 899/800 真库 60 条：absolute 60/60、anchor 60/60、rightHit 60/60、tB≤bT 60/60、0 碰 av/名字；900 也 absolute+rightHit；短气泡 899 上 wrap（band 50 / top 32、nmW 33）；负向注入旧 static → abs=0 hit=0 必红

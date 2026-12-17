@@ -40,6 +40,7 @@ const SUITES = [
   { key: 'leaving', file: 'e2e-view-leaving.mjs', tier: 'ci', what: '0.0.10-48 T6：全屏页退场 0.34s 内 .mxj-h/.mxj-tg 继续藏' },
   { key: 'time', file: 'e2e-time-anchor.mjs', tier: 'ci', what: '0.0.10-49 T7：剧情时间贴自己气泡右缘（CSS anchor）+ 短气泡另起一行' },
   { key: 'bpsnap', file: 'e2e-bp-snap.mjs', tier: 'ci', what: '0.0.10-49 T8：跨 900 不滑栏、不弹手机设置（mxj-bp-snap）' },
+  { key: 'narrow', file: 'e2e-time-narrow.mjs', tier: 'ci', what: '0.0.10-50 T9：窄窗（<900）也同一套时间行（band 从 ≥900 媒体块挪到全局）' },
   { key: 'usage', file: 'e2e-usage-limit.mjs', tier: 'ci', what: '0.0.10-45：限额框回填 / 新用量出数 / 旧用量行删除' },
   { key: 'shot', file: 'shot-seam.mjs', tier: 'local', what: '真窗口截图 + 悬停（需要屏幕合成）' },
   { key: 'pkg', file: 'verify-package.mjs', tier: 'local', what: '交货核对（需要 dist 里的 asar）' }

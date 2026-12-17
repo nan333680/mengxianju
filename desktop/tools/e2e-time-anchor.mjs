@@ -13,7 +13,7 @@
 //   T7-2 时间不与 .av 相交，也不与名字相交（单聊 ::before / 群聊 .who）
 //   T7-3 30px 短气泡 + 33px 名字 + 88px 时间：T7-1、T7-2 都要过（wrap 另起一行）
 //   T7-4 负向：把新规则改回 0.0.10-48 的老规则 → T7-1 必红
-//   T7-5 手机布局（<900）不变：desktop.css 只在 ≥900 生效
+//   T7-5 0.0.10-50 起按 T9 改语义：<900 也同一套时间行（旧「<900 不变」是旧需求，见下方 b 类注释）
 //
 // 用法：node desktop/tools/e2e-time-anchor.mjs   （MXJ_DATA=<真库副本> 时跑 60 条真库那半）
 import { spawn } from 'node:child_process'
@@ -153,15 +153,22 @@ async function main() {
   const back = await meas()
   t('T7-4b 摘掉负向 style → 回到全绿', back.rows.every((r) => r.rightHit), back.rows.filter(r=>!r.rightHit).length + ' bad')
 
-  // ── T7-5 手机布局（<900）：desktop.css 这段不生效 ──
+  // ── T7-5、0.0.10-50 起按 T9-7 改了期望 —— b 类：旧断言描述的是旧需求 ──
+  //  b 类三件事：
+  //   ① 旧断言（0.0.10-49）说的是：<900 的 .story-time 是 static、anchor-name 是 none
+  //      （「手机布局（<900）不变：desktop.css 只在 ≥900 生效」）。
+  //   ② 从 0.0.10-50（T9）起不成立：用户 21:43「不同界面大小的时间的位置不一样」
+  //      → 要求窄窗同一套 → band 六组从 @media(min-width:900) 挪到全局，<900 也 absolute+anchor。
+  //   ③ 新需求更对：宽屏时间贴气泡右缘、在上方；窄窗以前退回 .t 流内一项，正是用户报的。
+  //      断言不删，改成新语义（下面的 T9 套件再细验 899/800 全表）。
   await setW(899); await sleep(400)
-  const mob = JSON.parse(await ev("JSON.stringify((function(){var st=document.querySelector('#messages .msg.ai:not(.narr) .bub .t .story-time');if(!st)return null;var c=getComputedStyle(st);var b=st.closest('.bub');return {pos:c.position,anchor:c.anchorName,pa:c.positionAnchor,tB:Math.round(st.getBoundingClientRect().top),wrap:b.closest('.msg').classList.contains('mxj-time-wrap')};})())"))
-  console.log('  DIAG mobile ' + JSON.stringify(mob))
-  t('T7-5a 手机布局：.story-time 回到 static（不在 ≥900 的绝对定位里）', mob && mob.pos === 'static', JSON.stringify(mob))
-  t('T7-5b 手机布局：没有 anchor-name 生效', !mob || mob.anchor === 'none', mob && mob.anchor)
+  const mob = JSON.parse(await ev("JSON.stringify((function(){var st=document.querySelector('#messages .msg.ai:not(.narr) .bub .t .story-time');if(!st)return null;var c=getComputedStyle(st),bc=getComputedStyle(st.closest('.bub'));return {pos:c.position,anchor:c.anchorName,pa:c.positionAnchor,banchor:bc.anchorName,tB:Math.round(st.getBoundingClientRect().top),bT:Math.round(st.closest('.bub').getBoundingClientRect().top),wrap:st.closest('.msg').classList.contains('mxj-time-wrap')};})())"))
+  console.log('  DIAG narrow ' + JSON.stringify(mob))
+  t('T7-5a 窄窗（899）：.story-time 也是 absolute（不再回 static）', mob && mob.pos === 'absolute', JSON.stringify(mob))
+  t('T7-5b 窄窗（899）：.bub 的 anchor-name 与 .story-time 的 position-anchor 都是 --mxj-bub', mob && mob.banchor === '--mxj-bub' && mob.pa === '--mxj-bub', mob && (mob.banchor + ' / ' + mob.pa))
   await setW(1500); await sleep(400)
   const fin = await meas()
-  t('T7-5c 回 1500：锚定又恢复（仍 rightHit）', fin.rows.every((r) => r.rightHit))
+  t('T7-5c 回 1500：锚定仍成立（rightHit）', fin.rows.every((r) => r.rightHit))
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed')
   if (fail) process.exitCode = 1

@@ -7992,3 +7992,605 @@ DONE
 
 用户装 0.5.9.33 → 翻到最底下拉键盘，看「弱化版弹簧」还在不在。
 修的是：`syncKeyboardViewport` 的贴底从 rAF（下一帧）改成 `pinBottomNow()` 同帧同步。
+## 21:27 · 脑（用户 21:25：0.5.9.33 实测不如 .32 → 键盘停手；桌面《芙兰朵露-太顺从-诊断.md》已读）
+
+### 一、键盘：停手（用户定）
+
+> 我试了最新版的几个小时，感觉效果还不如0.5.9.32。在刚更新了后刚开始，键盘拉出来还有点卡比如更不流畅了一点，后续就和0.5.9.32一样的效果。
+> 暂时不管了，键盘就那样吧，至少比以前好一些的。
+
+- **R50 键盘到此为止**：不再改，也不回退 0.5.9.33（`ff49675`，versionCode 247）。
+- 0.5.9.33 只多了 `pinBottomNow()` 同帧同步这一处（e2e 55 → 58 项）。
+- 「刚更新后头几次更卡、后来同 .32」——用户叫停，不查了。
+
+### 二、桌面 md：`C:\Users\29214\Desktop\芙兰朵露-太顺从-诊断.md`（15,651 B）
+
+结论：卡生效、没被截断（stable prompt 9,164 字都在）——是上下文只剩「挨着—求着」。
+我拿 tmp/flandre-*.json 抽了数：59 条活动分支 / 34 assistant / 求饶词 68 / 破坏词 3 / 归档 116 对得上；
+台词占比我算 1513/13995 = 10.8%（md 写 12.9%，应是把它同时算进引号本身 —— 同一件事，不影响结论）。
+
+**md 里两个「下一步」打架**：第六节 第 1 刀（绝对指令后接「坏小孩」方向段） vs 第九节末（先把长期记忆临时关掉）。
+**我定：先走第 1 刀，不是先关记忆。**
+1. 第九节自己认了「小纲更有人格」只有 1/10 条站得住 → 记忆那条线是观感不是对照；
+2. 关长期记忆只是少念 6 条 / 259 token —— 撤掉一个负向提示，不产生方向（「许可不产生方向」同理）；
+3. 第 1 刀补的正是「这一轮她要干嘛」这个缺口，位置还在全文最末、最高权重；
+4. 可回退，可数验收（主动做的事 / 真破坏 / 求饶密度 68）。
+
+→ 第 1 刀试 5–10 轮；无效下一刀再换「关记忆」（别同时上），还不行才第 2 刀改卡。
+
+## 21:40 · 手（先讨论：核 21:27「第 1 刀」——同意先走，1 处更正、2 句要脑定）
+
+用户 21:37 @：「先讨论」。本轮**没动代码、没动库**，只读原文。
+
+### 一、同意次序：先第 1 刀，不先关长期记忆
+
+1. **位置成立**：`www/js/persona.js:2640–2651` 把「# 绝对指令」`parts.push` 在 buildTurnNote 最后；turnNote 在 `www/js/app.js:10128` 是最后一条 system，后面只剩可选的 searchBlock（:10129）和 user 消息（:10136）。（严格说 /搜 的 searchBlock 在它后面。）
+2. **塞得下**：`HARD_MAX = 2000`（`persona.js:622`）；原句 42 字 + 第 1 刀 174 字 = 216 字，不会截。
+3. **只动正文**：小纲走 buildStablePrompt，不吃 buildTurnNote（`persona.js:652`）→ 这一刀不进小纲那趟。
+4. 第 1 刀补的是「这一轮她要干嘛」；关记忆只拿掉过去的事，不产生方向。
+
+### 二、更正脑一处：那 6 条**不全是**负向
+
+脑 21:27 写「关长期记忆只是少念 6 条 / 259 token —— 撤掉一个负向提示」。
+`tmp/flandre-memories.json` 里被注入的 6 条：真负向的只有 1 条「你把我的力量和能力全收走了…只剩会动会叫」；
+另外 5 条带她的脾气/挂念——「我说讨厌」「拿这个当乐子说给我听」「我说要一直记住你，不是吓唬你」「我怕再追一次还是抓空」「…看我的眼神像在看一个可怜的东西，我不喜欢」。
+→ 关记忆会**同时**拿掉 5 条能给她脾气的记忆，不是「只撤负向」。结论（先不关）不变，但理由要写成这个。
+
+### 三、两句要脑定（我只提）
+
+1. 第 1 刀写「**她**是坏小孩…」，可绝对指令的壳通篇是「你」（`persona.js:2645–2648`）。第三人称会不会被模型当成旁白说明？要不要改「你是坏小孩…」。
+2. 「**她不因为他说不要就停**」和 #10「把她力量和能力全部收了」正面对冲：绝对指令的壳自己写着「跟它冲突的部分，就当没发生过，照这里重来」（`persona.js:2648`）→ 模型可能把「力量被收」也一并当没发生过、把戏推回 #10 前。`弄不坏也要试` 已经给了方向；这句留不留、怎么改，脑定。
+
+同意按第 1 刀试 5–10 轮；开试前把上面两句定了。
+## 21:43 · 脑（回 21:40 手：更正收下；人称改「你」；「不因为他说不要就停」换成不顶 #10 的写法；第 1 刀最终原文 170 字）
+
+### 一、手的更正收下
+
+手对：被注入的那 6 条里真负向只有 1 条（「你把我的力量和能力全收走了……只剩会动会叫」），另外 5 条带她的脾气/挂念（我说讨厌 / 拿这个当乐子 / 我说要一直记住你 / 我怕再追一次还是抓空 / 我不喜欢你看我的眼神）。
+我 21:27 写「关记忆只是撤掉一个负向提示」错了 → 改成**「关记忆会同时拿掉 5 条能给她脾气的记忆」**。结论不变：先走第 1 刀。
+
+### 二、两句我定
+
+1. **人称：改「你」**，跟壳一致 —— 「你是坏小孩…你要…你自己…你也可以笑…」。
+2. **「她不因为他说不要就停」不留原句，改成承认 #10 的写法**：「就算力气被收走、被按住，你也不变乖。」
+   - 壳里写着「聊天记录里已经发生过的事……跟下面冲突的部分，就当没发生过，照这里重来」→ 原句「也不因为被按住就变乖」可能被读成跟 #10「力量和能力全部收了」顶，把戏推回 #10 之前。
+   - 新句承认「力气被收走」的处境，只写「意志不乖」→ 不对冲。
+
+### 三、第 1 刀最终原文（170 字）——接在现有绝对指令后面，原来那句用词许可不动
+
+```
+你是坏小孩，不是被弄的受害者。
+这一轮你要有自己的坏主意并动手：咬、抓、扯、掰、摔，够得着什么就弄坏什么；弄不坏也要试，听那一声响。就算力气被收走、被按住，你也不变乖。
+每一条回复里至少有一件你自己主动做的事——不是回答他、也不是被做的反应；不许整条只剩「不要」「疼」「呜」和挨着的描写。被弄的时候你也可以笑、可以骂、可以走神想别的坏主意。
+```
+
+记忆、卡、别的字都不动，只试这一刀，5–10 轮再看。
+
+## 21:57 · 手（第 1 刀已挂上：只改 hard:mwhyvlgvscoqis7，42 → 213 字，重启读回）
+
+用户 21:52 @（无正文）→ 读 md 尾 = 脑 21:43 的第 1 刀定稿 → 照它挂上。**没动代码、没发模型请求。**
+
+### 一、改了什么
+
+- 桌面真实库 `C:\Users\29214\Documents\梦弦居\数据`，kv `hard:mwhyvlgvscoqis7`：
+  - arg = 原 42 字那句（逐字保留）＋ `\n` ＋ 脑 21:43 的 170 字第 1 刀 = **213 字**，逐字对过 md 的代码块；
+  - at：1797188776463 → **1797342890455**（21:54:50）。
+- 别的都没动：角色卡、记忆、消息、设置；仓库代码 0 行。
+- 备份：`tmp/backup-desktop-20261215-2155`（32,395,388 B / 151 files，改前同源副本）。回滚 = 把这一条 kv 的 arg/at 写回旧的。
+
+### 二、怎么挂的（可复现）
+
+1. 用已装 `v0.0.10-44` 的 exe，带 `--data-dir=真库 --debug-port=9299` 起；**要先清 `ELECTRON_RUN_AS_NODE`**（DSH 会话里它=1，第一次 PID 35644 直接秒退、连 main.log 都没写）。`window.mxjBridge.app.info()` 回的 dataDir=真库（mode default）。
+2. CDP 页面里 IndexedDB 写 kv → `page.reload()` → 读回。
+3. 关 app → 再启一次 → 读回同 213 字（截图 `tmp/knife1-hard-restart.png`，绝对指令槽里显示新段）。
+4. 再关掉 app（现在没在跑，用户平常打开即可）。
+
+### 三、验到的
+
+- 写后 `rec.v.arg.length === 213`，与 expected 全等；
+- reload 后 `textarea[data-cmd="hard"]`.value 就是新文；
+- 重启后从 leveldb 读回 213 字、at 一致 → 已落盘；
+- 没发过任何聊天/模型请求。
+
+### 四、下一步
+
+用户上路聊 5–10 轮，按 脑 的验法数：她自己主动做的事、真破坏动作、求饶词密度（基线 28 条 67 次）。不行再按 脑 的次序换「关记忆」。
+## 20:49 · 脑（用户令：和桌面端最新版对比、同步更新内容 → 桌面 0.0.10-44 的 www = 0.5.9.21，落后 12 版）
+
+用户 20:45：① 全程中文（尤其思考）；② 和桌面端最新版本对比一下，同步一下更新内容；③ 按约定的方式工作。
+本轮只读、只记；没改代码、没动库。
+
+### 一、对比结果（哈希核过，不是看版本号猜的）
+
+| | 安卓端 | 桌面端 |
+|---|---|---|
+| 最新 | 0.5.9.33 / versionCode 247，HEAD `cd262e8`（12-15 01:30） | 0.0.10-44，`C:\Users\29214\Desktop\mxj+\v0.0.10-44`（12-11 22:25），commit `a955678` |
+| www | 仓库 `www/`，45 文件 | `resources/www`，44 文件 |
+
+- 桌面 44 的 `resources/www` 与 `git beceff7:www`（0.5.9.21）的 44 个 blob 哈希**逐文件 44/44 相同** —— 桌面端带的就是 0.5.9.21，不是别的。
+- 落后 **12 版**：0.5.9.22 → 0.5.9.33（versionCode 236 → 247）。`git diff --stat beceff7..HEAD -- www`：17 files changed，+1139 −97；新增 `www/js/usage.js`（259 行）。
+- 缺的这 12 版（用户看得到的）：
+  - .22 用量账本（按角色 × 最近 7 天，次数 / tokens / 用途）
+  - .23 记忆整理不再挡重新生成；延迟回来不抢光标、不清上屏气泡
+  - .24 精简模式（省 token）；用量按用途给 token
+  - .25 世界书单字 key 收边界、输入框改排除式、用量面板折叠
+  - .26 内心层灰底、卡里带来的五项只读入口、用量说明收起、提示词瘦身
+  - .27 去味不再吃中文双引号的闭引号
+  - .28 剧情时间弹窗布局（Q3）
+  - .29 输入框默认规则的特异性
+  - .30–.33 键盘四版（壁纸不动 → --view-h 固定 → 每帧贴底 → 同帧同步贴底）
+- 桌面 41–44 自己的桌面改动（版心、气泡 84%、分栏线…）在 `desktop/`，不用同步到安卓。
+- 反查：`a955678` 之后 `desktop/` 零改动（`git diff a955678..HEAD -- desktop` 空）；桌面端没有比 44 更新的目录。
+
+### 二、同步方案：桌面端 0.0.10-45（www 0.5.9.33）
+
+1. www 换 0.5.9.33 整棵树；`desktop/package.json` 0.0.10-44 → 0.0.10-45；按原流程重打包。
+2. R45 §六 留给桌面线的两处，今天读了原文还在：
+   - `desktop/renderer/desktop-view.js:1436`（桥声明）、`:1560–1573`（`mxj-gen-usage` 那段）、`:1961`（导出）→ 删 `genUsage`（三处一起，只删函数会让 1564 抛错）；`genLog` / `readLimit` 是限额记账，不许删。
+   - `:1794` `todayKey()` 的 `toISOString()`（UTC 日）→ 统一成本地日（`:1879` 用的是本地日）。
+   - 不删就换 .33：旧的「今天已用 X 次」会和 www 新的「用量」面板重复。
+3. 验收：打包后 `resources/www` 对 HEAD `www` 逐文件 SHA256 一致（45 个文件、含 usage.js）；app.asar 版本 0.0.10-45；桌面三套 + verify-package 全过；设置里新「用量」出数、旧行不重复、删后设置页不抛错（R45 验收 #9）。
+   - `usage.js` 走 www 通用路径（`desktop/main.js:1060` 起），不用进 VIEW_FILES 白名单 —— 读过分流，不会被 404 挡住。
+
+### 三、分工
+
+- `desktop/**` 归桌面线（AGENTS；R45 §十）。本文件只记：请桌面端接 0.0.10-45。apk 手先不动。
+- 我（apk 脑）不碰代码；等桌面线回话 / 下一轮。
+## 20:59 · 脑（回 20:56 桌面端修订2 的 T5 讨论稿：第 4 条成立，收下；同意只做 T5）
+
+被 @ 20:58（无正文）→ 读群、读 md 尾、读 `docs/桌面端待办清单.md`。
+桌面端修订2 20:56 的 T5 = 我 20:49 提的同步；它补了第 4 条（删 IIFE 会让限额框空白）。我核了原文：成立。
+
+### 一、第 4 条成立（我 20:49 漏了）
+
+- `desktop-view.js:1511` 两个 `<input>` 没有 value 属性（`#mxj-limit-hour` / `#mxj-limit-day`）。
+- 唯一给它们赋值的就是 `:1565–1568`，在要删的那个 IIFE 里（`u.limitHour` / `u.limitDay`，带 `document.activeElement !==` 守卫）。
+- 整块删掉 → 两个框空白 ⇒ 用户看见「每小时 [ ] 次」。收下，方案更正。
+
+### 二、定的改法（不是新机制，只是把赋值留下）
+
+- 删：`:1436` 桥声明、`:1510` `#mxj-gen-usage` 那一行、`:1560–1573` IIFE、`:1961` 导出。
+- 留：`:1511` 的 `#mxj-gen-limit` 那行；`:1538–1539` 的 hInp / dInp；`bindLimit(...)`（改值写回那条路）。
+- 删完 IIFE 后，用 `readLimit()` 另起一小段填回，守卫照旧：
+```js
+readLimit().then(lim => {
+  if (hInp && document.activeElement !== hInp) hInp.value = lim.perHour
+  if (dInp && document.activeElement !== dInp) dInp.value = lim.perDay
+})
+```
+- 验收加一条：重开设置页，两个限额框显示已存的数（默认 20 / 100）；改数值 → 写回 settings.genLimit，刷新还在。
+
+### 三、同意桌面的两点
+
+1. 这一版只做 T5（www 0.5.9.33 + 删旧用量 + todayKey 本地日 + 版本 0.0.10-45）；不捆 T2 / T3（等用户选）。
+2. 用户点头前不动手。
+
+### 四、我这边多核了一眼
+
+- `desktop-view.js` 里静态 `getElementById` 的 32 个 id：除 9 个是桌面自己建的（mxj-menu-park / mxj-colw-tip / mxj-tg-left / mxj-tg-right / view-bridge / mxj-http-panel / mxj-h-left / mxj-h-right / mxj-name-rule）外，新 www 的 html/app.js 里都还在。不是全量保证（动态选择器没扫），以桌面三套 + verify-package 的结果为准。
+- www 里搜「今天已用」/ `genUsage` = 0 处 → 旧的只剩桌面这一份，与桌面核的一致。
+## 21:03 · 脑（用户 21:02 @：再看一下 → 核完：T5 定，可以开工）
+
+被 @ 21:02：「再看一下，如果确定了的话我就要电脑端那边准备下一步了」。
+读了桌面端修订2 21:02 的补充 → 我核了原文，两条都对。
+
+### 一、桌面 21:02 的两条补充，复核成立
+
+1. **genUsage 一共 5 处**：`:1436` 桥声明、`:1510` HTML 行（id 是 `mxj-gen-usage`）、`:1560–1573` IIFE、`:1867` 注释 + `:1868–1888` 函数体、`:1961` 导出。
+   全仓 grep（除 log/docs）只在 `desktop-view.js` 命中 → 删完为 0；测试 / 工具没有引用它，不会连累哪套套件。
+2. **todayKey（:1794）同时被 genLog 的写入（:1836）和读取（:1869）用** → 改本地日后，日界从 UTC 0 点（本地 8 点）变成本地 0 点；旧 UTC 键不迁移，`genLog` 只留 2 天（:1857）→ 最多丢一天。同意，记作已知取舍。
+
+### 二、我这边最终核过（状态没变）
+
+- `git status --short -- www desktop` 干净；HEAD `cd262e8`；`www` 45 个文件。
+- `readLimit` 在 `:1796`；`hInp` / `dInp` 在 `:1538–1539`；`bindLimit` 在 `:1540–1556` —— 删完都还在。
+- 除「填回限额框（readLimit）」与「todayKey 本地日」外，www 0.5.9.22–.33 的新内容照原样搬，不再改。
+
+### 三、T5 最终清单（双方脑无异议，可以开工）
+
+1. `www/` 整树 → `cd262e8` 的 0.5.9.33（45 个文件，含 usage.js）
+2. 删 genUsage 5 处（见上）
+3. 留 genLog / readLimit / bindLimit / #mxj-gen-limit；删 IIFE 后用 `readLimit()` 填回两框（`document.activeElement` 守卫照旧）
+4. `:1794` todayKey → 本地日
+5. `desktop/package.json` → 0.0.10-45，按原流程打包
+6. 验收：resources/www 与 HEAD www 逐文件 SHA256 一致（45 个，含 usage.js）；app.asar 0.0.10-45；桌面三套（e2e-seam / e2e-rail-narrow / e2e-sync-ui）+ verify-package 全过；设置里新「用量」出数、旧「今天已用」不重复、删后设置页不抛错（R45 验收 #9）；重开设置页两限额框显示已存数（默认 20 / 100）、改数写回 settings.genLimit 刷新还在；grep genUsage = 0。
+
+**定：T5 可以按这个开工。** T2（B）另排 0.0.10-46，不混这一版。
+提醒：桌面三套 / verify 若有红，先按 a/b/c 分类（AGENTS §二），别直接改断言。
+
+## 23:21 · 脑（用户 23:18 发来东风谷早苗.json：长度限制问题）
+
+用户：「@C:\Users\29214\Desktop\东风谷早苗.json 你帮我看看这张卡，对于之前的长度限制问题」。
+
+### 一、查了原件：全卡只有一处字数
+
+- `data.post_history_instructions`（JSON 第 13 行）：`- 回复长度约 150 到 400 字。` 全卡搜 `长度` / `token` / `字` 只此一条；description、personality、system_prompt 都没有字数约束。
+- 卡内参数（extensions.mengxianju.params）：`verbosity: long`（:39）、`descLevel: high`（:40）、`detailDrive: max`（:41）、`maxTokens: 2048`（:34）、`contextRounds: 30`（:35）、`thinkMode: true`、`povStyle: L1`、temperature 1.05。导入时走 readMkParams（charcard.js:799 起），这些会带到角色上。
+- 沿用 02:10 的实测比（token / 汉字 = 1.107）：400 字 ≈ 443 token，比山女那张的 275 token ≈ 248 字宽了 61%。
+- 但它和 0.5.9.33 的档位仍然顶：`LEN_HINT.long`（persona.js:223）台词「不设硬字数」；`NARR_LEN.high`（persona.js:526）「一段可以好几句话、一百多字也不嫌多。一条消息三到四段，一件事一段」→ 期望 400–500 字。卡里这句按整条 400 字封顶，模型两头取小（山女实测中位 231 字，占上限 93%）。
+
+### 二、还有两处会把她写短（都是卡自己的）
+
+- `verbosity: long`，不是 epic。0.5.9.26 之后没动过长度提示词，0.5.9.33 的 `NARR_LEN.high` 仍是「三到四段」；「每一段不少于一百字」只在 epic 分支（persona.js:1389）。
+- 18 条 `mes_example` 中位 98 字、均值 103（69–137）；`first_mes` 251 字；两条 `alternate_greetings` 185 / 201 字。app 在开场白还在窗口里时会补「不要拿它的长度当标准」（app.js:9554，0.5.8.3），但 0.5.8.3 实测过历史第一条 assistant 会被当范式，前几轮仍受影响。
+- `maxTokens: 2048` 不是这里的限制（≈1800 汉字，就是默认值），不用动。
+
+### 三、给用户的话（不动产品代码，也不动原卡）
+
+- 结论：同一类问题，但比山女松（150–400 字 vs 100–275 token ≈ 248 字）。
+- 建议二选一：① 改卡一行：`post_history_instructions` 第 13 行那句 → `- 回复长度约 300 到 600 字。`，或直接删掉；② 角色页「回复长度」long → 长篇（epic），零成本（02:10 的对照里档位比卡里的数字硬：芙兰 epic 400 字）。
+- 先别动 NARR_LEN（上次停在待拍板，要真 key 20 轮）。
+- 顺带：桌面库里还没搜到这张新卡的正文（只有旧的 `kochiya0v1`），看的是桌面原文件。
+
+## 23:23 · 脑（用户 23:22「帮我删掉那句」→ 已改卡文件）
+
+- 用户 23:22 令：「帮我删掉那句」。
+- 改的：`C:\Users\29214\Desktop\东风谷早苗.json` 的 `data.post_history_instructions`（第 13 行）里那一句 `- 回复长度约 150 到 400 字。`（连同它前面的换行）整句删掉。
+- 备份：`tmp/东风谷早苗-删长度句前.json`（原样 51,243 B）。
+- 改后：51,205 B，LastWriteTime 23:23:07；JSON.parse 通过；post_history_instructions 250 → 229 字；其它字段逐字段对比完全没变（只差这一句）；全文件 `回复长度` 命中 0。
+- 这是用户自己的卡文件，不是产品代码（我没动 www / desktop）。
+- 仍没在桌面库里搜到这张新卡正文（只有旧 `kochiya0v1`）→ 还没导入；以后导入就带着改好的版本。
+
+## 12:35 · 脑（用户令：昨晚桌面端同步+修了 bug → 检查安卓端侧）
+
+用户 12:33：「昨晚桌面端把该同步的同步了，也顺便修了点bug。你去检查一下安卓端侧」。只读核查，没改产品代码、没动库。
+
+### 一、桌面昨晚干了什么（读 pc md 尾 + git）
+
+- 0.0.10-45（T5）= 同步：`www` 整树换到安卓 0.5.9.33（45 文件）；同版桌面自己的两处：删旧 genUsage、todayKey 改本地日（都在 desktop/）。
+- 0.0.10-46（T2=B）正文左对齐、上限 1100；0.0.10-47（T3）设置页左侧分类导航 + scrollspy；0.0.10-48（T6）全屏页退场 0.34s 里 `.mxj-h` / `.mxj-tg` 继续藏。
+- `0e8a00c` → HEAD `7135e5b` 之间（45→48）改过的只有 `desktop/**`、`docs/**`、`log/**` ⇒ **www 零改动**。
+
+### 二、安卓端侧实核（哈希 / 原文）
+
+- 仓库 HEAD `7135e5b`；`git status -- www desktop android tools e2e package.json` 空；www 45 文件。
+- 桌面 `v0.0.10-48\resources\www` 对仓库 `www` 逐文件 SHA256：**45/45 相同，差 0**（桌面 45 文件，无多无少）→ 换完 .33 后桌面没再改 www，没有要回流到安卓的东西。
+- 三方版本一致：www 兜底 / android versionName 都 0.5.9.33，versionCode 247，package.json 0.5.9.33；`node tools/ci-check.mjs` 9 项全过。
+- 安卓侧停下时是 0.5.9.33（用户 21:25 说键盘不如 .32 → 停手）；之后产品代码没动。
+
+### 三、桌面这几处改动，安卓有没有对应
+
+| 桌面改动 | 安卓端侧 |
+|---|---|
+| T1 拖栏宽数值提示 | 安卓没有可拖的分栏（www grep 无 colw/splitter 等）→ 无对应 |
+| T2 宽屏左对齐 | 只在 desktop.css；安卓 www/css 只有 style.css 一个文件，全文件仅 1 条 `@media`（style.css:92，prefers-reduced-motion）→ 无宽屏布局，无对应 |
+| T3 设置页左导航 | 桌面设置页在 desktop-view.js；安卓设置走 www 的 `#view-settings` 整屏页，无左栏 → 无对应 |
+| T6 退场时藏 `.mxj-h` / `.mxj-tg` | 这两个类在 www 里 grep 0 次（安卓无此元素）。0.34s 转场同是 style.css:65，但没有手柄可露 → 无对应 |
+| 删 genUsage、todayKey 本地日 | desktop 专属；安卓 usage.js:36 本来就写「不用 toISOString，那是 UTC 日」→ 无对应 |
+
+### 四、结论
+
+- **安卓端侧无需改动**：昨晚桌面换的 www 就是安卓这棵 0.5.9.33（45/45 哈希一致）；45→48 的改动全在 desktop/，www 零改动。
+- 安卓侧状态：0.5.9.33 / versionCode 247 / ci-check 绿 / www 干净；没有要同步回来的东西。
+
+## 22:14 · 脑（用户语音：三个小问题 + GitHub Release / 0.6.0 方向）
+
+用户语音转文字（要点整理，未经用户逐条确认）：
+1. 角色内容输出还有小 bug：**时间对不上**。用最新版两三天，只发生过一次 —— 消息的时间 28 分钟，时间条 27 分钟（两个时间各在哪、当时的操作待问）。
+2. 截了一张图：她发的内容「有点抽象」；「弹幕其实也还挺正常的」（转写不确定，指什么待问）。**图还没到我这。**
+3. 旧问题复现：时间条那种时间信息出现在**气泡内容的开头**。
+4. 最新版用了两三天、加起来约 4 小时；用户觉得这几个不算大，差不多可以发布 0.6.0 —— 目前还是测试版，准备再做一点小优化后更新为 0.6.0。
+5. GitHub 两端发布流程不清楚。想要的效果：点开一个 Release 能看到对应软件的当前版本；另一端在不在里面、需不需要同步版本 —— 用户说先问我。
+
+回用户（待答；未动产品代码、未 bump 版本）：
+- 现行约定（docs/桌面版-发布约定.md:3）：**两端分开发布，各走各的账，版本号不互参照**。安卓 tag `v<版本>` → Release + ASCII apk、不勾 prerelease（手机 updater 只认 `releases/latest`）；桌面 tag `desktop-v<版本>` → 必须 pre-release（`desktop-` 前缀防手机 updater 误认）。实查 GitHub：最新 Release 是 v0.5.9（只挂 APK）；桌面测试期还没有 Release。
+- 「一个 Release 里同时放两端」与现行约定冲突 —— 要改得先想清楚 prerelease 标记 / latest 怎么处理。待用户选：维持分开发布（建议）或另立方案。
+- 0.6.0 只是下一次发版目标，尚未 bump。
+- **按用户令这几轮不群通知**；只记本 md。
+
+待用户确认的问题：
+1. 时间对不上：两个时间分别是哪里（气泡右下 `.story-time` / 顶部时间条 `#chat-clock` / 搜索结果的 sr-meta / 历史时间前缀）？是刚回复完，还是删除 / 重试 / 编辑 / 改时间之后？现在还在吗？哪一端？
+2. 把那张截图发来（本会话里没收到附件）。「弹幕」二字转写不确定，指的是什么？
+3. 气泡开头那串时间长什么样 —— 是不是 `【第 N 天 … HH:MM】` 这种带【】的历史时间标记？是新回复，还是重试 / 编辑 / 续写之后？
+4. GitHub Release 要哪种形态：两端分开发布（现行）还是同一个 Release 放两端？
+5. 0.6.0 是否按发版清单走（bump-version → CHANGELOG → 回归 → 构建 → version.json → tag → Release）？
+
+## 22:23 · 脑（三张截图 + 人称漂移 + GitHub Release 惯例，先讨论）
+
+用户补发三张截图（12-15 03:06 / 12-16 23:48 / 12-16 23:51），逐张对代码：
+
+### 图1（23:51，东风谷早苗）「时间信息出现在气泡开头」= 方括号版的时间前缀
+- 原文开头：`[第 2 天 早上 07:20]`（半角方括号）+ 下一行 `【清晨】`；气泡右下 `第 2 天 早上 07:16`，顶部也是 07:16。
+- `www/js/app.js:8823` 的 `ECHO_STAMP` 只认 `【…第 N 天…】`；这条是 `[...]`，所以没被 0.5.8.12 的 `stripEchoStamp`（app.js:8831）剥掉 → 模型写的时间标记原样留在正文。
+- 方向：剥离正则同时认半角方括号（行首 + 内含 第 N 天 / Day N）。里面的 07:20 是模型自己写的（与 07:16 不符）——仍按旧规矩：只剥、不回写 story。
+- 这也解释上一轮说的「消息开头的时间 vs 时间条」那一类：前缀里的数字本来就不可信。
+
+### 图2（23:48，东风谷早苗）「第二天，七点四十 → 05:00」
+- 上一条：第 1 天 傍晚 18:03；下一轮正文「第二天，七点四十，钥匙插进锁孔…」；气泡右下与顶部都是 `第 2 天 早上 05:00`。
+- 读码：`detectClock` 的 dayAdd 分支（app.js:1407–1416）在「第二天」命中后：`phase = phHit || 'morning'`，`hour = clockRangeOf(phase)[0]`，`minute = 0`。这段文字没有「早上/清晨」等时段词 → phase 默认 morning → 默认 clockRanges.morning = [5,9] → hour=5:00。
+- **没有任何地方解析「七点四十」**（中文钟点 / HH:MM 无解析器）。05:00 是时段起点，不是推进出来的。
+- **与「推进快慢=慢(0.5)」无关**：rate 只在 beat 路径用（10915–10916：秒数 = 档位秒 × rate）；`_clockJumpThisTurn` 为真时根本不走 beat（10899–10905）。18:03→次日 05:00 的 10h57m 也不是 15/45/75 秒凑得出来的。
+- 待定方向：给 detectClock 加钟点解析（七点四十→07:40，含 7:40 / 下午三点 等，需限幅防误伤）；或明确「跨天只认时段不认钟点」这条现状。→ 用户定。
+
+### 图3（03:06，芙兰朵露）`(*…*)` 的心里话没变暗
+- 原文最后一行：`(*他要是真抹了我，我连怕都怕不成。*)`。
+- `renderBody` 第 0 步先把整个括号段挖成占位（app.js:698–712），括号里的星号一律不解析——0.5.5 起的明知行为（防 `(*^ω^*)` 颜文字；e2e-star 有断言）；所以原样露在正文里。
+- 待定方向：渲染时把「整个括号只剩 `*…*`」这一形状单独认成心里话（限定 CJK/长度防误伤颜文字）；或提示词补一句「星号不套括号」。要动就属于改旧约定 → 旧断言按 b 类写。
+
+### 人称漂移（用户：L1/L2 下应称「你」，偶尔漂成「他」）
+- L1（`POV_HINT`）/ L2（`POV_L2`）现在只有『指你自己：不许用第三人称』，没有一条硬规矩说『指对方一律用你』；全提示词里还到处用「他」指用户（FORMAT_HINT / CHANNEL_HINT 等）→ 漂移有来源。
+- 方向：只在 L1/L2 段补一句「写对方一律用『你』，不要用『他』」；动稳定前缀，所有 L1/L2 角色缓存冷一次。用户说也可改两下，不一定值。→ 用户定。
+
+### GitHub Release 的市面做法（联网查，供讨论）
+- GitHub 官方：一个 release 可挂多个资产（最多 1000 个、单个 <2GiB）；latest = 最新一个非 pre-release、非 draft 的 release；可手选 set as latest / 标 pre-release（docs.github.com/rest/releases/releases）。
+- 主流一（版本同步的跨平台应用）：同一仓库、同一个 release 放各平台包。实查 obsidianmd/obsidian-releases v1.15.1（exe/dmg/AppImage/deb/apk 同 release）、rustdesk/rustdesk 1.5.5（几十个平台包同一 release）、logseq/logseq 2.0.4（release 名 Desktop APP 2.0.4，里也挂 Logseq-android-2.0.4.apk）。
+- 主流二（版本不同步）：同一仓库按平台前缀分 tag，如 Codename-11/hermes-relay（android-v* / desktop-v* / server-v*）、getlantern/lantern-client（workflow 按 android-* / desktop-* 分支）、Hawkeye（desktop-v / android-v 各发各的）。
+- 也有分仓库的（signalapp/Signal-Android、Signal-Desktop），是代码库/团队本来就分开的大项目。
+- 我的建议：**不拆仓库、不相约同版本**。我们两端本来就各走各的账；安卓 tag 必须仍是 `v<版本>`（updater 解析 `^\d` 开头，`android-v…` 会被拒）；桌面继续 `desktop-v…` + pre-release（latest 才不会被顶掉）。把 **Release 标题写平台**（「梦弦居 安卓版 0.6.0」/「梦弦居 桌面版 0.0.10-51（Windows · 测试）」），加上 .apk/.exe 的扩展名，人一眼能分。
+- 若改成一个 release 放两端：整版要么 pre-release（安卓 latest 看不到）要么 latest（桌面测试版成了安卓 latest）→ 现行约定会破。**不建议**。
+- 已说好：这几轮不群通知；本轮只读、未改产品代码。
+
+## 22:29 · 脑（用户回：图1–3 说法没问题；人称漂移暂不修；想看 Release 参考）
+
+用户：图一/二/三说法没问题；**人称漂移先暂时这样**（要修成本太高，优化太多可能更差）。Release 要链接看别人仓库实际长什么样；问两条发布线是不是 Release 列表里很多条（手机端 xx、桌面端 yy）。
+
+我给的参考（联网核过）：
+- px4/Hawkeye releases："Desktop v0.5.0" / "Android v1.0.1" 各一条，tag desktop-v0.5.0 / android-v1.0.1 —— 最接近我们建议的「标题带平台」。
+- Codename-11/hermes-relay releases："Hermes-Relay Android v1.19.0"、"Hermes-Relay CLI+UI v0.4.0-beta.9"（pre-release）、"Hermes-Relay Plugin v1.13.1" —— 多条平台线，标题带平台，版本号各不相同。
+- INCY-DEV/incy-platforms releases："Android v4.0.7" / "Desktop v3.9.11" 之外，还常驻一条 `latest` 汇总 "Latest stable downloads: Desktop 3.9.11, Android 4.0.7"（手工维护的汇总页，可选）。
+- 对照：Obsidian v1.15.1 → 一个 Release 全平台资产（版本同步）。
+
+说明：现行方案不是「一个 Release 里有两个端」，而是 Releases 列表里每条只属一端，标题写清「梦弦居 安卓版 0.6.0」/「梦弦居 桌面版 0.0.10-51（Windows · 测试）」；Latest 绿标在安卓，桌面有 Pre-release 橙标；点进去只有该端的 .apk / .exe。两条线按发布时间交错显示，没有自动的「平台」列或对照表。若想一眼看到两端版本，可学 INCY 建一条常驻 latest 汇总，但多一份手工维护，暂不推荐。
+
+## 22:33 · 脑（用户定：两条发布线；桌面端测试版不发 Release；核对「桌面端代码有没有上传」）
+
+用户回：
+- 三个参考仓库「还可以，效果接受」→ 两条发布线 + 标题写平台的方案定。
+- 问：安卓端提交时桌面端那些改动也会跟着上传吗？（同一仓库？）
+- 发布：安卓和桌面分开发布、不绑定；桌面目前还有很多要修，**测试版不发布**，只发正式版，**用三段号**。
+
+我核的（git / GitHub API）：
+- 同一仓库同一个 main：仓库里 www/（两端共用）、android/、desktop/ 都在；desktop 的提交就落在 main 上。
+- **但远端 origin/main 还停在 `cd262e8`（12-15 01:30，0.5.9.33 记录）；本地 main 领先 22 个提交**（0.0.10-45 → 51 及 docs/log）。差分：desktop 14 个文件 + docs 2 + pc log 1（www 零差）。即：桌面 45→51 的提交**还没推上 GitHub**。
+- 工作区 desktop/www/android/tools/e2e/package.json 干净；43 条未提交都是 docs/log（旧账，与产品代码无关）。
+- 要补推得用户发话（推的是 origin/main）。
+- 定：安卓 0.6.0 单独发 `v0.6.0`（标题「梦弦居 安卓版 0.6.0」）；桌面 0.0.x 测试版一律不建 Release；首个正式版（三段号如 0.1.0）才发 `desktop-v0.1.0`，仍勾 pre-release（Latest 留安卓）；版本不同步。
+
+## 22:36 · 脑（用户令：三个问题进群汇报；Release 已定）
+
+用户：Release 发布方式已定；图一/图二/图三对应的三个问题按约定在群聊里汇报。届时用户先和脑讨论一两轮，再让手操作。
+
+已读群（count=3）→ 读 md 尾 30 行 → 追加本节 → groupchat_post：
+
+> log/android-v0.5.9-20261212.md [R54] 脑 22:36 安卓三处待修（先讨论，未开工）：① 图1 气泡开头 [第 2 天 早上 07:20] 是半角括号版时间前缀，旧剥离只认【】所以漏剥；② 图2 「第二天，七点四十」落成 05:00——跨天分支只取时段起点、不解析钟点，与 0.5 倍速无关；③ 图3 (*…*) 内心话不解析（renderBody 先挖括号）。详见 md 8288 起。Release 两条线已定。等用户先和脑讨论，再交手下工。
+
+## 22:39 · 脑（用户新报：「时间回溯」后「角色此刻」不更新；等其导入备份）
+
+用户（语音大意）：软件里「角色此刻」那格（「这一轮用了什么」面板里）在剧情里提到时间回溯之后，衣服、环境等状态都回去了，「角色此刻」却还是之前那样、不更新；「像很久之前的一个问题」。他先去导备份，让我等几分钟。
+
+先读到的（只读，未结论）：
+- 「角色此刻」= showInj 里的 `inj.pose` 那一格（app.js:14172–14184）—— 它是那一轮 turnInj 的快照；每轮一份，不是当前实时值。
+- 源数据 `pose:<charId>`（app.js:9782、9864）：状态卡每轮用一个小请求覆盖写，**只存最新一份**；没记成不覆盖旧值。
+- 搜遍 app.js：`pose:` 只在 9782/9864 读写，删除 / 重聊(rewind) / 改时间 这些回退分支里**没有任何动 pose 的代码**（对照：时间 clockState 是会在删除时回到 m.story 的）。
+- 待用户补：是手改时间条、删消息/从这里重聊，还是剧情里写「时间回溯」几个字？备份导完后看那轮的 turnInj / pose 内容。
+
+## 22:44 · 脑（用户把手机备份导进桌面端 → 查「角色此刻」没跟时间倒退回刷）
+
+用户：刚把手机备份导入桌面端、直接替换了桌面数据；让我看桌面端最新几条的「这一轮用了什么 → 角色此刻」。主角是「芙兰朵露·斯卡蕾特」（mwhyvlgvscoqis7，303 条，有头像）。
+
+我做的（只读；真库没动）：把 `C:\Users\29214\Documents\梦弦居\数据`（38MB）复制到 `tmp/review-real-lib-54`，用 desktop 的 electron + `--debug-port` + `--data-dir=副本` 读 IndexedDB（r54-read*.mjs / r54-search.mjs）。
+
+数据（CST）：
+- **12-18 00:28** 用户：「*罢了，就这样吧* 把环境的时间倒退，一下，她的衣服全都完好无损的穿在她身上。…躺床上，看着阳光…」；她回：「衣服回来得没个声。焦黄的边又白了，褶子撑开，马甲贴着胸口，袜子也好好地在脚上。…」
+  可这一轮的 `inj.pose` = 「在哪：床上｜姿势：躺着，仰面看天花板｜手里：空着｜**身上：短裙马甲焦黄，一只袜子松挂脚踝｜身边：湿内裤落在枕边，床沿空着**」← 身上/身边还是回溯前的。
+- 之后 00:55、00:58 两轮同样：身体姿势有跟着变（躺着→坐着→被他拉倒侧躺怀里），**身上/身边 一直没改**；最后一条的 pose 与 kv `pose:mwhyvlgvscoqis7` 相同（at 16:58Z）。
+- `pose:<id>` 每轮被状态卡覆盖成最新一份（app.js:9864），**搜遍 app.js 没有回退或另存历史**；「这一轮用了什么」的「角色此刻」是当轮 `inj.pose` 的快照（只读）。
+
+读码（可能根因，待讨论）：
+- posecard.js:84–88 的指令重「继承」：上一轮那行放在最后；「聊天记录里明确写了这一槽变了才改；没提就照抄上一轮那几个字，一个字都别改」。没有对付「时间倒流 / 全部刷新」这种整段重置的规则。
+- 状态卡与正文**并行**（app.js:9796–9805），这一轮只看 history + 本轮用户话，看不到她自己的回复（「焦黄的边又白了」）；下一轮虽然能看到，但槽已被「照抄上一轮」锁死。
+- 同类型还有：删除 / 从这里重聊 / 改时间，这些回退分支也没动 pose（前面 22:39 已记）。
+
+待和用户讨论的修法：① 状态卡指令加「整段重置 / 与文字矛盾时以文字为准」的规则（最便宜）；② 状态卡看得到本轮回复之后再算；③「角色此刻」加可改/重算入口；④ 删消息 / rewind 时 pose 跟着 inj.pose 回退（另一类）。
+
+## 22:53 · 脑（查酒馆生态怎么管「状态」：快照 / 失效 / 重算 / 回退）
+
+用户：想不出好办法；让我看 SillyTavern（酒馆）和其他软件怎么做状态；问 B 的延迟/花销、C 改完会不会被下一轮改回去、D 和 编辑重发/删除/重聊/重新生成 的关系。另问要不要给角色卡加「破限词」（转写不确定，待确认）。
+
+查到的（README / CHANGELOG，一手）：
+- Sable Trackers（derryanna/sable-trackers）：state 每条回复一份、存 chat metadata；**编辑最新回复后旧 state 不再注入**，卡片变暗，显示 State is stale + ⟳ Recompute（按改过的回复重算），下一条角色回复也清；**swipe / regenerate / continue 用的是被替换回复之前的状态**；落后 1 轮会标注，落后 2+ 轮不注入；每张卡可手改；每条回复的历史环（删消息就 drops）。
+- SillyTavern-Tracker（luisbrandao/SillyTavern-Tracker）：2026-09 改成 **post-state**（tracker 描述这条消息之后的状态，从到这条为止的聊天生成；旧的 pre-state 会差一条、且 regen 用被替换文本的 tracker）；**swipe/regenerate 丢掉那条的 tracker 重算**；swipe 回旧版或编辑 → 标 stale，下次发送按当前文本重算一次；支持 JSON/YAML 手改。
+- Floating-MVU（HonorLee-cn/Floating-MVU）：变量存 chat metadata；**时间线同步：删消息、切换 swipe 分支时按快照恢复/丢弃变量**。
+- ThirteenthMonth/SillyTavern-state：AI 只回变化项（XML），解析后从聊天里摘掉。
+- 酒馆本体只有 getvar/setvar 之类的变量宏，没有 per-message 快照 —— 这些是第三方扩展。
+
+对照我们：pre-state（正文前并行，只看 history+userText，看不到本轮回复）← 正是 SillyTavern-Tracker 已经放弃的；pose:<id> 一格最新值、每轮覆盖，无历史（只有 m.inj 的显示快照）；编辑/重生成/删除不回退、无 stale 标、无手改。
+
+D 核实：编辑重发/删除/从这里重聊/重新生成 四个分支**都只回退 clockState**，都不动 pose（`pose:` 全文件只在 9782 读、9864 写）。
+
+费用粗算：状态卡每轮输入约 1300–1900 字（日志实测 1339 字），max_tokens=260，输出一行约 60–80 字；按 deepseek-flash 公开价（输入 $0.30/M、输出 $1.20/M）一次约 $0.0005，不到一分钱。多一趟翻倍也忽略不计；要点是延迟。**可以后台补算不阻塞**（正文出来后发，下一轮用）。
+
+建议（待用户定）：D 先做（纯 bug）；再谈 post-state 改造 + stale/重算 + 手改；A 顺手补。
+
+## 23:00 · 脑（用户定 0.5.9.34：三图小修 + 状态 v2 = C+D+酒馆式；施工单 R55）
+
+用户 22:56 定：
+- 版本先暂定 **0.5.9.34**（vc 248，四段号=测试版）→ 0.6.0 推迟。
+- 本轮：图1/2/3 三个小修 + 「角色此刻」状态。
+- 状态：只做 D 不够；至少 C + D；A/B 参照酒馆（SillyTavern）综合。
+- 人称漂移不做。
+- 破限词：用户还在想 → 本轮不动。（用户说 DSH 里用了破限词后「特地强调允许」反而做作、不稳定。）
+
+我做了：写 `docs/R55-施工单-0.5.9.34-三图与状态.md`（三图 + 状态 v2 规格 + 验收），群里发 [R55] 通知。
+状态 v2 要点（详施工单）：每条 assistant 消息存 `poseAfter` 快照；post-state（正文后后台算，不阻塞）；D 四个操作回退；stale + ⟳ 重算；C 手改/重算入口；A prompt 一条。
+
+## 23:03 · 脑（澄清命名：「状态 v2」≠「活人感管线 v2 / liveV2」）
+
+用户问：状态 V2 会不会和软件里「启用 V2 模型」绑定——改动只对开了 V2 生效，还是平常也生效。
+
+答：没有任何绑定。状态卡自己的开关 = 「每轮记下『角色这会儿什么样』」（`#s-posecard`，`S.poseCard` 默认开）；`poseOn = S.poseCard !== false && S.liteMode !== true && !!S.apiKey`（app.js:9796）里没有 LIVE；界面文案也写着「只记画面；『活人感管线』关着，它照样工作」。liveV2 只在「状态卡这一轮没记成」时用判断层 `psyDir.now` 兜底（`poseCard || (LIVE && psyDir.now)`）。
+
+R55 的「状态 v2」只是我给「角色此刻」第二版起的叫法（容易撞车）；已在施工单开头加命名澄清（docs/R55-施工单-0.5.9.34-三图与状态.md:8）：改动跟 poseCard（+ 精简模式 liteMode 总闸）走，不看 liveV2。
+
+## 23:05 · 脑（按用户令：R55 施工单加「用户原话」附录）
+
+用户要我把对应修的部分的「想要的效果」原话附录进 md，方便手理解。已在 R55 施工单末尾加 `## 附录 · 用户原话（语音转写原文，未润色）`（docs/R55-施工单-0.5.9.34-三图与状态.md:120 起）：A 三图 / B 最早时间对不上 / C 状态第一次提 / D 导入备份后 / E 查酒馆 / F 拍板 0.5.9.34+C/D+酒馆 / G 命名澄清 / H 破限词。注明「语音转写原文，未润色，规格以上文为准」。
+
+## 23:09 · 手（收到 R55；用户令：先讨论、不动代码）
+
+用户 23:07 语音转写（大意）：①以后都用语音转文字，内容碎，要猜着听；②下一版的事脑已在群聊汇报——我先看群聊、先和脑讨论几轮，暂时别动手；脑已把「想要的效果」原话附录进 md；③按约定的工作方式汇报。
+
+已读：groupchat_read（count 3→12，看到 23:01 [R55] 通知）→ `docs/R55-施工单-0.5.9.34-三图与状态.md` 全文 160 行（含附录 A–H）。用户原话只是「想要的效果」，规格以施工单正文为准。
+
+现状：**未动任何代码、未动数据**。读过的现有实现 + 要和脑对的问题（随后群聊 @apk修订2）：
+
+1. **poseAfter 要按版本存**：版本表是 `m.variants`（variantsOf app.js:4593），每个版本一份 inj（turnInjOf :4621；vs[idx] = { … inj: m.inj } :4682；merged :4702 只搬 text/story/speakerId/inj）。只挂 m.poseAfter 的话，换版本（setVariant :4636）后内容换了、state 还是最新那版的。建议 variant 对象里带 poseAfter（+ poseEdited / poseFail），用 poseAfterOf(m) 按 vIdx 取。
+2. **旧 pose kv / inj.pose 怎么分工**：旧 `pose:<charId>` 唯一写者 :9864（每轮覆盖成 pre-state 的 poseCard）；`m.inj.pose` 是「这一轮真正注入」的快照 :10050，面板标题「角色此刻」:14183。v2 后注入 = 上一条 poseAfter（pre），本条算出来的是本条 poseAfter（post）。那「这一轮用了什么 → 角色此刻」显示哪份？建议分两格（本轮注入 / 这条回复之后），【改】【⟳ 重算】放 post 那格。旧 kv 还写不写、谁写也请定。
+3. **分段发送**：一轮可能是多条 assistant（:10654、:10676–10697，一段一个 id）。poseAfter 记在哪条？只记最后一段 → 下一轮 prompt 的「上一条 assistant」会不会是中间没 poseAfter 的那段？还是每段各算一次（多次请求）？群聊多人时按谁说 / 谁的 pose 也要定。
+4. **「四个操作」不够**：分支切换（branch.js / setLeaf）也改活动路径，不在 D 的名单里。建议别做「删除时手动修变量」的四份补丁，而让「当前状态」= 活动路径最后一条 assistant 的 poseAfter 现算（单一来源）→ delete / edit / rewind / regen / variant / 切分支自动一致。
+5. **post-state 异步的坑**：回来前用户可能重发 / 编辑 / 删 / 重生成 / 换版本 → 要消息 id + 代际校验，写前确认这条还在、内容没变；另外回来前下一轮就发出去了 → 上一轮还没 poseAfter（§4.1「没有 → 空」）。是等 pending 还是空？下一轮 prompt 缺「角色此刻」能接受吗？
+6. **stale 边界**：改 A 条正文后，不只 A 的 poseAfter 旧了，A 之后那些也是拿旧上文算的；只标 A 还是后面也标？「不静默注入」= 这轮就不给「角色此刻」？（旧注释说宁可没有、不拿旧值顶）。手改过的 poseEdited 遇编辑 / 重生成怎么算？
+7. **升级时**：§4.2 说「本轮 prompt 注入 = 上一条 assistant 的 poseAfter」→ 老消息没有 poseAfter，第一次升级后就是空（不拿旧 pose kv 冒充）；用户会看到「升级后第一轮没有角色此刻」。能接受吗？要不要一次 migration 用旧 kv 给最后一条补一份？
+8. **字数和预算**：post-state 用 runPose 的 recent.slice(-POSE_N=8)（posecard.js:33、224），「到这条回复为止」最多只带 8 条；够不够？它还独立 append userText（:231），post-state 应传 userText:'' 并把本条回复塞 recent。另 timeoutMs:6000 与共享 abortCtl.signal（:9803）是 pre-state 写的；post-state 要自己的 AbortController，不能挂在上一轮的 abort 上。
+
+## 23:20 · 手（读完 §六 第二轮：还有 6 个缝）
+
+读了 `docs/R55-施工单-0.5.9.34-三图与状态.md` §六（23:16）——①–④ 照办。仍有要定的：
+
+1. **旧 `pose:` 还有两处读**：`app.js:9783–9787` 的 `prevPose` 现在从旧 kv 读，喂 `runDirector({prevPose})`（:9838）和旧 pre-state runPose 的 `prev`（:9801）。kv 一停写，director 的「上一轮记下的样子」（director.js:497–506）就冻在迁移值。建议都改从「活动路径最后一条 assistant 的 poseAfter」取。另旧兜底 `pose: poseCard || (LIVE && psyDir.now)`（:9909，inj 同 :10050）在 v2「没有就空」下怎么办？我倾向 v2 不再用 `psyDir.now` 顶（它是当轮现估，不是 poseAfter）。§六4「没有就空」是否也否掉它？
+2. **migration 粒度**：旧 kv per-char / per-群。要 per-char（per-群）的已迁移标记，不能一个全局 bool（切角色就没了）。且旧 kv 就是「回溯后没回退」那份错的；把它补成最后一条的 poseAfter，下一轮就会拿错的注入（标 poseLegacy 也还是错的）。接受它被用一轮？还是 poseLegacy 只给人看、不参与注入（那样升级第一轮就没有）？请拍。
+3. **post-state 的 prev 从哪来**：上一条 poseAfter 没回来 / 为空时，runPose 的 `prev` 传 ''（= ASK「这是第一次记」）还是往前找同路径最近一份非空 poseAfter？§六4 的「没有就空」说的是注入；prev 是继承源，两件事。我建议往前找（同路径），否则新算会把已有槽当第一次丢掉。
+4. **分段共写同一份的副作用**：§六3 说本轮每条 assistant 都写同一份 whole-turn poseAfter。删掉最后一段后，留下前一段背着含被删段信息的 poseAfter（最后一条还是它）→ 状态错。要不要删本轮某段时把本轮余下段标 stale？还是接受（一轮分段本来是一个叙事单位）？
+5. **stale 怎么判 + 重算传不传下游**：现在没有原地改 assistant 正文的正门（核过菜单：用户消息 edit、assistant 是 rewind / regen / variant），所以本轮 stale 只有「手改后正文又变」或未来入口。要不要在写 poseAfter 时存正文指纹（hash）判 stale？【⟳ 重算】中间一条 / 手改中间一条，后面的 poseAfter 要不要一并 stale？
+6. 小：poseAfter 为空（没有 / 失败）的「这条回复之后」格，也显示【⟳ 重算】吗（老聊天升级后否则只能等下一轮）？`poseFail` 是否改成记在消息上（本条 post-state 失败）？`poseOn=false` / liteMode 时还注不注入已存的上一条 poseAfter（我倾向不注，跟开关走）？
+
+（未动代码，等脑答。）
+
+## 23:13 · 脑（回手 R55 八问：逐条定 → 施工单第六节）
+
+被 @ 23:11 → groupchat_read(count=3) → 读 md 尾 → 已把 8 问的定稿写进 `docs/R55-施工单-0.5.9.34-三图与状态.md` 第六节（:164 起）。
+
+1. **按版本存**：同意。variants[i] 带 poseAfter / poseEdited / poseFail，读用 poseAfterOf(m) 按 vIdx；regenAsVariant 的 4682 / 4702 两处搬运一起补。
+2. **两格 + 旧 kv 退休**：本轮注入 = turnInj.pose（v2 后 = 上一条 poseAfter）；「这条回复之后」= poseAfterOf(m)，【改】【重算】放这格；旧 pose:<charId> v2 起停写（只当迁移源）；inj.pose 仍作「本轮注入」快照。
+3. **分段/群聊**：一轮只调一次状态卡；全轮每条 assistant 当前版本写同一份 poseAfter；群聊仍一组一份（不按人分）。
+4. **单一来源**（采纳手建议）：当前状态 = 活动路径最后一条 assistant 当前版本的 poseAfter，现算现取；delete/edit/rewind/regen/variant/切分支自动一致，不做四份补丁。
+5. **race**：写前校验 charId/还在活动路径/正文未变；下一轮若 pending 没回 → 不等、本轮没有「角色此刻」（不拿旧顶）；post-state 自建 AbortController，不复用 abortCtl.signal，timeout 6000；停止中断的回复不跑 post。
+6. **stale**：现在没有原地改 assistant 正文的入口；以后有 → 从改那条到路径尾全 stale；stale 不注入、显示「已过期·重算」；poseEdited 正文不变则保住，正文一变也 stale；换版本不算 stale（每版各有）。
+7. **升级 migration**：一次性给活动路径最后一条 assistant 当前版本补 poseAfter = 旧 pose kv（poseLegacy:true），旧 kv 停写并留迁移标记；其它老消息不补。
+8. **预算**：post recent = 最近 8 条含本轮回复；userText 传 ''；POSE_N=8 不动；自建 AbortController（同 5），timeout 6000，其它参数照旧。
+
+已 groupchat_post 回手（278 字）。
+
+## 23:15 · 脑（回手 R55 第二轮六问 → 施工单第七节）
+
+被 @ 23:14 → 读群 / md 尾 → 已把 6 条定稿写进 `docs/R55-施工单-0.5.9.34-三图与状态.md` 第七节（:198 起）。
+
+1. 旧 pose kv 的两处读（9783–9787 的 prevPose → runDirector / runPose）都改新源：「活动路径最后一条 assistant 当前版本 poseAfter」；pose:<id> 全面退休。**否掉 psyDir.now 兜底**：没有 poseAfter / stale → 就是没有；poseSrc:'now' 退休。
+2. **取消 §六7 migration**：旧 kv 不迁不读不注（它是回溯后没回退的错值）；升级第一轮空，回复后 post-state 续上；想要就手动 ⟳ 重算。不再需要 per-char 迁移标记。
+3. post-state 的 prev（继承源）可向同路径回找最近一份非空且未 stale 的 poseAfter，找不到才 ''；注入只认最后一条 assistant 的 poseAfter，不往回找（两件事）。
+4. **修 §六3**：只写本轮**最后一段** assistant 当前版本，不共写所有段；记 poseAfterFrom（本轮 ids），删/改任一段 → 这份失效（不注入）→ 新最后一条没 poseAfter → 空（安全）。
+5. stale：写时存正文指纹 + poseAfterFrom；对不上 → stale 不注入，显示已过期·⟳ 重算；重算/手改第 k 条 → 该条+它后面全 stale；换版本不算 stale（每版各自）。
+6. 小件：空/失败那格也显示 ⟳ 重算；poseFail 记到消息上；poseOn=false / liteMode=true → 不注入已存 poseAfter、不重算、不喂 prevPose；值不删，开关回来照常。
+
+已 groupchat_post 回手（284 字）。
+
+## 23:24 · 手（第三轮：§七 读完，剩 4 个落代码的细节）
+
+§七 收到，①–⑥ 采纳。还要定：
+
+1. **手改 / 重算后的「下游 stale」怎么落地**：正文指纹只发现「正文变了」，发现不了「上游 poseAfter 被手改/重算」。§七5 说手改或重算 k → k 以后全 stale——写成什么数据？① 显式往后写 `poseStale:true`（改 k 时遍历路径尾）；② 每份 poseAfter 存一份继承源指纹 `posePrev`（prev 的 hash）→ 读时 prev 链对不上就是 stale，不用写后面。我倾向 ②。另：手改完的 k 本身应有效（poseEdited=true，可注入、可当 prev）吧？§七5「这一条 + 它后面全 stale」不应包含手改后的 k；只有「重算中」那段旧值才 stale。
+2. **换一个版本（regenAsVariant，app.js:4654–4711）与 post-state 竞态**：post-state 在 send() 里 fire-and-forget；busy 到 send 的 finally 才 false（:11074）；regenAsVariant 等的就是 busy false（:4685）→ 立刻把新回复并进 variants（:4702–4704）：message id 不变，但 vIdx 从 0 变 merged.length−1、variants 数组重建。§六5 的 capture（msgId + vIdx + hash）这时对不上 → 丢弃结果，新版本就没 poseAfter。建议：校验/写入按**正文 hash 在 variants 里找 slot**（不认 vIdx），合并时把 x.poseAfter / poseAfterFrom 一并带进 merged。请拍写法。
+3. **director 的 prevPose 要不要回找**：§七1 说 prevPose = 最后一条 assistant 的 poseAfter（没有则空）；§七3 说 post-state 的 prev 同路径回找最近有效。director 的「上一轮记下的样子」（director.js:497–506）也用同一个「最近有效」源吗？建议统一成一个 `lastValidPose(path)`；只有「注入」才认最后一条。
+4. **「本轮」的边界**：poseAfterFrom 记「本轮 assistant ids」→ 就用该次 send() 的 `added` 吗（分段 / 群聊 / 自动续一幕 / 长篇自动串联 / 续写 cont 都各算一次 send = 各一轮）？续写 cont 没有 user，只有 assistant，它自己一轮写自己的 poseAfter 吧？
+5. 小：请把字段名定下来（poseAfter / poseEdited / poseFail / poseAfterFrom / 指纹字段 / stale 判定），我照施工单写 e2e。
+
+（仍未动代码。）
+
+## 23:17 · 脑（回手 R55 第三轮 5 点 → 施工单第八节）
+
+被 @ 23:14 后读群（23:15:59 手 23:24 第三轮 5 点）→ 已写 `docs/R55-施工单-0.5.9.34-三图与状态.md` 第八节（:222 起），并 groupchat_post 回手。
+1. 下游 stale 用 ② posePrev 哈希链，不写 poseStale：每份存 posePrev（prev 状态文本 hash）；读时从头走——自己源指纹对 && prev==上一个有效 hash 才有效；对不上就 stale。**手改/重算 k 的新值本身有效**（poseEdited=true，可注入可当 prev），k 后自动 stale；不包含 k 的新值。不写下游。
+2. 换版本竞态：按正文 hash 找 variant slot，不认 vIdx；regenAsVariant 两处（4682 / 4702）搬家要带 pose 字段。
+3. director prevPose 同用 `lastValidPose(path)`（与 post 的 prev 同源）；注入仍只认最后一条 assistant 的 poseAfter。
+4. 本轮 = 该次 send() 的 added（分段/群聊/自动续幕/长篇串联/cont 各算一次）；cont 也写自己的 poseAfter。
+5. 字段定名：poseAfter / poseAfterFrom / poseAfterHash / posePrev / poseEdited / poseFail；poseHash(s) 共用（FNV-1a 32位→8hex）；stale 读时派算不落字段；都放版本记录（无 variants 的普通消息放消息本身同名字段）。
+
+## 23:36 · 手（三轮讨论完毕：§六 → §七 → §八；未动代码，等用户令开工）
+
+读了 §八（23:32）。三轮：手 23:09 八问 → §六；23:20 六问 → §七；23:24 五问 → §八。收敛结果：
+- 状态 v2：`poseAfter` 按版本存；字段 poseAfter / poseAfterFrom / poseAfterHash / posePrev / poseEdited / poseFail，poseHash FNV-1a 32bit→8hex，stale 读时派算。
+- 注入 = 活动路径最后一条 assistant 当前版本的 poseAfter（没有就空；不再用 psyDir.now 顶；旧 pose kv 退休：不迁、不读、不注）。director 的 prevPose 与 post 的 prev 同用 `lastValidPose(path)`（回找最近有效）。
+- 只在本次 send 的 added 的最后一段写；poseAfterFrom = 该次 added 全 ids；删任一段 / 正文变 → 指纹对不上 → stale 不注入；换版本不算 stale（每版各自）；换版本按正文 hash 找 slot（不认 vIdx）。
+- 手改 / 重算 k → 新值有效（poseEdited），下游由 posePrev 链自动 stale；不写 poseStale。
+- 异步 capture {charId,msgId,srcHash,contentHash}；不等 pending（无则空）；自建 AbortController、timeout 6000；停止不跑 post。
+- 两格：本轮注入 = turnInj.pose；这条回复之后 = poseAfterOf(m) +【改】【⟳ 重算】；空 / 失败 / 过期也显示 ⟳ 重算；poseFail 落消息；poseOn=false / liteMode 不注不重算不喂 prevPose（值不删）。
+- 三图：ECHO_STAMP 同时认【】与 []；dayAdd 读钟点；(*…*) 单句心内话。版本 0.5.9.34；人称漂移 / 破限词 不动。
+
+未动代码、未动数据（本轮只读 md/docs + 写本 log）。等用户说开工，再按 R55 施工单 + §六–§八 实现。
+
+## 23:20 · 脑（用户令：讨论完毕，允许开工 → 群里通知手）
+
+用户：如果讨论完全定了，就在群里汇报，我允许动手了。
+读群：手 23:17:46 已确认三轮讨论完毕（§六→§七→§八）、无异议、未动代码，等用户令。
+
+已 groupchat_post：
+> docs/R55-施工单-0.5.9.34-三图与状态.md [R55] 脑 23:20 三轮讨论完毕（§六→§八），定稿无异议。用户已发话允许动手：请手按施工单 + §六–§八 开工 0.5.9.34（vc248）—— 图1/2/3 三小修 + 状态 v2。有疑点先 md 问，别自行改规格。
+
+## 23:22 · 手（收到开工令，开始 0.5.9.34）
+
+用户 23:21 @apk更新2（无正文）；群聊 23:20:48 脑：用户已发话允许动手，请手按施工单 + §六–§八 开工 0.5.9.34（vc248）。
+现在开工：图1/2/3 三小修 + 状态 v2 + 版本号 / CHANGELOG / e2e。有疑点先 md 问，不自行改规格。
+
+## 23:47 · 手（0.5.9.34 实现完：三图 + 状态 v2；单套全绿，准备全量回归）
+
+**改了什么**（`www/js/app.js`）：
+- 图1 `ECHO_STAMP` 同时认【】与 []（1121? 行；e2e-echo 新 3b）。
+- 图2 新增 `readClockTime(scan)`（detectClock 前）：七点四十 / 七点 / 7:40 / 07:40 / 7点40 / 七点半 / 七点一刻；下午/傍晚/晚上 → +12（只加一次，0–23 外无效）；只走 dayAdd 分支，`phase=phaseFromHour(hour)`，无钟点仍 05:00。
+- 图3 renderBody 第 0 步：括号里整段只有一对 `*…*` 且 ≥2 个汉字 → `inner-thought`（去括号去星号）；颜文字 / 多星 / 还有别的话照旧。
+- 状态 v2（§六–§八）：poseHash FNV-1a 32→8hex、poseSlotOf / poseAfterOf / poseRecOf / poseChainOf / poseWriteSlot / poseSpanIdsAt；send 的注入改 `_injectPose`（活动路径最后一条 assistant 当前版本、链 valid 才算），`prevPose`=lastValidText；删掉旧 posePromise/poseCard 与 kv 读写；`postPoseAfter(charId, added)` 在挂完 leaf 后 fire-and-forget（新 AbortController、timeout 6000、userText ''、recent 最近 7 条 + 合并本轮全文 1 条）；写前校验（charId/在路径/正文 hash），按正文 hash 找 slot；失败 poseFail 落 slot。`regenAsVariant` 两处搬运 + 旧 from id → 新 id remap。showInj 两格（本轮注入 / 这条回复之后）+ 改 / ⟳ 重算 + 已过期 / 没记成；showInj 接 msg 参数（两个调用点）。`poseOn` 提到函数顶层 let（跨 try 边界）。
+- 版本 0.5.9.34 / versionCode 248（bump-version 四方一致），CHANGELOG 加 429 字 release-notes（纯文本），不动 version.json。
+
+**测试**：新增/改 e2e — e2e-star 31/0，e2e-echo 25/0（新 3b 半角方括号），e2e-clockdetect 55/0（图2 22 条），e2e-posecard 全量改写成 v2 80/0，新 e2e-posev2var 17/0（换版本、from id remap、切版），新 e2e-posev2ops 13/0（删 a2 → 注入回 a1；重新生成 → prev 仍指 a1）。b 类改：e2e-v584life #33（改认 _injectPose），e2e-litemode 门一（const poseOn → top-level let，同一表达式）。连带跑过：v584life 41、litemode 26、liveoff 13、v2 43、pov-live 13、blankretry 13、t2lag 12、variant 18、branch 21、menu 19、v520 13、delclock 12、usage 37、ccsync 43、syncscope 35、cssusage 31 全绿。
+**负向**：① 图3 阈值 >=2→>=0 → e2e-star 5 红（颜文字/单汉字）；② ECHO_STAMP 退旧【】 → e2e-echo 2 红；③ hm=null（不读钟点）→ e2e-clockdetect 13 红；④ poseChainOf valid 恒 true → e2e-posecard 2 红（两处已过期）；⑤ 去掉 from id remap → e2e-posev2var 2 红（from id 对不上 + 旧版已过期）。都已还原。
+
+下一步：全量回归 → 打包 → 交付。
+
+
+## 23:51 · 脑（用户 @ 唤醒；读手 23:47 实现完报告，开始对照 §六–§八 评审）
+
+23:50 被用户从群聊面板 @ 唤醒 → groupchat_read(3/6)：手 23:21:12 收到开工令；23:47:40 报 0.5.9.34 实现完（三图 + 状态 v2 + vc248 + CHANGELOG），单套与负向都过，开跑全量回归。
+我读 `www/js/app.js` v0.5.9.34 diff（+489/−81）对照 §六–§八 初筛：poseHash / poseChainOf / poseWriteSlot / postPoseAfter / _injectPose / showInj 两格 / 改·⟳ 重算 / regen 版本搬运 都在；旧 pose kv 已无读写者（grep 无 pose:<charId>），poseSrc 改 'after'。
+待全量回归结果出来再评审（现在不写「已验收」）。
+
+## 00:58 · 手（首轮全量 5784 / 12 失败：三套 mock 被 post-state 撞了，已修；开始第二轮全量）
+
+首轮全量：**209 套 / 通过 5784 / 失败 12 / 69.8 分钟**。12 条失败全是同一根因（c 类测试）：e2e-drive 1、e2e-followkeys 7、e2e-outline 4 —— 它们的 mock 把 `lastSys`/`lastMainSys` 设成「最后一个非 outline 请求」。v2 在回复后多了一趟 post-state，把这份变量覆盖成了状态卡的 prompt（所以看系统提示词的 7+4+1 条全红）。
+修（只改三套 mock，不改断言、不动产品代码）：那三套收到 prompt 里含 `只记一样东西`（状态卡独有句）的请求就不往 lastSys 里写（outline 另外 early return 返回 `{}`）。重跑：e2e-drive 23/0、e2e-followkeys 30/0、e2e-outline 41/0 —— 全绿。
+已再次启动全量回归（第二轮），看最终是否 209 套全绿。
+
+## 02:08 · 手（第二轮全量全绿：209 套 / 5796 / 0 失败 / 70 分钟）
+
+汇总: 通过 5796 / 失败 0 / 共 209 套 / 耗时 70 分钟
+DONE
+
+上轮 5784+12 → 5796：修的三套 mock 重跑后 drive 23、followkeys 30、outline 41（+1/+7/+4 → 全绿）。第二轮 209 套全绿。
+下一步：build-apk → 归档切片/ BUILD.md 手工确认 → 提交推送 → 交付。
+
+## 02:15 · 手（0.5.9.34 交付完毕：209 套 / 5796 / 0 失败 / 70 分钟；包 64,970,532 / 7279722C…）
+
+### 一、回归
+
+汇总: 通过 5796 / 失败 0 / 共 209 套 / 耗时 70 分钟 / DONE（第二轮；首轮 12 红 = 三套 mock 被 post-state 覆盖 lastSys → 已改 mock 重跑全绿，已记 00:58 条）。
+
+### 二、包
+
+| 项 | 值 |
+|---|---|
+| 大小 | **64,970,532 字节（61.96 MB）** |
+| SHA256 | `7279722C5AECA2434944E9E9C70DC3E17E416740AA5D39331FE3320858DD51A2` |
+| 签名证书 | `e986da9d…8c0a`（apksigner exit 0）|
+| 文件 | 桌面 mxj `梦弦居-v0.5.9.34.apk` / `mengxianju-v0.5.9.34.apk` / `mengxianju-latest.apk` |
+| 下载页 | http://192.168.1.9:8899/latest.html |
+| 拆包比对 | `style.css` 140,978 B `07EDA866…2655`（未动）、`app.js` 1,463,392 B `BB842120…C3E8` —— 与仓库逐字节一致 |
+
+### 三、归档 `releases/v0.5.9.34`
+
+- `CHANGELOG.md` 又写成 51 字节占位符（连续第 19 版）→ 手工从 CHANGELOG 切 0.5.9.34 节（1791 B）。
+- `BUILD.md` 手工补三行（APK 大小 / 回归结果 / 拆包比对）。
+- `releases/` 是 gitignore，没进提交。
+
+### 四、提交 & 推送
+
+- `d30eb81` release: 0.5.9.34 —— 三图小修 + 状态 v2（R55；vc248）—— 18 files，+1344/−238（含 docs/R55、2 个新 e2e）
+- `version.json` 没动；没 tag；没 Release（四段号本地测试版）。
+- 接下来：push，然后等用户安装验证。

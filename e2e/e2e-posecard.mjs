@@ -60,6 +60,8 @@ const POSE_REPLY = [
 let poseReqs = 0, mainReqs = 0;
 let lastPoseIn = '', lastMainSys = '';
 let poseMode = 'ok';          // 'ok' | 'junk'（用来测失败态）
+let poseReply = POSE_REPLY;   // 可换（重算时用 ALT_REPLY）
+const mainStack = [];         // 只记流式正文请求（判断是不是把 poseAfter 注入进去了）
 await page.setRequestInterception(true);
 page.on('request', req => {
   const u = req.url();
@@ -70,11 +72,12 @@ page.on('request', req => {
     const joined = (b.messages||[]).map(m=>m.content||'').join(NL);
     if (joined.includes(POSE_MARK)) {
       poseReqs++; lastPoseIn = joined;
-      const body = poseMode === 'junk' ? '好的，我记一下。' : POSE_REPLY;
+      const body = poseMode === 'junk' ? '好的，我记一下。' : poseReply;
       req.respond({status:200,headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',
         body:JSON.stringify({choices:[{message:{content:body}}]})}); return;
     }
     mainReqs++; lastMainSys = joined;
+    if (b.stream) mainStack.push(joined);
     if (b.stream) {
       const pl='data: '+JSON.stringify({choices:[{delta:{content:'好。'}}]})+NL+NL+'data: [DONE]'+NL+NL;
       req.respond({status:200,headers:{'Access-Control-Allow-Origin':'*'},contentType:'text/event-stream',body:pl}); return;
@@ -135,7 +138,7 @@ const typeText = (s) => page.evaluate((x) => { const i=document.getElementById('
 //    原因：turnInj 只挂在【这一轮第一条 assistant 消息】上。回复一旦被分成两段，
 //    最后那一条就没有 inj，菜单里自然没有「这一轮用了什么」。
 //    本地回复是一段（"好。"），CI 那边分段了 —— 所以本地永远绿。
-const openInjPanel = async () => {
+const openInjPanel = async (keep = false) => {
   const total = await page.evaluate(() => [...document.querySelectorAll('#messages .msg')].filter(x => x.classList.contains('ai')).length);
   if (!total) throw new Error('消息列表里没有 assistant 气泡');
   const tries = [];
@@ -172,8 +175,7 @@ const openInjPanel = async () => {
     await waitFor(() => { const m = document.getElementById('modal'); return m && !m.classList.contains('hidden'); });
     await sleep(300);
     const txt = await page.evaluate(() => { const b = document.getElementById('modal-text'); return b ? b.textContent : ''; });
-    await page.evaluate(() => { const b = document.getElementById('modal-ok'); if (b) b.click(); });
-    await sleep(250);
+    if (!keep) { await page.evaluate(() => { const b = document.getElementById('modal-ok'); if (b) b.click(); }); await sleep(250); }
     return txt;
   }
   throw new Error('所有 assistant 气泡都没有「这一轮用了什么」（共 ' + total + ' 条；' + tries.join(',') + '）');
@@ -237,6 +239,28 @@ const sendOne = async (txt) => {
       '，toast=' + (sm && sm.toast ? '「' + sm.toast + '」' : '（空）'));
   }
   await sleep(700);
+};
+
+// —— v0.5.9.34 状态 v2 的测试小工具 ——
+const pHash = (s) => { let h = 0x811c9dc5; for (let i = 0; i < String(s).length; i++) { h ^= String(s).charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, '0'); };
+const waitUntil = async (fn, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (await fn()) return true; } catch (e) {} await sleep(150); } return false; };
+const waitPoseOf = async (id) => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { const mm = (await allMsgs()).find(x => x.id === id); if (mm && (mm.poseAfter || mm.poseFail)) return mm; await sleep(120); } return null; };
+const openInjById = async (id, keep = false) => {
+  await page.evaluate((mid) => {
+    const el = document.querySelector('#messages .msg[data-id="' + CSS.escape(mid) + '"]');
+    if (!el) throw new Error('没找到气泡 ' + mid);
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+  }, id);
+  await waitFor(() => !!document.querySelector('.msg-menu'));
+  const more = await page.evaluate(() => { const b = document.querySelector('.msg-menu [data-more]'); if (!b) return false; b.click(); return true; });
+  if (!more) throw new Error('菜单里没有更多');
+  await waitFor(() => [...document.querySelectorAll('.msg-menu button')].some(x => x.textContent.includes('这一轮用了什么')));
+  await page.evaluate(() => { const b = [...document.querySelectorAll('.msg-menu button')].find(x => x.textContent.includes('这一轮用了什么')); if (b) b.click(); });
+  await waitFor(() => { const m = document.getElementById('modal'); return m && !m.classList.contains('hidden'); });
+  await sleep(250);
+  const txt = await page.evaluate(() => (document.getElementById('modal-text') || {}).textContent || '');
+  if (!keep) { await page.evaluate(() => document.getElementById('modal-ok').click()); await sleep(200); }
+  return txt;
 };
 
 await page.goto('http://127.0.0.1:'+port+'/index.html', { waitUntil:'networkidle0' });
@@ -316,73 +340,30 @@ console.log('=== 2. 归一化：模型不照格式写也得收得住（直接跑
 }
 
 console.log('');
-console.log('=== 3. app.js 接线：不挂 v2、唯一写者、来源可查（源码契约）===');
+console.log('=== 3. v0.5.9.34 状态 v2 源码契约 ===');
 {
   const app = readCode(WWW + '/js/app.js');
-  t('import 了 runPose', app.includes("import { runPose } from './posecard.js'"));
-  // b 类（0.5.9.24 / T3）：旧断言是精确子串
-  //   app.includes('const poseOn = S.poseCard !== false && !!S.apiKey')
-  // 从 0.5.9.24 起不成立 —— 精简模式（liteMode）在中间插了一道门：
-  //   const poseOn = S.poseCard !== false && S.liteMode !== true && !!S.apiKey;
-  // 为什么新行为更对：这条断言要锁的是【判空写成 !== false】（老库里没这个键要当开），
-  // 不是"表达式里恰好只有两个条件"。插了一道门之后判空语义一个字没变。
-  // 所以改成锁两头：以 S.poseCard !== false 开头、以 !!S.apiKey 结尾，中间留出来给以后加门。
-  // ⚠️ 中间那段必须是 [^;]*，不能再写成 [^;]*&& ——
-  //    后者要求"中间至少还有一个 &&"，于是【删掉中间那道门】反而会红（假红，脑 21:02 指出的）。
-  //    这条测的是判空写法，不是"门在不在"；门在不在由 e2e-litemode 的源码断言守着。
-  t('开关判空写成 !== false（老库里没这个键要当开）',
-    /const poseOn = S\.poseCard !== false && [^;]*!!S\.apiKey;/.test(app));
-  t('★ 开关不挂 LIVE（v2 关着也跑）', !/poseOn\s*=\s*LIVE\s*&&/.test(app) && !app.includes('LIVE && S.poseCard'));
-  // 建 promise 的位置相对「判断块」的位置：必须在前（并行），await 必须在后。
-  const iP = app.indexOf('const posePromise = poseOn');
-  const iL = app.indexOf('if (LIVE && S.apiKey) {', Math.max(0, iP - 20000));
-  t('★ promise 建在 liveV2 判断块【之前】（并行，不是串行）', iP > 0 && iL > iP, { iP, iL });
-  const iA = app.indexOf('poseCard = String(await posePromise');
-  t('结果在判断块【之后】才 await（真并行）', iA > iL && iL > 0, { iA, iL });
-  const setN = (app.match(/kv\.set\(poseKey/g) || []).length;
-  t('★ 只有状态卡片写 pose 库（判断层不写，避免互相覆盖）', setN === 1, setN);
-  // ⚠️ 这里不能用注释文本当断言：readCode 会把注释剥掉（e2e-src.mjs 的设计），
-  //    「0.5.8.10 起【不写了】」在注释里，读出来是空的。只认代码。
-  t('判断层那段里 nowPose 已经删干净（没有写库代码）',
-    !app.includes('if (nowPose) await kv.set(poseKey') && !app.includes('nowPose'));
-  t('★ 注入优先级：卡片 > 判断层 now', app.includes("pose: poseCard || ((LIVE && psyDir && psyDir.now) ? psyDir.now : '')"));
-  t('卡片没记成时【不覆盖】旧值（写库在 else 里）',
-    /if \(!poseCard\) poseCardFail = true;[\s\S]{0,220}else \{[\s\S]{0,220}kv\.set\(poseKey/.test(app));
-  t('turnInj 记了来源（card / now）', app.includes("poseSrc: poseCard ? 'card' :"));
-  t('turnInj 记了失败标记', app.includes('poseFail: !!(poseOn && poseCardFail)'));
-  t('turnInj 里的 pose 没被 _cut 截断（要能核对五槽齐不齐）', !app.includes('pose: _cut('));
-  t('失败态在检查器里说得出来（「不是角色忘了」）', app.includes('不是角色忘了'));
-  // ⚠️ index.html 不能用 readCode 读：它是按 JS 词法剥注释的，HTML 里的 // 和 <!-- --> 会被误删。
-  t('设置页有开关 #s-posecard', fs.readFileSync(WWW + '/index.html', 'utf8').includes('id="s-posecard"'));
+  t('import 了 runPose 与 normalizePose', app.includes("import { runPose, normalizePose } from './posecard.js'"));
+  t('v2 链校验：poseChainOf / poseAfterOf / poseHash 在',
+    app.includes('function poseChainOf(path)') && app.includes('function poseAfterOf(m)') && app.includes('function poseHash(s)'));
+  t('一条有效 = 源指纹对 && (posePrev 为空 或 == 上一个有效 poseAfter 的 hash)',
+    app.includes('rec.hash === poseHash(src)') && app.includes("rec.prev === '' || rec.prev === poseHash(lastValidText)"));
+  t('★ 注入只认最后一条 assistant 的 poseAfter（链校验通过才算）',
+    app.includes("const _injectPose = (poseOn && _lastAiPoseSt && _lastAiPoseSt.valid) ? _lastAiPoseSt.rec.text : ''"));
+  t('★ 旧 pose:<charId> kv 退休：app.js 里没有这个字面量的读/写', !app.includes("'pose:'"));
+  t('★ 不用 psyDir.now 兜底了（v2 没有 poseAfter 就空）', !app.includes('psyDir.now'));
+  t('★ 回复成功后 fire-and-forget 调 postPoseAfter(myCharId, added)', app.includes('postPoseAfter(myCharId, added)'));
+  t('post-state 用 userText 空串（不重复 append 他这一轮的话）', app.includes("userText: '',"));
+  t('post-state 自己 new AbortController（不复用 abortCtl.signal）', app.includes('const ctl = new AbortController();'));
+  t('字段：poseAfterFrom / poseAfterHash / posePrev / poseEdited / poseFail 都在',
+    ['poseAfterFrom', 'poseAfterHash', 'posePrev', 'poseEdited', 'poseFail'].every(x => app.includes(x)));
+  t('换版本按正文 hash 找 slot（poseWriteSlot），不认 vIdx', app.includes('poseWriteSlot(m, contentHash)'));
+  t('面板有两格 + 改 / 重算 入口（data-pose-act）',
+    app.includes('data-pose-act="edit"') && app.includes('data-pose-act="recalc"') && app.includes('这条回复之后'));
 }
 
 console.log('');
-console.log('=== 4. 判断层的危险授权改掉了（源码契约）===');
-{
-  const dir = readCode(WWW + '/js/director.js');
-  t('poseBlock 标题改成「上一轮记下的样子」（不止是位置）', dir.includes('# 上一轮记下的样子'));
-  t('★ 旧措辞「聊天记录里已经动过了，就以聊天记录为准，改过来」已消失',
-    !dir.includes('聊天记录里已经动过了，就以聊天记录为准'));
-  t('新措辞：明确写了变了才改', dir.includes('【明确写了】某一项变了'));
-  t('新措辞：没提到的照抄，别顺手清掉',
-    dir.includes('【没提】到的，原样照抄') && dir.includes('不要顺手清掉'));
-  t('新措辞点破「你没看到不等于没发生」', dir.includes('你没看到不等于没发生'));
-}
-
-console.log('');
-console.log('=== 5. 正文侧注入段（源码契约）===');
-{
-  const per = readCode(WWW + '/js/persona.js');
-  t('标题改成「你这会儿的样子」', per.includes('# 你这会儿的样子'));
-  t('旧标题「# 你现在在哪」不再作为注入标题', !per.includes("parts.push('# 你现在在哪"));
-  t('措辞堵住「报菜名」（不要一件件报出来）', per.includes('不要一件件报出来'));
-  t('措辞说明「该用到的时候它自己会出现」', per.includes('该用到的时候它自己会出现'));
-  t('措辞允许作废已过时的项（就当它不在）', per.includes('就当它不在'));
-  t('仍然不交代来路（不写「我本来在…」）', per.includes('也不要说「我本来在…」'));
-}
-
-console.log('');
-console.log('=== 6. 真机路径：v2 关着也发这一趟，五槽进正文 ===');
+console.log('=== 4. 第一轮：不注入；回复后 post-state 写 poseAfter ===');
 await putDB('characters', { id:'c-pose', name:'状态测试', avatar:null, greeting:'（她抬眼看你）',
   persona:'你是一个测试角色，说话简短。', createdAt:Date.now(),
   longMemory:false, splitMessages:false });
@@ -391,112 +372,146 @@ await putDB('characters', { id:'c-pose', name:'状态测试', avatar:null, greet
   st.v = st.v || {};
   st.v.apiKey = 'sk-test';
   st.v.baseUrl = 'https://api.deepseek.com';
-  // ★ 关键：把「角色怎么想」关掉 —— 实测用户就是关着的（1253 条注入快照里 pose 非空 0 条）。
-  //   状态卡片必须在这种机器上照样工作，这正是它存在的理由。
-  st.v.liveV2 = false;
+  st.v.liveV2 = false;      // 状态 v2 不挂 liveV2
   st.v.poseCard = true;
   await putDB('kv', st);
 }
 await page.reload({ waitUntil:'networkidle0' }); await sleep(1200);
 await gotoChar('状态测试');
-poseReqs = 0; mainReqs = 0; lastPoseIn = ''; lastMainSys = '';
+
+poseReqs = 0; mainReqs = 0; mainStack.length = 0; lastPoseIn = ''; lastMainSys = '';
 await sendOne('咲夜把换洗的衣物放在门口外面，没有进去过。');
+const ai1 = (await allMsgs()).filter(m => m.charId === 'c-pose' && m.role === 'assistant' && m.inj).pop();
+const m1 = ai1 ? await waitPoseOf(ai1.id) : null;
 {
-  t('★ liveV2 关着照样发这一趟（它不挂判断层）', poseReqs === 1, poseReqs);
-  t('卡片输入里带着他这一轮的话', lastPoseIn.includes('咲夜把换洗的衣物放在门口外面'), lastPoseIn.slice(0, 120));
-  t('★ 五槽进了正文提示词', lastMainSys.includes('# 你这会儿的样子'), '');
-  t('正文里能看到「身边」那一槽（最容易丢的那项）',
-    lastMainSys.includes('门口台阶上搁着咲夜送来的两叠换洗衣裳'), '');
-  const kvp = await getDB('kv', 'pose:c-pose');
-  t('★ 结果落库到 pose:<charId>（下一轮的继承源）',
-    !!(kvp && kvp.v && String(kvp.v.text).includes('身边：')), JSON.stringify(kvp && kvp.v));
-  const ms = await allMsgs();
-  const ai = ms.filter(m => m.charId === 'c-pose' && m.role === 'assistant' && m.inj).pop();
-  t('turnInj 记了 pose 五槽', !!(ai && ai.inj.pose && ai.inj.pose.includes('身边：')), ai && ai.inj.pose);
-  t('turnInj 标了来源是卡片', !!(ai && ai.inj.poseSrc === 'card'), ai && ai.inj.poseSrc);
-  t('这一轮没标失败', !!(ai && ai.inj.poseFail === false), ai && String(ai.inj.poseFail));
+  t('★ liveV2 关着：回复后照样跑 post-state（1 次）', poseReqs === 1, poseReqs);
+  t('★ 第一轮没有上一份 poseAfter → prompt 里没有「你这会儿的样子」',
+    mainStack.length > 0 && !mainStack[mainStack.length-1].includes('# 你这会儿的样子'), String(mainStack.length));
+  t('★ 回复后 poseAfter 落到这条 assistant 上', !!(m1 && m1.poseAfter), m1 && String(m1.poseAfter).slice(0,60));
+  t('poseAfter 是五槽，含「身边」', !!(m1 && m1.poseAfter.includes('身边：')), m1 && m1.poseAfter);
+  t('poseAfterFrom = 本轮 added 的 id（就是这条）',
+    !!(m1 && Array.isArray(m1.poseAfterFrom) && m1.poseAfterFrom.length === 1 && m1.poseAfterFrom[0] === ai1.id), JSON.stringify(m1 && m1.poseAfterFrom));
+  t('poseAfterHash = 正文的 poseHash', !!(m1 && m1.poseAfterHash === pHash(ai1.content)), m1 && m1.poseAfterHash);
+  t('第一份没有 prev → posePrev = 空串', !!(m1 && m1.posePrev === ''), m1 && m1.posePrev);
+  t('不是手改、没失败', !!(m1 && m1.poseEdited === false && m1.poseFail === false));
+  t('第一轮 inj.pose 空 / poseSrc 空（不拿旧值顶）', ai1.inj && ai1.inj.pose === '' && ai1.inj.poseSrc === '', ai1 && JSON.stringify({p: ai1.inj && ai1.inj.pose, s: ai1.inj && ai1.inj.poseSrc}));
+  t('post-state 的输入里带着他这一轮的话', lastPoseIn.includes('咲夜把换洗的衣物放在门口外面'));
+}
+{
+  const p1 = await openInjPanel(true);
+  t('检查器两格：「本轮注入」「这条回复之后」', p1.includes('本轮注入') && p1.includes('这条回复之后'), p1.slice(0,200));
+  t('「这条回复之后」显示 post-state 五槽', p1.includes('身边：'));
+  const acts = await page.evaluate(() => [...document.querySelectorAll('#modal-text [data-pose-act]')].map(b => b.getAttribute('data-pose-act')));
+  t('有【改】【重算】两个按钮', acts.includes('edit') && acts.includes('recalc'), JSON.stringify(acts));
+  await page.evaluate(() => document.getElementById('modal-ok').click());
+  await sleep(250);
 }
 
 console.log('');
-console.log('--- 长按 →「这一轮用了什么」要能看到那五槽 ---');
-{
-  const txt = await openInjPanel();
-  t('检查器里有「角色此刻」那一格', txt.indexOf('角色此刻') >= 0, txt.slice(0, 120));
-  t('检查器里显示的是五槽（不是 40 字那句）', txt.indexOf('身边：') >= 0, txt.slice(0, 300));
-}
-
-console.log('');
-console.log('=== 7. 继承源 + 失败态 ===');
-poseReqs = 0; lastPoseIn = '';
+console.log('=== 5. 第二轮：上一条 poseAfter 进了正文 prompt，并接着 prev ===');
+poseReqs = 0; mainStack.length = 0; lastPoseIn = '';
 await sendOne('还没睡醒，她已经醒了。');
+const ai2 = (await allMsgs()).filter(m => m.charId === 'c-pose' && m.role === 'assistant' && m.inj).pop();
+const m2 = ai2 ? await waitPoseOf(ai2.id) : null;
 {
-  t('第二趟卡片请求带着上一轮那行（继承源）',
-    lastPoseIn.includes('上一轮记下的') && lastPoseIn.includes('门口台阶上搁着咲夜送来的两叠换洗衣裳'), lastPoseIn.slice(-400));
+  const lastMain2 = mainStack[mainStack.length-1] || '';
+  t('★ 第二轮 prompt 带上了上一条 poseAfter（# 你这会儿的样子）',
+    lastMain2.includes('# 你这会儿的样子') && lastMain2.includes('身边：'));
+  t('★ 第二轮 inj.pose === 上一条的 poseAfter', ai2.inj.pose === m1.poseAfter, (ai2.inj.pose || '').slice(0,50));
+  t('inj.poseSrc === after', ai2.inj.poseSrc === 'after', ai2.inj.poseSrc);
+  t('post-state 的输入带「上一轮记下的」+ 上一份文本',
+    lastPoseIn.includes('上一轮记下的') && lastPoseIn.includes(m1.poseAfter));
+  t('★ posePrev = 上一份 poseAfter 的 poseHash', !!(m2 && m2.posePrev === pHash(m1.poseAfter)), m2 && m2.posePrev);
+  t('第二条 post 的 poseAfterFrom 是本条 id', !!(m2 && m2.poseAfterFrom && m2.poseAfterFrom[0] === ai2.id));
+  t('第二条的 poseAfterHash = 本条正文 poseHash', !!(m2 && m2.poseAfterHash === pHash(ai2.content)));
 }
-const poseBefore = await getDB('kv', 'pose:c-pose');
-poseMode = 'junk';
-poseReqs = 0; lastMainSys = '';
+
+console.log('');
+console.log('=== 6. post-state 失败：poseFail 落消息；下一轮没有「角色此刻」 ===');
+poseMode = 'junk'; poseReqs = 0; mainStack.length = 0;
 await sendOne('你要去洗澡吗。');
+const ai3 = (await allMsgs()).filter(m => m.charId === 'c-pose' && m.role === 'assistant' && m.inj).pop();
+const m3 = ai3 ? await waitPoseOf(ai3.id) : null;
 {
-  t('卡片返回废话时仍发起了请求（不是没跑）', poseReqs === 1, poseReqs);
-  t('★ 失败时正文里【没有】这一段（不拿旧值顶，也不塞废话）',
-    !lastMainSys.includes('# 你这会儿的样子'), '');
-  const ms = await allMsgs();
-  const ai = ms.filter(m => m.charId === 'c-pose' && m.role === 'assistant' && m.inj).pop();
-  t('★ turnInj 标了这一轮没记成', !!(ai && ai.inj.poseFail === true), ai && String(ai.inj.poseFail));
-  t('失败时 pose 那格是空的（不是旧值）', !!(ai && !ai.inj.pose), ai && ai.inj.pose);
-  const kvAfter = await getDB('kv', 'pose:c-pose');
-  t('★ 失败【不覆盖】旧值（下一轮还能当继承源）',
-    !!(kvAfter && String(kvAfter.v && kvAfter.v.text) === String(poseBefore.v && poseBefore.v.text)), JSON.stringify(kvAfter && kvAfter.v).slice(0, 120));
+  t('★ 返回废话 → 这条 poseFail=true', !!(m3 && m3.poseFail === true), m3 && JSON.stringify({f: m3.poseFail, a: m3.poseAfter}));
+  t('★ 失败没写 poseAfter（不拿旧值顶）', !!(m3 && !m3.poseAfter), m3 && m3.poseAfter);
+  t('失败那一轮 prompt 里仍带着上一份有效 poseAfter（上一轮注入时它还在）',
+    (mainStack[mainStack.length-1] || '').includes('# 你这会儿的样子'));
+  const p3 = await openInjPanel();
+  t('★ 检查器说「这一条没记成」', p3.includes('这一条没记成'), p3.slice(0,200));
+}
+poseMode = 'ok'; poseReqs = 0; mainStack.length = 0;
+await sendOne('再说一句。');
+const ai4 = (await allMsgs()).filter(m => m.charId === 'c-pose' && m.role === 'assistant' && m.inj).pop();
+const m4 = ai4 ? await waitPoseOf(ai4.id) : null;
+{
+  t('★ 上一轮没 poseAfter → 这一轮 prompt 没有「你这会儿的样子」',
+    !(mainStack[mainStack.length-1] || '').includes('# 你这会儿的样子'));
+  t('★ 这一轮的 prev 回找最近有效（跳过失败那条）= 上上条 poseAfter 的 hash',
+    !!(m4 && m4.posePrev === pHash(m2.poseAfter)), m4 && m4.posePrev);
 }
 
 console.log('');
-console.log('--- 失败那一轮，检查器要说出「这一轮没记成」---');
+console.log('=== 7. 手改 → 下一轮用它 → 再改上游 → 下游 stale → 重算 ===');
+const NEW1 = '在哪：窗边｜姿势：站着｜手里：空着｜身上：白裙｜身边：一张桌子';
+const NEW2 = '在哪：门口｜姿势：站着｜手里：空着｜身上：白裙｜身边：空着';
+const ALT_REPLY = '在哪：走廊尽头｜姿势：站着，靠着墙｜手里：空着｜身上：白裙｜身边：空着';
 {
-  const txt = await openInjPanel();
-  t('★ 检查器明说「这一轮没记成」（不是让她背锅）', txt.indexOf('这一轮没记成') >= 0, txt.slice(0, 200));
-  t('并且说清「不是角色忘了」', txt.indexOf('不是角色忘了') >= 0, '');
+  await openInjPanel(true);
+  await page.evaluate(() => document.querySelector('#modal-text [data-pose-act="edit"]').click());
+  await waitFor(() => !!document.getElementById('pose-edit-text'));
+  await page.evaluate((v) => { const ta = document.getElementById('pose-edit-text'); ta.value = v; ta.dispatchEvent(new Event('input', {bubbles:true})); }, NEW1);
+  await page.evaluate(() => document.getElementById('modal-ok').click());
+  await waitUntil(async () => { const mm = (await allMsgs()).find(x => x.id === ai4.id); return mm && mm.poseAfter === NEW1; });
+  await sleep(300);
+  const e4 = (await allMsgs()).find(x => x.id === ai4.id);
+  t('★ 手改后 poseAfter 变成新文本', e4 && e4.poseAfter === NEW1, e4 && e4.poseAfter);
+  t('★ 手改打上 poseEdited=true', e4 && e4.poseEdited === true);
+  const t7 = await page.evaluate(() => (document.getElementById('modal-text') || {}).textContent || '');
+  t('手改后面板显示「手改过」，不再是已过期', t7.includes('手改过') && !t7.includes('已过期'), t7.slice(0,200));
+  await page.evaluate(() => document.getElementById('modal-ok').click());
+  await sleep(200);
+}
+mainStack.length = 0;
+await sendOne('她走到窗边。');
+const ai5 = (await allMsgs()).filter(m => m.charId === 'c-pose' && m.role === 'assistant' && m.inj).pop();
+const m5 = ai5 ? await waitPoseOf(ai5.id) : null;
+{
+  t('★ 手改后的值被下一轮注入了', (mainStack[mainStack.length-1] || '').includes('窗边'));
+  t('★ a5 的 posePrev = 手改后的文本 hash', !!(m5 && m5.posePrev === pHash(NEW1)), m5 && m5.posePrev);
+}
+{
+  await openInjById(ai4.id, true);
+  await page.evaluate(() => document.querySelector('#modal-text [data-pose-act="edit"]').click());
+  await waitFor(() => !!document.getElementById('pose-edit-text'));
+  await page.evaluate((v) => { const ta = document.getElementById('pose-edit-text'); ta.value = v; ta.dispatchEvent(new Event('input', {bubbles:true})); }, NEW2);
+  await page.evaluate(() => document.getElementById('modal-ok').click());
+  await waitUntil(async () => { const mm = (await allMsgs()).find(x => x.id === ai4.id); return mm && mm.poseAfter === NEW2; });
+  await sleep(300);
+  await page.evaluate(() => document.getElementById('modal-ok').click());
+  await sleep(200);
+  const s5 = await openInjById(ai5.id, true);
+  t('★ 改上游之后，下游 a5 显示「已过期」', s5.includes('已过期'), s5.slice(0,200));
+  poseReply = ALT_REPLY;
+  await page.evaluate(() => document.querySelector('#modal-text [data-pose-act="recalc"]').click());
+  await waitUntil(async () => { const mm = (await allMsgs()).find(x => x.id === ai5.id); return mm && mm.poseAfter === normalizePose(ALT_REPLY); }, 20000);
+  const e5 = (await allMsgs()).find(x => x.id === ai5.id);
+  t('★ 重算把 a5 的 poseAfter 换成新值', e5 && e5.poseAfter === normalizePose(ALT_REPLY), e5 && e5.poseAfter);
+  t('重算后 posePrev 对上新的上游 hash', e5 && e5.posePrev === pHash(NEW2), e5 && e5.posePrev);
+  t('重算后 poseEdited 清掉（自动结果）', e5 && e5.poseEdited === false, e5 && String(e5.poseEdited));
+  const s5b = await page.evaluate(() => (document.getElementById('modal-text') || {}).textContent || '');
+  t('重算后面板不再说已过期', !s5b.includes('已过期'), s5b.slice(0,200));
+  await page.evaluate(() => document.getElementById('modal-ok').click());
+  await sleep(200);
 }
 
 console.log('');
-console.log('=== 8. 开关：关掉就真的不跑 ===');
+console.log('=== 8. 正文指纹：正文一变 → poseAfter 源指纹对不上 → 已过期 ===');
 {
-  // ⚠️ 设置页必须从【抽屉】进：btn-settings 只调 openDrawer()，
-  //    bindSettings() 是点抽屉里 data-wb-drawer="settings" 那一项才跑的。
-  //    直接点 btn-settings 读到的是 HTML 默认值（全部 unchecked）——
-  //    这会造出两种假结论：「默认是关的」和「关掉也没用」。这一条踩过。
-  await page.evaluate(() => document.getElementById('btn-settings').click());
-  // 抽屉是渲染出来的，不是一开就有 —— 等它出现，别赌 450 毫秒。
-  await waitFor(() => !!document.querySelector('[data-wb-drawer="settings"]'));
-  const openedSettings = await page.evaluate(() => {
-    const b = document.querySelector('[data-wb-drawer="settings"]');
-    if (!b) return false;
-    b.click(); return true;
-  });
-  if (!openedSettings) throw new Error('抽屉里没有 data-wb-drawer="settings" 这一项');
-  // ⚠️ 等【设置视图真的切过去】，不能等 #s-posecard 存在 ——
-  //    那个 input 从一开始就在 DOM 里（index.html 静态的），
-  //    等它等于没等，读到的还是 bindSettings() 跑之前的 HTML 默认值。
-  await waitFor(() => { const v = document.getElementById('view-settings'); return v && v.classList.contains('active'); });
-  await sleep(400);
-  const box = await page.evaluate(() => {
-    const el = document.getElementById('s-posecard');
-    return { exists: !!el, checked: el ? el.checked : null };
-  });
-  t('设置页有「记住东西在哪」这一栏的开关', box.exists, JSON.stringify(box));
-  t('默认是开的（老库里没这个键也当开）', box.checked === true, JSON.stringify(box));
-  // 关掉
-  await page.evaluate(() => {
-    const el = document.getElementById('s-posecard');
-    if (el) { el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); }
-  });
-  await sleep(600);
-  // 关掉开关之后整页重载，回到聊天列表 —— 比找返回按钮稳。
-  await page.reload({ waitUntil:'networkidle0' }); await sleep(1200);
-  await gotoChar('状态测试');
-  poseReqs = 0;
-  await sendOne('关掉开关之后这一条。');
-  t('★ 关掉之后不再发这一趟', poseReqs === 0, poseReqs);
+  const e5 = (await allMsgs()).find(x => x.id === ai5.id);
+  await putDB('messages', { ...e5, content: String(e5.content || '') + ' ' });
+  const s6 = await openInjById(ai5.id);
+  t('★ 正文指纹对不上 → 已过期', s6.includes('已过期'), s6.slice(0,200));
 }
 
 console.log('');

@@ -68,10 +68,12 @@ await page.evaluateOnNewDocument(() => {
     ].join(L);
     const OK = '她抬头看了看窗外，雨点正砸在玻璃上。"……又下了。"' + L + L + '她把杯子往桌上一搁，水晃出来一点。';
     const STAMP = '【第 3 天 傍晚 18:50】' + L + '她抬头看了看天色，云压得很低。';
+    const STAMP_B = '[第 2 天 早上 07:20]' + L + '【清晨】她拉开窗帘，天刚亮。';
     let text = OK;
     if (window.__mode === 'leak-then-ok') text = window.__n === 1 ? LEAK : OK;
     else if (window.__mode === 'leak-twice') text = LEAK;
     else if (window.__mode === 'stamp') text = STAMP;
+    else if (window.__mode === 'stampbracket') text = STAMP_B;
     const chunk = (o) => 'data: ' + JSON.stringify(o) + L + L;
     const payload = chunk({ choices: [{ delta: { content: text } }] })
       + chunk({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 5 } })
@@ -188,6 +190,16 @@ const last3 = b3[b3.length-1] || '';
 t('★ 落库内容里没有时间标记', !last3.includes('【第 3 天') && !last3.includes('傍晚 18:50'), JSON.stringify(last3).slice(0,70));
 t('★ 正文还在（不是整条被吞）', last3.includes('云压得很低'), JSON.stringify(last3).slice(0,70));
 t('没有新增错误卡（上一轮那张还在）', (await page.$$('.err-bub')).length === errBase, '');
+
+console.log('');
+console.log('=== 3b. v0.5.9.34 图1：半角方括号时间前缀也剥 ===');
+await setMode('stampbracket');
+await send('天亮了。');
+const b3b = await bids();
+const last3b = b3b[b3b.length-1] || '';
+t('★ 落库内容里没有半角方括号时间标记', !last3b.includes('[第 2 天') && !last3b.includes('07:20'), JSON.stringify(last3b).slice(0,70));
+t('★ 剥完只剩「【清晨】…」——没把没「第 N 天」的【清晨】碰掉', last3b.startsWith('【清晨】') && last3b.includes('天刚亮'), JSON.stringify(last3b).slice(0,70));
+t('老的【】剥法不受影响（上一轮已验）', last3.includes('云压得很低') && !last3.includes('【第 3 天'), '')
 
 console.log('');
 console.log('=== 4. 提示词侧 ===');

@@ -97,6 +97,19 @@ const ok6 = await run('renderBody', '（她笑了 *嗯*\n然后又哭了）');
 t('跨行括号里的星号不动', ok6.includes('*嗯*'), ok6);
 t('跨行括号里没被包成心里话', !ok6.includes('inner-thought'), ok6);
 
+console.log('=== 三b. v0.5.9.34 图3：括号里只剩一对 *…* 包一句 → 心里话 ===');
+const th1 = await run('renderBody', '（*我其实不想去*）');
+t('括号里整句都是 *…* → inner-thought', th1.includes('<em class="inner-thought">我其实不想去</em>'), th1);
+t('去掉了括号和星号', !th1.includes('（') && !th1.includes('*'), th1);
+const th2 = await run('renderBody', '(*他要是真抹了我，我连怕都怕不成。*)');
+t('真例 (*…*) 也按心里话', th2.includes('inner-thought') && th2.includes('我连怕都怕不成'), th2);
+const th3 = await run('renderBody', '（她笑了，*嗯*）');
+t('括号里还有别的话 → 不按心里话（照旧原样）', !th3.includes('inner-thought') && th3.includes('*嗯*'), th3);
+const th4 = await run('renderBody', '(*好*)');
+t('只有 1 个汉字 → 不当心里话（阈值：≥2 汉字）', !th4.includes('inner-thought'), th4);
+const th5 = await run('renderBody', '(*^ω^*)');
+t('颜文字（没汉字）仍原样', th5 === '(*^ω^*)', th5);
+
 console.log('=== 四、朗读：这两种形状不能念出来 ===');
 const s1 = await run('ttsClean', '*他那个东西在响。');
 t('漏写右星号那段不念', !s1.includes('他那个东西在响'), JSON.stringify(s1));

@@ -99,8 +99,11 @@ t('31 DEFAULTS 里 lifeSelf 默认开', /lifeSelf: true,/.test(APP));
 t('32 DEFAULTS 里 lifeSlots 默认空对象（稀疏）', /lifeSlots: \{\},/.test(APP));
 // ⚠️ v0.5.8.10：来源多了一个（状态卡片五槽，优先），但「不拿库里的旧值兜底」这条没变 ——
 //    两个来源都只认【本轮】的，空就是空，那一段整段不出现。
-t('33 正文只认本轮的来源，不拿 stale 兜底',
-  APP.indexOf("pose: poseCard || ((LIVE && psyDir && psyDir.now) ? psyDir.now : ''),") > 0);
+// b 类（0.5.9.34 状态 v2）：旧断言钉的是「状态卡片这个来源优先、卡片没记成才用 psyDir.now」
+// （0.5.8.10 起的 pre-state）。v2 起注入只认「活动路径最后一条 assistant 的 poseAfter」
+// （_injectPose，链校验通过才有），连 psyDir.now 兜底也否掉了。
+t('33 正文只认 poseAfter（上一条的），没有就空（不拿 psyDir.now 兜底）',
+  APP.indexOf('pose: _injectPose,') > 0 && !/pose:\s*poseCard\s*\|\|/.test(APP));
 t('34 弹窗标题中性化成「角色本来在做」', APP.indexOf("tt('角色本来在做')") > 0);
 t('35 弹窗小字指向「角色自己的生活」', APP.indexOf('要改去「角色自己的生活」') > 0);
 t('36 设置页有七个文本框的渲染', APP.indexOf('data-life-slot') > 0);

@@ -19,26 +19,37 @@ const i1 = src.indexOf(END);
 if (i0 < 0 || i1 < 0) { console.log('锚点没找到：detectClock 那段被改动过，回来改 START/END'); process.exit(1); }
 const code = src.slice(i0, i1 + END.length);
 
+// v0.5.9.34 图2：detectClock 的 dayAdd 分支开始调 phaseFromHour(hour)（模块后面的函数）——
+// 纯 Node 抠源码的环境里没有它。把真源码一并抠来（连同它用的 rangeOf 桩），不是抄实现。
+const PF0 = src.indexOf('function phaseFromHour(h) {');
+const PF1 = src.indexOf("return 'night';", PF0);
+const PFEND = src.indexOf('\n}', PF1);
+const pfCode = src.slice(PF0, PFEND + 2);
+if (PF0 < 0 || PF1 < 0 || PFEND < 0) { console.log('锚点没找到：phaseFromHour 被改动过'); process.exit(1); }
 // 真实默认值，别在测试里另抄一份 —— 抄一份就成了第二真相源
 const DEFAULTS = { clockRanges: {
   dawn: [0, 5], morning: [5, 9], forenoon: [9, 11], noon: [11, 13],
   afternoon: [13, 17], evening: [17, 19], night: [19, 23], lateNight: [23, 24],
 } };
 const S = { clockRanges: DEFAULTS.clockRanges, clockMode: false };
+const clockKeys = Object.keys(DEFAULTS.clockRanges).map(k => ({ k }));
 const isRealClock = () => false;
 
-const make = new Function('S', 'DEFAULTS', 'isRealClock', 'initial', [
+const make = new Function('S', 'DEFAULTS', 'isRealClock', 'initial', 'CLOCK_PHASES', [
   'let clockState = initial;',
+  'const rangeOf = (k) => (S.clockRanges && S.clockRanges[k]) || DEFAULTS.clockRanges[k];',
+  pfCode,
   code,
   'return { detectClock, stripRecall, jumped: () => _clockJumped, setClock: (c) => { clockState = c; } };',
 ].join('\n'));
+
 
 let pass = 0, fail = 0;
 const t = (n, ok, ex = '') => { if (ok) { pass++; console.log('  OK   ' + n); } else { fail++; console.log('  FAIL ' + n + (ex ? '  -> ' + ex : '')); } };
 
 /** 一轮检测：设好当前时间 -> 跑 -> 拿返回 + 跨天标志 */
 const run = (text, clock) => {
-  const api = make(S, DEFAULTS, isRealClock, clock);
+  const api = make(S, DEFAULTS, isRealClock, clock, clockKeys);
   const out = api.detectClock(text);
   return { out, jumped: api.jumped() };
 };
@@ -123,6 +134,51 @@ t('引号外的叙述 + 括号内容照样推', r.out && r.out.day === 2, JSON.s
 r = run('夜里的竹林比来的时候冷', base());
 t('真实句子「夜里的竹林」-> night', r.out && r.out.phase === 'night', JSON.stringify(r.out));
 t('真实句子 -> 钟点 19 点', r.out && r.out.hour === 19, JSON.stringify(r.out));
+
+// —— v0.5.9.34 图2：跨天时从叙述里读钟点（只走 dayAdd 分支）——
+console.log('');
+console.log('=== 图2：跨天读钟点 ===');
+r = run('第二天，七点四十，她推开窗。', base());
+t('第二天，七点四十 → 07:40', r.out && r.out.hour === 7 && r.out.minute === 40, JSON.stringify(r.out));
+t('… 时段 phaseFromHour(7)=morning', r.out && r.out.phase === 'morning', JSON.stringify(r.out));
+r = run('第二天早上八点她醒了。', base());
+t('第二天早上八点 → 08:00', r.out && r.out.hour === 8 && r.out.minute === 0, JSON.stringify(r.out));
+t('… 时段 morning', r.out && r.out.phase === 'morning', JSON.stringify(r.out));
+r = run('第二天 7:40 的车。', base());
+t('第二天 7:40 → 07:40', r.out && r.out.hour === 7 && r.out.minute === 40, JSON.stringify(r.out));
+r = run('第二天 07:40', base());
+t('第二天 07:40 → 07:40（前导零）', r.out && r.out.hour === 7 && r.out.minute === 40, JSON.stringify(r.out));
+r = run('第二天下午三点', base());
+t('第二天下午三点 → 15:00', r.out && r.out.hour === 15 && r.out.minute === 0, JSON.stringify(r.out));
+t('… 时段 afternoon（初值就是 afternoon → out 里没有 phase 字段）', r.out && (!('phase' in r.out) || r.out.phase === 'afternoon'), JSON.stringify(r.out));
+r = run('第二天 15:00', { ...base(), phase: 'morning', hour: 8 });
+t('第二天 15:00（没写时段词）→ 15:00，时段由钟点得 afternoon', r.out && r.out.hour === 15 && r.out.phase === 'afternoon', JSON.stringify(r.out));
+r = run('第二天三点', base());
+t('第二天三点（没写时段词）→ 03:00 / dawn', r.out && r.out.hour === 3 && r.out.phase === 'dawn', JSON.stringify(r.out));
+r = run('第二天傍晚六点', base());
+t('第二天傍晚六点 → 18:00 / evening', r.out && r.out.hour === 18 && r.out.phase === 'evening', JSON.stringify(r.out));
+r = run('第二天晚上八点', base());
+t('第二天晚上八点 → 20:00 / night', r.out && r.out.hour === 20 && r.out.phase === 'night', JSON.stringify(r.out));
+r = run('第二天凌晨两点', base());
+t('第二天凌晨两点 → 02:00 / dawn', r.out && r.out.hour === 2 && r.out.phase === 'dawn', JSON.stringify(r.out));
+r = run('第二天，七点', base());
+t('第二天，七点 → 07:00', r.out && r.out.hour === 7 && r.out.minute === 0, JSON.stringify(r.out));
+r = run('第二天 7点40分', base());
+t('第二天 7点40分 → 07:40', r.out && r.out.hour === 7 && r.out.minute === 40, JSON.stringify(r.out));
+r = run('第二天，七点半', base());
+t('第二天，七点半 → 07:30', r.out && r.out.hour === 7 && r.out.minute === 30, JSON.stringify(r.out));
+r = run('第二天，她收拾了一下。', base());
+t('第二天没钟点 → 旧行为 05:00', r.out && r.out.hour === 5 && r.out.phase === 'morning', JSON.stringify(r.out));
+r = run('第二天下午十五点', base());
+t('第二天下午十五点（27 点）→ 无效，回旧行为（下午起点 13:00）', r.out && r.out.hour === 13 && (!('phase' in r.out) || r.out.phase === 'afternoon'), JSON.stringify(r.out));
+r = run('第二天晚上十二点', base());
+t('第二天晚上十二点（24 点）→ 无效，回旧行为（night 起点 19:00）', r.out && r.out.hour === 19 && r.out.phase === 'night', JSON.stringify(r.out));
+r = run('第二天她一点儿也不想动', base());
+t('「一点儿」不是在报时间 → 旧行为 05:00', r.out && r.out.hour === 5, JSON.stringify(r.out));
+r = run('她关上窗。“第二天七点四十再走。”', base());
+t('引号里的「第二天七点四十」不触发', r.out === null, JSON.stringify(r.out));
+r = run('第二天她说：“七点四十见。”', base());
+t('第二天在叙述里、钟点在引号里 → 仍是旧行为 05:00', r.out && r.out.day === 2 && r.out.hour === 5, JSON.stringify(r.out));
 
 console.log('');
 console.log('通过 ' + pass + ' 项 / 失败 ' + fail + ' 项');

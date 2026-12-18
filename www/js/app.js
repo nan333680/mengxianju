@@ -58,7 +58,7 @@ import { runOutline } from './plotoutline.js';
 // 状态卡片（0.5.8.10）：每轮一条「她现在什么样」。
 // 为什么单独一条通道、不并进判断层：见 posecard.js 头上那三条理由。
 // 它【不挂 liveV2】—— 判断层关着的时候正是它最该在的时候。
-import { runPose } from './posecard.js';
+import { runPose, normalizePose } from './posecard.js';
 // 周期性反思（0.5.4.1，借 Generative Agents 的 reflection）：
 // 把攒了几天的几件事合成一条更稳的看法，写回 beliefs。
 // 一天最多一次，失败返回 null，不挡聊天。
@@ -697,7 +697,16 @@ function renderBody(s) {
   // 那是既有行为，不在这次的范围里。
   const holes = [];
   html = html.replace(/[（(][^（）()]{0,300}[）)]/g, (m) => {
-    holes.push(m);
+    // v0.5.9.34 图3：整个括号里只剩一对 *…* 包住一句 → 按心里话（inner-thought）渲染。
+    // 判据（阈值手定）：去掉括号后的文本里至少 2 个汉字、且里面没有第二颗星 / 换行。
+    // 颜文字（(*^ω^*) / (*´ω｀*) / (*/ω＼*) 等）没有汉字 → 原样保留（e2e-star 那几条不变）。
+    // 不是「只剩一对星」的形态（多颗星 / 还有别的话）也照旧整个括号原样留着。
+    const im = m.match(/^[（(]\s*\*([^*\n]{1,300})\*\s*[）)]$/);
+    if (im && (String(im[1]).match(/[\u4e00-\u9fff]/g) || []).length >= 2) {
+      holes.push(INNER_OPEN + im[1] + '</em>');
+    } else {
+      holes.push(m);
+    }
     return '\ue000' + (holes.length - 1) + '\ue001';
   });
   html = pairBlockStars(html);
@@ -1295,6 +1304,75 @@ let _clockJumped = false;
  *   ② 调用点只取 day，phase / season / weather 全丢；
  *   ③ 时段词按规则数组顺序取第一个命中，同一段里「早上…晚上…」永远判 morning。
  */
+
+/**
+ * v0.5.9.34 图2：跨天时从叙述里读钟点。只由 detectClock 的 dayAdd 分支调用。
+ * 认：七点四十 / 七点 / 7:40 / 07:40 / 7点40 / 七点半 / 七点一刻；
+ * 前面带时段词（下午 / 傍晚 / 晚上 …）→ +12（只加一次；0–23 之外当无效）。
+ * 取 scan 里【最后出现】的一处（和 day/phase 的 lastOf 同规矩）；读不到 / 无效 → null
+ * （调用方维持旧行为：phase 起点 05:00）。
+ */
+function readClockTime(scan) {
+  const s = String(scan || '');
+  if (!s) return null;
+  const CN = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const toNum = (t) => {
+    const x = String(t == null ? '' : t);
+    if (/^\d+$/.test(x)) return Number(x);
+    let total = 0, cur = 0;
+    for (const ch of x) {
+      if (ch === '十') { total += (cur || 1) * 10; cur = 0; }
+      else if (Object.prototype.hasOwnProperty.call(CN, ch)) cur = CN[ch];
+      else return NaN;
+    }
+    return total + cur;
+  };
+  const mins = (t) => {
+    if (t == null) return 0;
+    if (t === '半') return 30;
+    if (t === '一刻') return 15;
+    if (t === '三刻') return 45;
+    if (t === '整') return 0;
+    return toNum(t);
+  };
+  let best = null;
+  const consider = (i, hour, minute) => {
+    if (!(hour >= 0 && hour <= 23)) return;
+    if (!(minute >= 0 && minute <= 59)) return;
+    if (!best || i > best.i) best = { i, hour, minute };
+  };
+  let m;
+  // 1) 数字钟 7:40 / 07:40
+  const re1 = /(?<!\d)(\d{1,2})\s*[:：]\s*(\d{1,2})(?!\d)/g;
+  while ((m = re1.exec(s))) consider(m.index, Number(m[1]), Number(m[2]));
+  // 2) 数字 + 点：7点40 / 7点 / 7点半 / 7点一刻
+  const re2 = /(?<!\d)(\d{1,2})\s*点\s*(半|一刻|三刻|整|\d{1,2}|[零〇一二两三四五六七八九十]{1,3})?/g;
+  while ((m = re2.exec(s))) {
+    const tail = s.slice(m.index + m[0].length, m.index + m[0].length + 2);
+    if (/^[点儿也多少]/.test(tail)) continue;   // 「一点儿」「一点点」不是在报时间
+    consider(m.index, Number(m[1]), mins(m[2]));
+  }
+  // 3) 中文数字 + 点：七点四十 / 七点 / 七点半 / 七点一刻
+  const re3 = /[零〇一二两三四五六七八九十]{1,3}\s*点\s*(半|一刻|三刻|整|[零〇一二两三四五六七八九十]{1,3})?/g;
+  while ((m = re3.exec(s))) {
+    const tail = s.slice(m.index + m[0].length, m.index + m[0].length + 2);
+    if (/^[点儿也多少]/.test(tail)) continue;
+    const hm = m[0].match(/^([零〇一二两三四五六七八九十]{1,3})\s*点\s*(.*)$/);
+    if (!hm) continue;
+    consider(m.index, toNum(hm[1]), mins(hm[2]));
+  }
+  if (!best) return null;
+  // 时段词 → +12（只加一次）。只认紧贴在钟点前面的那一个；早上 / 上午 / 凌晨 不加。
+  const pre = s.slice(Math.max(0, best.i - 8), best.i).replace(/[\s，,、。.!！?？;；:：…]+$/g, '').replace(/的$/, '');
+  const PM = ['下午', '午后', '傍晚', '黄昏', '日落', '晚上', '夜里', '夜晚', '入夜'];
+  const NOON = ['中午', '正午'];
+  let hour = best.hour;
+  if (PM.some(x => pre.endsWith(x))) hour += 12;
+  else if (NOON.some(x => pre.endsWith(x)) && hour >= 1 && hour <= 2) hour += 12;
+  if (hour < 0 || hour > 23) return null;
+  return { hour, minute: best.minute };
+}
+
 function detectClock(text) {
   _clockJumped = false;
   if (!text) return null;
@@ -1410,9 +1488,17 @@ function detectClock(text) {
     // 闸 4：钟点按【最终 phase】映射，不是固定 08:00。
     // 否则「（第二天晚上）」→ day+1 + phase=night + hour=08 → 「第 3 天 晚上 08:00」，
     // 而且这个错【每次 day 跳变都会发生】。
-    phase = phHit || 'morning';
-    hour = clockRangeOf(phase)[0];
-    minute = 0;
+    // v0.5.9.34 图2：先看叙述里有没有钟点（第二天，七点四十 → 07:40 / phase=phaseFromHour）。
+    const hm = readClockTime(scan);
+    if (hm) {
+      hour = hm.hour;
+      minute = hm.minute;
+      phase = phaseFromHour(hour);
+    } else {
+      phase = phHit || 'morning';
+      hour = clockRangeOf(phase)[0];
+      minute = 0;
+    }
     clockChanged = true;
   } else if (phHit && phHit !== phase) {
     phase = phHit;
@@ -4153,7 +4239,7 @@ async function showMsgMenu(el) {
       });
       window.dispatchEvent(ev);
       if (ev.defaultPrevented) return;
-      if (k === 'inj') { await showInj(turnInjOf(m)); return; }
+      if (k === 'inj') { await showInj(turnInjOf(m), undefined, m); return; }
       await showPsycheLedger(m); return;
     }
     if (k === 'branch') { await switchBranch(m); return; }
@@ -4632,6 +4718,205 @@ function turnInjOf(m) {
   return null;
 }
 
+
+/**
+ * v0.5.9.34（R55 §八）状态 v2 的短指纹：FNV-1a 32 bit → 8 位十六进制。
+ * — poseAfterHash（源正文指纹）/ posePrev（继承源指纹）都用它。只做一致性比较，不是安全哈希。
+ */
+function poseHash(s) {
+  const str = String(s == null ? '' : s);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** 当前版本的 pose 字段住在哪：有 variants 用 vIdx 那一版，否则是消息本身。 */
+function poseSlotOf(m) {
+  const vs = Array.isArray(m && m.variants) ? m.variants.filter(Boolean) : [];
+  if (vs.length) {
+    const i = Math.max(0, Math.min(vs.length - 1, Number(m && m.vIdx) || 0));
+    const v = vs[i];
+    return (v && typeof v === 'object') ? v : null;
+  }
+  return m || null;
+}
+
+/** 一条消息当前版本的 poseAfter 文本（空串 = 没有）。 */
+function poseAfterOf(m) {
+  const slot = poseSlotOf(m);
+  return String((slot && slot.poseAfter) || '');
+}
+
+/** 一条消息当前版本的 pose 记录（原样读它存的字段；有效性要另走 poseChainOf）。 */
+function poseRecOf(m) {
+  if (!m || m.role !== 'assistant') return null;
+  const slot = poseSlotOf(m);
+  if (!slot) return null;
+  return {
+    text: String(slot.poseAfter || ''),
+    from: Array.isArray(slot.poseAfterFrom) ? slot.poseAfterFrom.map(String) : [],
+    hash: String(slot.poseAfterHash || ''),
+    prev: String(slot.posePrev || ''),
+    edited: !!slot.poseEdited,
+    fail: !!slot.poseFail
+  };
+}
+
+/** 把 rec 的字段写回一个槽（变体对象或消息本身）。caller 自己 await msgs.add。 */
+function putPoseRec(slot, rec) {
+  if (!slot) return;
+  if (rec.text) slot.poseAfter = rec.text; else delete slot.poseAfter;
+  if (rec.from && rec.from.length) slot.poseAfterFrom = rec.from.slice(); else delete slot.poseAfterFrom;
+  if (rec.hash) slot.poseAfterHash = rec.hash; else delete slot.poseAfterHash;
+  slot.posePrev = rec.prev || '';
+  slot.poseEdited = !!rec.edited;
+  slot.poseFail = !!rec.fail;
+}
+
+/** 从 slot 抄一份 pose 字段（regenAsVariant 合并版本时要带上的那 6 个）。 */
+function poseFieldsOf(m) {
+  const slot = poseSlotOf(m);
+  if (!slot) return {};
+  const out = {};
+  if (slot.poseAfter) out.poseAfter = slot.poseAfter;
+  if (Array.isArray(slot.poseAfterFrom) && slot.poseAfterFrom.length) out.poseAfterFrom = slot.poseAfterFrom.slice();
+  if (slot.poseAfterHash) out.poseAfterHash = slot.poseAfterHash;
+  if (slot.posePrev) out.posePrev = slot.posePrev;
+  if (slot.poseEdited) out.poseEdited = true;
+  if (slot.poseFail) out.poseFail = true;
+  return out;
+}
+
+/**
+ * v0.5.9.34（R55 §八1）沿活动路径把 poseAfter 链读一遍 —— stale 是读时派算，不落字段。
+ *
+ * 一条有效 = 自己的源指纹对（poseAfterHash == poseAfterFrom 指向正文的 hash）
+ *          && （posePrev 为空 或 == 上一个有效 poseAfter 文本的 hash）。
+ * 对不上 / 上游失效 → 这条起后面都算 stale（不注入）。
+ */
+function poseChainOf(path) {
+  const p = Array.isArray(path) ? path : [];
+  const byId = new Map(p.map(m => [m.id, m]));
+  const states = new Map();
+  let lastValidText = '';
+  let lastValidId = '';
+  for (const m of p) {
+    if (!m || m.role !== 'assistant') continue;
+    const rec = poseRecOf(m);
+    if (!rec || !rec.text) continue;
+    const idsOk = rec.from.length > 0 && rec.from.every(id => byId.has(id));
+    const src = idsOk ? rec.from.map(id => String((byId.get(id) || {}).content || '')).join('\n') : '';
+    const srcOk = !!(idsOk && rec.hash === poseHash(src));
+    const prevOk = rec.prev === '' || rec.prev === poseHash(lastValidText);
+    const valid = !!(srcOk && prevOk);
+    states.set(m.id, { rec, valid, srcOk, prevOk });
+    if (valid) { lastValidText = rec.text; lastValidId = m.id; }
+  }
+  return { byId, states, lastValidText, lastValidId };
+}
+
+/** 按正文 hash 找一个版本的槽（§八2：换版本竞态按 hash 找，不认 vIdx）。找不到 → null。 */
+function poseWriteSlot(m, contentHash) {
+  const vs = Array.isArray(m && m.variants) ? m.variants.filter(Boolean) : [];
+  if (vs.length) {
+    const cur = Math.max(0, Math.min(vs.length - 1, Number(m && m.vIdx) || 0));
+    const th = vs.map(v => poseHash(String((v && typeof v === 'object') ? (v.text || '') : v)));
+    if (th[cur] === contentHash) return vs[cur];
+    const k = th.indexOf(contentHash);
+    return k >= 0 ? vs[k] : null;
+  }
+  return poseHash(String((m && m.content) || '')) === contentHash ? m : null;
+}
+
+/** 从路径 idx 往前数：本条所在的这一串 assistant（同一轮、到本条为止）的全部 id。 */
+function poseSpanIdsAt(path, idx) {
+  let a = idx;
+  while (a > 0 && path[a - 1] && path[a - 1].role === 'assistant') a--;
+  const out = [];
+  for (let i = a; i <= idx; i++) if (path[i] && path[i].role === 'assistant') out.push(path[i].id);
+  return out;
+}
+
+/**
+ * v0.5.9.34（R55 §四、§六–§八）状态 v2：post-state —— 算「这条回复之后」的 poseAfter。
+ * 由 send() 在回复落库 + 上屏之后 fire-and-forget 调用（不 await，不阻塞上屏）。
+ *
+ * · 一轮只调一次 runPose：recent = 最近 8 条（本轮各段合并成一条 assistant，一定在内）
+ *   + 本轮之前最近 7 条；userText 传 ''（别再 append 一遍他这轮的话）。
+ * · prev = 同路径最近一份有效 poseAfter 文本（lastValidText）；posePrev 记它的 hash。
+ * · 回来写之前校验：同 charId、消息还在、还在活动路径、正文 hash 没变。
+ * · 换版本（regenAsVariant）改过 vIdx → 按正文 hash 在 variants 里找 slot，不认 vIdx（§八2）。
+ * · 自己新建 AbortController，不复用 abortCtl.signal；用户按停止中断的回复走不到这里。
+ */
+async function postPoseAfter(charId, added) {
+  if (!charId || !Array.isArray(added) || !added.length) return;
+  const last = added[added.length - 1];
+  if (!last || !last.id) return;
+  const srcIds = added.map(x => x.id);
+  const srcHash = poseHash(added.map(x => String(x.content || '')).join('\n'));
+  const contentHash = poseHash(String(last.content || ''));
+
+  let path = [];
+  try { path = await curMsgs(charId); } catch { return; }
+  const i0 = path.findIndex(x => x.id === srcIds[0]);
+  if (i0 < 0) return;   // 已经不在活动路径上了
+
+  const ch0 = poseChainOf(path);
+  const prevText = ch0.lastValidText || '';
+  const prevHash = prevText ? poseHash(prevText) : '';
+
+  // recent：最近 8 条、且一定含本轮全文。分段并成一条 assistant —— 分段多于 8 时
+  // runPose 里的 slice(-POSE_N) 不会把本轮前面几段切掉。
+  const before = path.slice(0, i0);
+  const recent = before.slice(-7).map(x => ({ role: x.role, content: String(x.content || '') }));
+  recent.push({ role: 'assistant', content: added.map(x => String(x.content || '')).join('\n') });
+
+  const ctl = new AbortController();   // 自己的；abortCtl 那支属上一轮 / 可能已 null
+  let text = '';
+  try {
+    text = String(await runPose({
+      recent,
+      userText: '',
+      prev: prevText,
+      api: { apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider },
+      signal: ctl.signal
+    }) || '').trim();
+  } catch { text = ''; }
+
+  // 写前校验（§六5 / §八2）：同 charId、消息还在、还在活动路径、当前版本正文没变。
+  let all = [];
+  try { all = await msgs.list(charId); } catch { return; }
+  const m = all.find(x => x.id === last.id);
+  if (!m) return;
+  const byId = new Map(all.map(x => [x.id, x]));
+  if (srcIds.some(id => !byId.has(id))) return;
+  if (poseHash(srcIds.map(id => String((byId.get(id) || {}).content || '')).join('\n')) !== srcHash) return;
+  try { path = await curMsgs(charId); } catch { return; }
+  if (!path.some(x => x.id === last.id)) return;
+
+  // 换版本竞态：按正文 hash 在 variantsOf 里找 slot，不认 vIdx（§八2）。
+  const slot = poseWriteSlot(m, contentHash);
+  if (!slot) return;   // 正文已经换了 → 丢掉
+
+  if (!text) {
+    // 失败：不写 poseAfter（不拿旧值顶），只把 poseFail 记到这条消息上让人看得见。
+    slot.poseFail = true;
+    await msgs.add(m);
+    return;
+  }
+
+  slot.poseAfter = text;
+  slot.poseAfterFrom = srcIds;
+  slot.poseAfterHash = srcHash;
+  slot.posePrev = prevHash;
+  slot.poseEdited = false;
+  slot.poseFail = false;
+  await msgs.add(m);
+}
+
 /** 切到第 idx 版：改的是 content，别的都不动 */
 async function setVariant(m, idx) {
   const vs = variantsOf(m);
@@ -4679,7 +4964,8 @@ async function regenAsVariant(m, keepPrefix) {
   const idx = Math.max(0, Math.min(vs.length - 1, Number(m.vIdx) || 0));
   // v0.5.6.1：inj 也跟着存一份。不存的话两个版本共用消息上那一份，
   // 切到旧版看到的还是新版生成时留下的记录（气泡折叠 + 「这一轮用了什么」都错）。
-  vs[idx] = { text: m.content, story: m.story, speakerId: m.speakerId, inj: m.inj };
+  // v0.5.9.34 状态 v2：pose 的 6 个字段也要跟着版本走（§八2）。
+  vs[idx] = { text: m.content, story: m.story, speakerId: m.speakerId, inj: m.inj, ...poseFieldsOf(m) };
   await regenerate(keepPrefix);
   // regenerate 末尾是 send()（没 await），这里等它跑完
   for (let i = 0; i < 480 && busy; i++) await new Promise(r => setTimeout(r, 250));
@@ -4699,8 +4985,15 @@ async function regenAsVariant(m, keepPrefix) {
     return;
   }
   // 同理（v0.5.6.1）：新生成的那几版各自带着自己的 inj，一起进版本表。
-  const merged = vs.concat(tail2.map(x => ({ text: x.content, story: x.story, speakerId: x.speakerId, inj: x.inj })));
+  const merged = vs.concat(tail2.map(x => ({ text: x.content, story: x.story, speakerId: x.speakerId, inj: x.inj, ...poseFieldsOf(x) })));
   const first = tail2[0];
+  // v0.5.9.34 状态 v2：旧版本的 poseAfterFrom 记的是旧消息 id —— regenerate 把它删了、
+  // 新消息换了个 id 再并回来。不改的话切回旧版时源指纹永远对不上 → 假 stale（§四）。
+  for (const v of merged) {
+    if (v && Array.isArray(v.poseAfterFrom)) {
+      v.poseAfterFrom = v.poseAfterFrom.map(id => (id === m.id ? first.id : id));
+    }
+  }
   await msgs.add({ ...first, variants: merged, vIdx: merged.length - 1, content: merged[merged.length - 1].text });
   // 这次要是生成成了几条，把多余的并掉（它们的正文已经进版本表了）
   for (let i = 1; i < tail2.length; i++) {
@@ -8820,7 +9113,9 @@ function looksLikePromptEcho(text) {
 // 只认【行首】的、且括号里带「第 N 天」/「Day N」的：
 //   · 行首 —— 正文中间方括号多半是她自己的旁白（【笑声】），不能碰；
 //   · 必须带第 N 天 —— 同上，光有【】不算。
-const ECHO_STAMP = /^[ \t]*【[^】]{0,60}?(?:第[ \t]*[0-9０-９一二三四五六七八九十百]+[ \t]*天|Day[ \t]+\d+)[^】]{0,40}】[ \t]*/;
+// v0.5.9.34 图1：半角方括号的时间前缀 `[第 2 天 早上 07:20]` 以前漏剥 —— 开/闭括号同时认【】和 []。
+// 其余判据一个字不动（行首 + 内有「第 N 天 / Day N」；【清晨】这种没「第 N 天」的不碰）。
+const ECHO_STAMP = /^[ \t]*(?:【[^】]{0,60}?(?:第[ \t]*[0-9０-９一二三四五六七八九十百]+[ \t]*天|Day[ \t]+\d+)[^】]{0,40}】|\[[^\]]{0,60}?(?:第[ \t]*[0-9０-９一二三四五六七八九十百]+[ \t]*天|Day[ \t]+\d+)[^\]]{0,40}\])(?:[ \t]*)/;
 
 /**
  * 剥掉她写进正文的时间标记。剥完变空就原样返回（同 deflavorFor 的规矩：
@@ -9239,6 +9534,9 @@ let namedInText = false;
   let _prevCarry = null;
   let visibleText = '';
   let pastRaw = [];
+  // 状态 v2（0.5.9.34）：poseOn 在 try#1 里赋值、try#2 的收尾（postPoseAfter）还要用 ——
+  // 跨 try 边界的变量必须在函数顶层 let（本文件踩过很多次的同一个坑）。
+  let poseOn = false;
   // 「心里那一层」有没有出现过（0.5.3.4）。⚠️ 必须声明在 try【外面】：
   // 它在 try 里赋值，而下面那段重写回路在主流程（try/catch 之后），
   // 用块级 const 会直接 ReferenceError —— 症状是整轮卡在前置步骤、请求根本不发。
@@ -9773,36 +10071,24 @@ let namedInText = false;
       psyBefore = normalizePsyche({ ...psyBefore, life: deriveLife(psyBefore, { now: _now0, hour: _lifeHour, char: myChar, rnd: lifeRndFor(myChar.id, _lifeHour), lifeSelf: S.lifeSelf !== false, slots: S.lifeSlots }) });
     } catch { /* 推导失败就沿用读到的旧生活状态，不影响下面的判断 */ }
 
-    // 「上一轮记下的那行状态」（0.5.8.4 起，0.5.8.10 扩成五槽）：
-    //   判断层拿它当提取的惯性输入，状态卡片拿它当继承源。
-    // ⚠️ 这里是【唯一权威】那一份：'pose:<charId>' 只由状态卡片写（见下面写库那段）。
-    //    判断层的 now 只在卡片没记成时兜底注入，【不落库】——
-    //    两边都写就会互相覆盖，而且每覆盖一次就缩一次（40 字 vs 五槽）：
-    //    卡片写五槽 → 判断层读五槽压成 40 字写回去 → 卡片下一轮只读到 40 字 → 越滚越短。
-    const poseKey = 'pose:' + myChar.id;
-    let prevPose = '';
-    try {
-      const pv = await kv.get(poseKey, null);
-      prevPose = String((pv && pv.text) || '').trim();
-    } catch { prevPose = ''; }
+    // —— 状态 v2（0.5.9.34 · R55 §六–§八）：「角色此刻」只认 poseAfter ——
+    // 注入 = 活动路径最后一条 assistant 当前版本的 poseAfter（有效性走 poseChainOf 的链校验）。
+    // 旧的 pose:<charId> kv 退休：不读、不写、不迁移（它是回溯后没回退的那份错值）。
+    // 判断层的 now 也不再兜底 —— v2 没有 poseAfter（或 stale）→ 就是没有。
+    poseOn = S.poseCard !== false && S.liteMode !== true && !!S.apiKey;
+    let _posePath = [];
+    try { _posePath = await curMsgs(myCharId); } catch { _posePath = []; }
+    const _poseChain = poseChainOf(_posePath);
+    let _lastAiPose = null;
+    for (let i = _posePath.length - 1; i >= 0; i--) {
+      if (_posePath[i] && _posePath[i].role === 'assistant') { _lastAiPose = _posePath[i]; break; }
+    }
+    const _lastAiPoseSt = _lastAiPose ? _poseChain.states.get(_lastAiPose.id) : null;
+    // 这一轮真正注入的那一份（空 = 这一轮没有「角色此刻」；不拿旧值顶）
+    const _injectPose = (poseOn && _lastAiPoseSt && _lastAiPoseSt.valid) ? _lastAiPoseSt.rec.text : '';
+    // director 的「上一轮记下的样子」和 post-state 的 prev 同源：最近一份有效 poseAfter（§八3）
+    let prevPose = poseOn ? _poseChain.lastValidText : '';
     const recentForJudge = (pastRaw || []).slice(-12).map(m => ({ role: m.role, content: m.content }));
-
-    // —— 状态卡片（0.5.8.10）：这一轮她什么样 ——
-    // 在这里【只建 promise、不 await】：下面 liveV2 那两趟（独白 + 判断）也要几秒，
-    // 让它们一起在飞。v2 关着的时候它就是唯一在跑的并行任务，等它 2~4 秒，
-    // 正好藏在「点完发送到第一个字出来」这段本来就空着的时间里。
-    // ⚠️ 不挂 liveV2：它答的是「东西在哪」，不是「她怎么想」。
-    // ⚠️ 失败返回 ''（runPose 内部已经 catch），所以这里不用再兜 —— 绝不能挡住正文。
-    const poseOn = S.poseCard !== false && S.liteMode !== true && !!S.apiKey;
-    const posePromise = poseOn
-      ? runPose({
-          recent: recentForJudge,
-          userText: visibleText,
-          prev: prevPose,
-          api: { apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider },
-          signal: abortCtl && abortCtl.signal
-        })
-      : Promise.resolve('');
 
     if (LIVE && S.apiKey) {
       // ⚠️ v0.5.5.3：20s → 12s。这两趟在正文之前，谁跑满整轮就多等多久。
@@ -9834,7 +10120,7 @@ let namedInText = false;
           // 注意方向：小纲是【上游输入】，不是下游结论 —— 是判断层读它，
           // 不是小纲去读判断层（生成小纲那趟不跑 director / inner，见 plotoutline.js）。
           outline: (_cmds.find(c => c.k === 'outline' && c.arg) || {}).arg || '',
-          // 上一轮的位置（只作提取输入，见上面 poseKey 那段注释）
+          // 上一轮的位置（只作提取输入；v0.5.9.34 起与 post 的 prev 同源：最近一份有效 poseAfter）
           prevPose
         }).catch(err => { console.warn('[director] 外层兜底：' + ((err && err.message) || err)); return null; })
       ]);
@@ -9848,23 +10134,9 @@ let namedInText = false;
     // 独白兜底：独白那次没回来时，用判断层写下的那一句（只有 60 字，但总比没有强）。
     if (!innerText && psyDir && psyDir.inner) innerText = psyDir.inner;
 
-    // —— 状态卡片（0.5.8.10）：收这一轮的结果 ——
-    //
-    // 到这里 liveV2 那两趟已经跑完，所以这一行几乎不用等（卡片 2~4 秒，它们 6~12 秒）。
-    // 记成了就落库 —— 它是 'pose:<charId>' 唯一的写者，下一轮判断层和卡片都读它。
-    // 没记成【不覆盖】旧值（旧值下一轮还能当继承源，比丢了强），注入侧也【不拿旧值顶】
-    // （过时的位置进正文就是 0.5.8.4 治的那个病：她明明站着，提示词说她躺着）。
-    let poseCard = '';
-    let poseCardFail = false;
-    if (poseOn) {
-      try { poseCard = String(await posePromise || '').trim(); }
-      catch (err) { poseCard = ''; console.warn('[posecard] 取值失败：' + ((err && err.message) || err)); }
-      if (!poseCard) poseCardFail = true;
-      else {
-        try { await kv.set(poseKey, { text: poseCard, at: Date.now() }); }
-        catch (err) { console.warn('[posecard] 写库失败：' + ((err && err.message) || err)); }
-      }
-    }
+    // —— 状态 v2：这一轮不在正文前跑状态卡 ——
+    // 回复落库之后由 postPoseAfter() 另跑一趟（不阻塞上屏），结果写进该条的 poseAfter；
+    // 下一轮注入读的是「活动路径最后一条 assistant 当前版本的 poseAfter」。
 
     // 落库：就算这一轮判断失败，也要把【衰减后的】状态写回去 ——
     // 否则「昨晚那点火气」会一直停在原处不降（衰减只在读的时候发生，不写回就白算）。
@@ -9906,7 +10178,7 @@ let namedInText = false;
       //
       // ⚠️ 不拿库里的旧值兜底：过时的位置进正文就是 0.5.8.4 治的那个病
       //    （她明明站着，提示词说她躺着）。宁可这一轮没有。
-      pose: poseCard || ((LIVE && psyDir && psyDir.now) ? psyDir.now : ''),
+      pose: _injectPose,
       // 续写（0.5.8.5）：只用来判断「这一段空档能不能先带过去」，别处不读。
       // cont 在 :7826 就定好了（opts.cont），和 CONT_NUDGE 是同一个来源。
       cont,
@@ -10047,13 +10319,13 @@ let namedInText = false;
       //    真正进提示词的是卡片五槽（优先级见 buildTurnNote），卡片没记成才退回 now。
       //    记错来源的话，用户翻面板会以为她看到了、其实没看到。
       // ⚠️ 【不截断】：这一格就是拿来核对五槽齐不齐的，砍到 40 字等于砍掉「身边」那一槽。
-      pose: poseCard || ((LIVE && psyDir && psyDir.now) ? psyDir.now : ''),
+      pose: _injectPose,
       // 这一行是谁给的：'card' = 状态卡片（不挂 v2），'now' = 判断层兜底，'' = 这一轮没有。
-      poseSrc: poseCard ? 'card' : ((LIVE && psyDir && psyDir.now) ? 'now' : ''),
+      poseSrc: _injectPose ? 'after' : '',
       // 卡片这一轮【没记成】（超时 / 没连上 / 格式不对）。
       // 为什么必须显示出来：它和「她忘了」在界面上长得一模一样 ——
       // 用户会以为模型记不住，其实是这一趟没回来。不写出来就永远分不清。
-      poseFail: !!(poseOn && poseCardFail),
+      poseFail: false,
     };
 
     // —— 联网搜索（只有明确打了 /搜 才走这里）——
@@ -10731,6 +11003,15 @@ let namedInText = false;
     } catch { /* 推不动就靠 ts 兜底 */ }
     // 到这一步这一轮是真的成了（下面 finally 里"自动续一幕"只看这个标记）
     sceneOk = true;
+    // —— 状态 v2（0.5.9.34）：post-state ——
+    // 这条回复落库 / 上屏之后，再拿「到这条回复为止」的聊天算一遍「角色此刻」。
+    // 不 await：这一趟（2~4 秒）不能拖住上屏，也不能拖住 finally 的 busy 收尾；
+    // 下一轮注入会读它写下的 poseAfter。用户按「停止」的回复根本走不到这里。
+    if (poseOn && added.length) {
+      try {
+        postPoseAfter(myCharId, added).catch(err => console.warn('[poseafter] ' + ((err && err.message) || err)));
+      } catch (err) { console.warn('[poseafter] ' + ((err && err.message) || err)); }
+    }
     // 群聊：这一轮说完了，轮到下一个人（v0.4.0）。
     // ⚠️ 放在落库【之后】—— 先推轮次再落库的话，落库失败会白推一格，
     //    表现是"有人被跳过了"，而且没人看得出为什么。
@@ -14078,8 +14359,8 @@ function infoBox(title, html, onMount) {
  * 纯展示，不发请求、不花 token。能回答的问题：她这一轮到底知不知道自己搬过家、
  * 那条世界书命中没有、剧情卡停在哪一拍。在这之前这些都只能靠回复反推。
  */
-/** @param {any} inj @param {any} [host] 给了就把内容画进它，不给就弹 #modal（手机端一直走后者） */
-async function showInj(inj, host) {
+/** @param {any} inj @param {any} [host] 给了就把内容画进它，不给就弹 #modal（手机端一直走后者） @param {any} [msg] 这条 assistant 消息（状态 v2 的「这条回复之后」要它） */
+async function showInj(inj, host, msg) {
   if (!inj) {
     // v0.5.6.1：版本表里【这一版】没有记录。以前这里静默 return ——
     // 点下去什么都不发生，看着像按钮坏了。现在说清楚它为什么是空的。
@@ -14163,24 +14444,43 @@ async function showInj(inj, host) {
       + '<div class="inj-row">' + esc(String(inj.life)) + '</div>'
       + '<i class="inj-why">' + esc(tt('这是软件按时段配的处境，不是角色卡的设定。要改去「角色自己的生活」。')) + '</i>');
   }
-  // —— 「你这会儿的样子」（0.5.8.4 / 0.5.8.10 扩成五槽）——
-  // 三种状态必须分开显示，因为它们看起来一样、原因完全不同：
-  //   ① 有五槽 → 状态卡片记成了（每轮一个小请求，不挂 v2）
-  //   ② 只有 40 字那一句 → 卡片没记成，判断层兜底的（v2 开着才有）
-  //   ③ 明说「没记成」→ 请求超时 / 没连上 / 格式不对。不写出来，用户会读成「她又忘了」，
-  //      然后去改提示词、改角色卡，而真正该看的是网络。
-  if (inj.pose || inj.poseFail) {
-    const rows = [];
-    if (inj.pose) {
-      rows.push('<div class="inj-row">' + esc(String(inj.pose)) + '</div>');
-      if (inj.poseSrc === 'now') {
-        rows.push('<i class="inj-why">' + esc(tt('这一轮是判断层顺手记的（状态卡片没记成）。')) + '</i>');
+  // —— 「角色此刻」v2（0.5.9.34）：两格分开 ——
+  // ① 本轮注入 = inj.pose（v2 后 = 上一条的 poseAfter，本轮真正用的那一份）
+  // ② 这条回复之后 = poseAfterOf(msg)（post-state 算的这一条）
+  // 【改】【⟳ 重算】放第二格（§六2 / §六6）。
+  {
+    const _injPose = String(inj.pose || '').trim();
+    const _poseRows = [];
+    _poseRows.push('<div class="pose-cell" data-pose-cell="inj"><div class="pose-h">' + esc(tt('本轮注入')) + '</div>'
+      + (_injPose ? '<div class="inj-row">' + esc(_injPose) + '</div>'
+        : '<div class="inj-row dim">' + esc(tt('（这一轮没有注入「角色此刻」）')) + '</div>')
+      + '</div>');
+    if (msg) {
+      let _pathNow = [];
+      try { _pathNow = await curMsgs(msg.charId || curCharId); } catch { _pathNow = []; }
+      const _mNow = _pathNow.find(x => x.id === msg.id) || null;
+      const _rec = _mNow ? poseRecOf(_mNow) : null;
+      const _st = _mNow ? (poseChainOf(_pathNow).states.get(_mNow.id) || null) : null;
+      const _after = _rec ? String(_rec.text || '') : '';
+      const _stale = !!(_after && !(_st && _st.valid));
+      let _afterHtml = '';
+      if (_after) {
+        _afterHtml = '<div class="inj-row">' + esc(_after) + '</div>';
+        if (_stale) _afterHtml += '<i class="inj-why">' + esc(tt('已过期 · 对不上这条回复（上游变过或正文变过）—— 点 ⟳ 重算')) + '</i>';
+        if (_rec.edited) _afterHtml += '<i class="inj-why">' + esc(tt('（手改过）')) + '</i>';
+      } else if (_rec && _rec.fail) {
+        _afterHtml = '<i class="inj-why">' + esc(tt('这一条没记成 —— 请求超时或没连上，不是角色忘了。')) + '</i>';
+      } else {
+        _afterHtml = '<div class="inj-row dim">' + esc(tt('（还没有记这条回复之后的样子）')) + '</div>';
       }
+      _poseRows.push('<div class="pose-cell" data-pose-cell="after"><div class="pose-h">' + esc(tt('这条回复之后')) + '</div>'
+        + _afterHtml
+        + '<div class="pose-acts">'
+        + '<button type="button" class="pose-act" data-pose-act="edit">' + esc(tt('改')) + '</button>'
+        + '<button type="button" class="pose-act" data-pose-act="recalc">' + esc(tt('⟳ 重算')) + '</button>'
+        + '</div></div>');
     }
-    if (inj.poseFail) {
-      rows.push('<i class="inj-why">' + esc(tt('这一轮没记成 —— 请求超时或没连上，不是角色忘了。')) + '</i>');
-    }
-    secs.push('<h4 class="inj-h">' + esc(tt('角色此刻')) + '</h4>' + rows.join(''));
+    secs.push('<h4 class="inj-h">' + esc(tt('角色此刻')) + '</h4>' + _poseRows.join(''));
   }
   if (inj.arc) {
     const ai = (Number(inj.arc.i) || 0) + 1;
@@ -14235,6 +14535,18 @@ async function showInj(inj, host) {
   sec('世界书 · 常驻', inj.wbC);
   const html = (secs.length ? secs.join('') : '<p class="hint-text">这一轮除了人设和聊天记录，什么附加内容都没注入。</p>')
     + '<p class="hint-text">人设、聊天记录、滚动摘要每轮都在，这里不逐条列。</p>';
+  // 状态 v2：「改」「⟳ 重算」按钮是字符串拼的，没有内联 onclick —— 装好 DOM 之后接一下。
+  const bindPoseActs = (root) => {
+    root.querySelectorAll('[data-pose-act]').forEach(b => {
+      b.onclick = async (ev) => {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        if (!msg) return;
+        const act = b.getAttribute('data-pose-act');
+        if (act === 'edit') await poseEditAfterDialog(msg.id, inj, host);
+        else if (act === 'recalc') await poseRecalcAfter(msg.id, inj, host);
+      };
+    });
+  };
   // ── R4：宿主模式 ──
   // 内容部分到这里就结束了；下面全是「装进 #modal」的装箱逻辑。
   // 桌面端传了 host 就跳过装箱，只把内容放进去 —— 右栏不需要弹窗、
@@ -14244,6 +14556,7 @@ async function showInj(inj, host) {
     host.querySelectorAll('.inj-src').forEach(b => {
       b.onclick = () => jumpToMsg(b.dataset.src);
     });
+    bindPoseActs(host);
     return;
   }
   // 这里不用 infoBox：它只在点「知道了」时 resolve，而「看原话」要把弹层关掉再跳，
@@ -14265,6 +14578,102 @@ async function showInj(inj, host) {
   $('modal-text').querySelectorAll('.inj-src').forEach(b => {
     b.onclick = () => { const id = b.dataset.src; close(); jumpToMsg(id); };
   });
+  bindPoseActs($('modal-text'));
+}
+
+/** v0.5.9.34 状态 v2 · C：手改「这条回复之后」的五槽文本（同一格式，正常化后存）。 */
+async function poseEditAfterDialog(msgId, inj, host) {
+  const p0 = await curMsgs(curCharId);
+  const m0 = p0.find(x => x.id === msgId);
+  if (!m0) { toast(tt('这条已经不在了')); return; }
+  const rec0 = poseRecOf(m0);
+  const box = $('modal');
+  $('modal-title').textContent = tt('改「角色此刻」');
+  $('modal-text').innerHTML =
+    '<p class="hint-text">' + esc(tt('五槽格式：在哪：…｜姿势：…｜手里：…｜身上：…｜身边：…（至少两槽）。')) + '</p>'
+    + '<textarea id="pose-edit-text" rows="4" style="width:100%;resize:vertical"></textarea>';
+  $('pose-edit-text').value = rec0 ? rec0.text : '';
+  $('modal-ok').textContent = tt('保存');
+  $('modal-cancel').classList.remove('hidden');
+  $('modal-cancel').onclick = () => {
+    box.classList.add('hidden');
+    showInj(inj, host && host.isConnected ? host : undefined, m0).catch(() => {});
+  };
+  $('modal-ok').onclick = async () => {
+    const ta = $('pose-edit-text');
+    const text = normalizePose(ta ? ta.value : '');
+    if (!text) { toast(tt('格式没认出来：至少两槽，用 ｜ 隔开（例：在哪：…｜姿势：…）'), 3800); return; }
+    let ok = false;
+    try { ok = await savePoseAfterEdit(msgId, text); } catch (err) { toast('没改成：' + ((err && err.message) || err)); return; }
+    if (!ok) { toast(tt('这条已经不在了，没改成'), 3200); return; }
+    toast(tt('改好了'));
+    box.classList.add('hidden');
+    if (host && host.isConnected) await showInj(inj, host, m0);
+    else await showInj(inj, undefined, m0);
+  };
+}
+
+/** 手改落库：写本条当前版本的 poseAfter + poseEdited；下游由 posePrev 链自动 stale。 */
+async function savePoseAfterEdit(msgId, text) {
+  const path = await curMsgs(curCharId);
+  const idx = path.findIndex(x => x.id === msgId);
+  if (idx < 0) return false;
+  const m = path[idx];
+  const slot = poseSlotOf(m);
+  if (!slot) return false;
+  const byId = new Map(path.map(x => [x.id, x]));
+  const ids = poseSpanIdsAt(path, idx);
+  const prevText = poseChainOf(path.slice(0, idx)).lastValidText || '';
+  slot.poseAfter = text;
+  slot.poseAfterFrom = ids;
+  slot.poseAfterHash = poseHash(ids.map(id => String((byId.get(id) || {}).content || '')).join('\n'));
+  slot.posePrev = prevText ? poseHash(prevText) : '';
+  slot.poseEdited = true;
+  slot.poseFail = false;
+  await msgs.add(m);
+  return true;
+}
+
+/** v0.5.9.34 状态 v2 · C：按这一条的上下文重算（写完下游由 posePrev 链自动 stale）。 */
+async function poseRecalcAfter(msgId, inj, host) {
+  const charId = curCharId;
+  let path = await curMsgs(charId);
+  let idx = path.findIndex(x => x.id === msgId);
+  if (idx < 0) { toast(tt('这条已经不在了')); return; }
+  const contentHash0 = poseHash(String(path[idx].content || ''));
+  const prevText = poseChainOf(path.slice(0, idx)).lastValidText || '';
+  toast(tt('正在重算「角色此刻」…'), 1500);
+  const ctl = new AbortController();
+  let text = '';
+  try {
+    const recent = path.slice(0, idx + 1).map(x => ({ role: x.role, content: String(x.content || '') }));
+    text = String(await runPose({
+      recent,
+      userText: '',
+      prev: prevText,
+      api: { apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider },
+      signal: ctl.signal
+    }) || '').trim();
+  } catch { text = ''; }
+  if (!text) { toast(tt('没算出来（请求超时或格式不对）'), 3600); return; }
+  const p2 = await curMsgs(charId);
+  const i2 = p2.findIndex(x => x.id === msgId);
+  if (i2 < 0) return;
+  if (poseHash(String(p2[i2].content || '')) !== contentHash0) return;
+  const m = p2[i2];
+  const slot = poseSlotOf(m);
+  if (!slot) return;
+  const ids = poseSpanIdsAt(p2, i2);
+  const byId = new Map(p2.map(x => [x.id, x]));
+  slot.poseAfter = text;
+  slot.poseAfterFrom = ids;
+  slot.poseAfterHash = poseHash(ids.map(id => String((byId.get(id) || {}).content || '')).join('\n'));
+  slot.posePrev = prevText ? poseHash(prevText) : '';
+  slot.poseEdited = false;
+  slot.poseFail = false;
+  await msgs.add(m);
+  toast(tt('重算好了'));
+  await showInj(inj, host && host.isConnected ? host : undefined, m);
 }
 
 /**
@@ -14404,7 +14813,7 @@ window.addEventListener('mxj:rail-inj', async (/** @type {CustomEvent} */ e) => 
     d.host.innerHTML = '<p class="hint-text">' + esc(tt('这条已经不在了 —— 可能归档了，或者在另一条线上。')) + '</p>';
     return;
   }
-  await showInj(turnInjOf(mm), d.host);
+  await showInj(turnInjOf(mm), d.host, mm);
 });
 
 window.addEventListener('mxj:rail-ledger', async (/** @type {CustomEvent} */ e) => {
@@ -24724,7 +25133,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.33';
+const WEB_VERSION_FALLBACK = '0.5.9.34';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';
@@ -25243,4 +25652,3 @@ init().catch(e => {
     + '<div style="font-size:16px;margin-bottom:12px">启动失败：' + esc(e.message) + '</div>'
     + '<pre style="white-space:pre-wrap;color:#9aa;font-size:11px">' + tail + '</pre></div>';
 });
-

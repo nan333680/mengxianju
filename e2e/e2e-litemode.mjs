@@ -257,8 +257,10 @@ t('有缓存命中那一行', noteHtml.includes('缓存命中'), noteHtml.slice(
 console.log('');
 console.log('=== 6. 源码：两处门都在 ===');
 const src = fs.readFileSync(WWW + '/js/app.js', 'utf8');
+// b 类（0.5.9.34 状态 v2）：旧断言写死 `const poseOn = …` —— v2 起 poseOn 提到函数顶层
+// let（try#2 的 postPoseAfter 也要用，跨 try 边界不能块级 const），赋值表达式本身一字没变。
 t('门一 poseOn 里有 S.liteMode !== true',
-  /const poseOn = S\.poseCard !== false && S\.liteMode !== true && !!S\.apiKey;/.test(src));
+  /poseOn = S\.poseCard !== false && S\.liteMode !== true && !!S\.apiKey;/.test(src));
 t('门二 clockFlow 分支里有 S.liteMode !== true',
   /\} else if \(S\.clockFlow !== false && S\.liteMode !== true && !isRealClock\(\)/.test(src));
 

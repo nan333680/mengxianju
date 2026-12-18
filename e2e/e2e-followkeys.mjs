@@ -37,7 +37,9 @@ page.on('request', req => {
   if (u.includes('deepseek') || u.includes('/chat/completions')) {
     if (req.method()==='OPTIONS') { req.respond({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'*'}}); return; }
     const b = JSON.parse(req.postData()||'{}');
-    lastSys = (b.messages||[]).map(m=>m.content||'').join(String.fromCharCode(10));
+    // v0.5.9.34 状态 v2：回复后多了一趟 post-state（不含正文/表达方式那段）——
+    // lastSys 只认【正文那趟】，别被那趟状态卡请求覆盖（旧代码看的是最后一个请求）。
+    if (!(b.messages||[]).some(m => String(m.content||'').includes('只记一样东西'))) lastSys = (b.messages||[]).map(m=>m.content||'').join(String.fromCharCode(10));
     if (b.stream) {
       const pl='data: '+JSON.stringify({choices:[{delta:{content:'好。'}}]})+String.fromCharCode(10,10)+'data: [DONE]'+String.fromCharCode(10,10);
       req.respond({status:200,headers:{'Access-Control-Allow-Origin':'*'},contentType:'text/event-stream',body:pl}); return;

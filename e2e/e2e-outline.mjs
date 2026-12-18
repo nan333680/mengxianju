@@ -61,6 +61,11 @@ page.on('request', req => {
       req.respond({status:200,headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',
         body:JSON.stringify({choices:[{message:{content:OUTLINE_REPLY}}]})}); return;
     }
+    // v0.5.9.34 状态 v2：回复后多了一趟 post-state —— 它不含本轮小纲那段，别让
+    // lastMainSys 被它覆盖（这个 mock 原先认「最后一个非 outline 请求 = 正文」）。
+    if (joined.includes('只记一样东西')) {
+      req.respond({status:200,headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',body:JSON.stringify({choices:[{message:{content:'{}'}}]})}); return;
+    }
     mainReqs++; lastMainSys = joined;
     if (b.stream) {
       const pl='data: '+JSON.stringify({choices:[{delta:{content:'好。'}}]})+String.fromCharCode(10,10)+'data: [DONE]'+String.fromCharCode(10,10);

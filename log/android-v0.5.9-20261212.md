@@ -8594,3 +8594,7 @@ DONE
 - `d30eb81` release: 0.5.9.34 —— 三图小修 + 状态 v2（R55；vc248）—— 18 files，+1344/−238（含 docs/R55、2 个新 e2e）
 - `version.json` 没动；没 tag；没 Release（四段号本地测试版）。
 - 接下来：push，然后等用户安装验证。
+
+## 02:16 · 手（push 完成）
+
+`c56792d` → origin/main（`git -c http.proxy= -c https.proxy= push origin main`；默认代理 127.0.0.1:7897 当时没在听，直连成功）。提交后 ci-check 仍绿（HEAD 三方 0.5.9.34 一致）。

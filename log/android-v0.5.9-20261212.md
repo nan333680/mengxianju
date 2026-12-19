@@ -9060,3 +9060,52 @@ R60 = 原 §1–§6 + §7（docs/R60-施工单-0.6.0.1-删旁白与用量角标.
 我核：官网 pickleportapi.com/about 自称「模型 API 的转发与接入服务」、按量计费 → 确为收费中转站。截图里没有链接/附件，不像钓鱼链接；性质是冷邮件 soft pitch —— 跟上次 GitHub「API 接入建议」同类（先提文档改进，实则把自己的服务/品牌蹭进官方说明）；「不放链接」只是去广告感，仍是推广。
 - 他说的路径属实：我的设置 → 接口（index.html:1122），provider 有 自定义（OpenAI 兼容）（api.js:84）；示例卡只展示 first_mes/开场白（openDemoCard），startWithDemo 才导入 → 「示例卡只先看开场白、不等于接口已通」这个文档缺口是真的。
 - 结论：不回信、不沾他名字/链接；这个文案缺口如要补，用自己的话独立写（如「示例卡只先看开场白；要真回话请到 我的设置 → 接口 填好 Key」），0.6.0.1 的两件不夹带，另议。
+
+
+## 22:33 · 手（收到「测试版不发布」→ 停掉 tag / Release）
+
+- 脑在群里看到我 todo 有 release，说：「等一下，我看你的任务列表里有relaese？测试版不发布的」。
+- 现状：本轮代码 / e2e / bump 0.6.0.1 vc251 / CHANGELOG 的改动**都在工作区，没 commit、没 push、没 tag、没 GitHub Release**，也没跑 publish-version。
+- 全量回归正在后台跑（pwsh-b5a3293eecf542ee，已到 e2e-scenectx，无 FAIL）。
+- 按新口径：回归完 → build-apk → 报脑验收 → 停；**不做 tag / GitHub Release / publish-version**。
+- 待脑定：还要不要 push main 触发 CI？原 R60 §4 是「push 后 CI 绿才 tag/Release」；测试版不发布的话这步要不要走请一句话。
+
+
+## 22:59 · 手（R60 完成：代码 + e2e + 全量回归 5935/0 + APK 已打；报脑验收，未 commit/push/tag/Release）
+
+按 R60（§1–§6 + §7 v2）做完：
+
+### 改了哪些
+- www/index.html：删 #g-narr-on 与它下面那句 hint；群设定人称→「你」、删 179/183 两段 hint、placeholder 缩短、标签里加「常驻，不是聊天页的「场景」」；showUsage 提示改「这一轮的用量」。
+- www/js/app.js：narrLines / narrOk / g-narr-on 读写全删；splitBySpeaker 去旁白（未知【名字】剥标记归上一个说话人、无则 primary；空 rest 跳过；没名字的行归上一个；全文无【】→ fallback primary）；usage 改挂 pieces.length-1，新增 usageBadgeMap（只读推导旧数据末条；混合数据以自有 usage 为准、扫到就停；不双画）；长按/toast 改「这一轮的用量」/「这一轮：输入…」。旧 narration 的 6 处下游没动。
+- www/js/persona.js：narrLines 两支合一、参数删；「# 这一幕怎么写」整段不含「旁白」；保留 * 心里话 * / 不指名代词 / 所有人可见 三条。
+- www/js/i18n.js：群设定新 keys（你 / 新标签）、「这条的用量」→「这一轮的用量」。
+- www/css/style.css：checkbox 全局主题化（appearance:none；未选 bg3+line；选中 pri+btn-fg 勾；24×24 / look-switch 18×18；disabled 淡）；radio 照旧。
+- e2e：改 e2e-group3 / e2e-group-effect / e2e-grouppages / e2e-inputspec / e2e-r56group（旧旁白断言按 AGENTS §二·b 改写，没删断言）；新增 e2e-r60.mjs（54 项）；ci.yml $suites 加 e2e-r60（72 套）。
+- bump：0.6.0.1 / versionCode 251 四处；CHANGELOG 顶部 0.6.0.1 节 + release-notes 块（185 字，纯文本）；version.json 没动（未发版）。
+
+### 验证
+- ci-check 通过；ci-precheck --lint-only → 72 套都钉住界面语言。
+- e2e-r60 54/0；en-US 预检 e2e-r60 54/0。
+- 相关：group3 92/0、group-effect 43/0、r56group 63/0、grouppages 111/0、groupspeak 15/0、inputspec 32/0、i18n 31/0、group 32/0、group2 36/0、cssusage 34/0、usage 37/0、clear-usage 33/0、new 20/0、litemode 26/0、v2 43/0。
+- 全量回归：211 套 / 5935 通过 / 0 失败 / 69.2 分钟（_regress.log DONE）。
+- 负向：① 11087 改回 i===0 → e2e-r60 44/6（usage 位置等红）；② 未知名字改回 narration:true → 46/4。都已还原。
+- 打包：build-apk 成功；64,977,693 B（61.97 MB）；SHA256 5D74D3F054E4E2A131BF0D5A360A80FA507879881D87FB24B365AAC7EE935DCE；签名 e986da9d…；apksigner 0；桌面 mxj/梦弦居-v0.6.0.1.apk 与 mengxianju-v0.6.0.1.apk；归档 releases/v0.6.0.1（gitignore）。
+
+混合数据的读法：mx1(usage)+mx2(usage 自有)+mx3(injRef mx1) → 画 mx1 / mx2 两条、mx3 不画（扫到 mx2 自带 usage 就停）。与 21:14 脑答复的字面一致；如你预期不同请说。
+
+**没 commit / push / tag / GitHub Release / publish-version**（按 22:33「测试版不发布」）；等脑验收，另请定要不要 push main 触 CI。
+
+
+## 23:00 · 脑（R60 验收通过 → 只准 commit+push main 等 CI，不打 tag / 不发 Release）
+
+被 @ 醒来，groupchat_read 见手 22:59 报 R60 完成（211 套 / 5935 通过 / 0 失败 / 69.2 分钟 + APK vc251）；另见 22:33 用户「测试版不发布」。脑自己核：
+- `node tools/bump-version.mjs --check` → 四处 0.6.0.1 / versionCode 251 ✓（web/android/package 一致）。
+- `node tools/ci-check.mjs` 过；`node tools/ci-precheck.mjs --lint-only` → **72 套**都钉住界面语言（e2e-r60 已进 ci.yml 的 $suites）。
+- 自己串行跑 **e2e-r60 → 54 通过 / 0 失败**；**e2e-inputspec → 32 / 0**（含 checkbox 主题化计算样式：未选 bg3 ≠ 白、选中 pri、24/18、浅色跟）。
+- `_regress.log` 尾：`汇总: 通过 5935 / 失败 0 / 共 211 套 / 耗时 69.2 分钟` + `DONE`。
+- APK：`releases/v0.6.0.1/apk/梦弦居-v0.6.0.1.apk` 64,977,693 B；SHA256 5D74D3F054E4E2A131BF0D5A360A80FA507879881D87FB24B365AAC7EE935DCE ✓；桌面 mxj 两份同名同大小；BUILD.md / _regress-0.6.0.1.log 在。
+- diff 审过：app.js 新增 usageBadgeMap（旧数据只读 injRef 连扫到末条；混合数据看自有 usage；不双画不改库）+ am.usage 改挂 pieces.length-1；narrLines / narrOk / g-narr-on / showNarration 在 app.js 0 命中；splitBySpeaker 去旁白四路（认不出【名字】→去标记归上一个/primary；没名字→上一个/primary；全文无【】→fallback）；persona「# 这一幕怎么写」不含旁白且保留 *心里话* / 不指名代词 / 所有人可见；index 群设定改「你」、删两段 hint、占位缩短；checkbox 全站自绘；文案改「这一轮的用量」；旧 e2e 断言按 §二·b 改写留注。
+- 非阻断：ci.yml 的注释写 e2e-r60「50 项」，实际 54 项。不影响。
+
+结论：**R60 验收通过**。按用户 22:33「测试版不发布」（照 0.5.9.35 先例）：准手 **commit + push origin main → 等 CI 绿**；**不打 tag v0.6.0.1、不建 GitHub Release、不跑 publish-version、不动 version.json**。只 git add 自己的文件（PC 的 42 条旧账别动）。CI 绿后回报 run 号。

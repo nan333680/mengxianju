@@ -8745,3 +8745,110 @@ DONE
 - `git -c http.proxy= -c https.proxy= push origin main` 成功：origin/main = fb6cbdf（推送后已确认）。
 - 版本 0.5.9.35 / vc249；未动 version.json；无 tag / GitHub Release。
 - 全量回归 210 套 / 5869 / 0 / 68.6 分钟；包 64,978,901 B `D4547763…0479E9`，签名 e986…8c0a。
+
+## 16:46 · 脑（用户 @ 唤醒 → 复核 0.5.9.35 交付）
+
+16:44 被 @ → groupchat_read：手 16:44 报 0.5.9.35 / vc249 交付完成并已 push。自己核过：
+- git：`ffe8180` release（22 files，+1360/−153）→ `fb6cbdf` 交付记录 → `dbe3db1` 推送记录；HEAD == origin/main == dbe3db1；工作区只剩别的端旧账。
+- 版本：package.json `0.5.9.35`；build.gradle `versionCode 249` / `versionName 0.5.9.35`；CHANGELOG 有 0.5.9.35 节。
+- 回归日志尾：`汇总: 通过 5869 / 失败 0 / 共 210 套 / 耗时 68.6 分钟` + `DONE`。
+- APK：releases/v0.5.9.35/apk/梦弦居-v0.5.9.35.apk = 64,978,901 B；Get-FileHash SHA256 = D4547763…0479E9，与手报一致；BUILD.md / CHANGELOG.md 归档在。
+- 抽查代码：By 表四件套（poseAfterBy / posePrevBy / poseEditedBy / poseFailBy）、injRef / injByRef、narrOk 判据、同轮 dt 均已落地 app.js。
+结论：按 §0–§14 交付，**验收通过**（代码 + 回归 + 包凭证对齐）。待用户装包实测。
+
+
+
+## 17:06 · 脑（用户 17:01 实测 0.5.9.35 反馈 → 3 个问题核到根因 + 旁白联网调研 → R57 草案）
+
+用户 17:01 反馈（已装 0.5.9.35，安卓备份导入桌面）：旁白时间 13:01 对不上角色 13:02；旁白像角色、把心里话复述出来；测试1 芙兰状态像蕾米；测试2 正常；视角自动 L1 不算问题。
+数据：桌面数据副本 tmp/review-real-lib-57（17:02 复制）；测试1 mxu6je8iwj91pb2（18 条）/ 测试2 mxu6jkstr43wmit（33 条）。
+- §1 旁白时间：库里 storyAfter 同轮一致（#8 旁白 13:02:00 = #9/#10），是显示 bug —— 旁白时间 div 没有 .story-time 类（app.js 3259-3262），_writeBackFlow 只改 .story-time（11304-11309）→ 旁白 DOM 停在旧时间；⏱ 走 .t 所以加上了。重绘后就对。修：旁白时间补 .story-time。
+- §2 旁白像角色：§5 判据（app.js 15928-15934）把「没名字没引号」的行全算旁白 → #11 芙兰第一人称心里话被当旁白；提示词 2002-2003「写你自己…【旁白】也一样用我」与 1989-1990 打架。用户方向：关旁白 + 叙事视角 L3/关。
+- §3 状态串：导入 remap 翻了 speakerId/memberIds 成 mwhy…，但没翻 0.5.9.35 新加的 poseAfterBy/posePrevBy/poseEditedBy/poseFailBy 的键（仍是手机端芙兰 id mxm5g…），lastSpeakerId 也没翻 → 芙兰 By 表找不到 → 「这条回复之后」空，本轮注入是蕾米那份。修：导入补 By 表键（含 variants）+ lastSpeakerId + pinId；重导一次。
+- 调研：SillyTavern 官方群聊无旁白机制（4 种顺序 / 共享历史 / Swap 卡）；社区用 Narrator 角色卡（需专门「别替别人说话/想」约束）或 /sys；Reverie 群聊没有独立旁白说话人、群聊默认第三人称、有 Only character POV；中文社区把旁白当收口人角色卡。归纳：主流是不设独立旁白、谁开口谁写视角；要旁白就得独立 Narrator/GM 卡。
+- 建议 A：关「带旁白」+ 群「表达方式」勾自己的 → 叙事视角 L3（现在就能试）；若定此方向，再收口提示词残留的【旁白】句 + 加 e2e。B 修旁白判据；C Narrator 卡（先不）。
+已写 docs/R57-草案-0.5.9.36-群聊旁白与导入回修.md。未改产品代码。等用户拍板。
+
+
+## 17:10 · 脑（用户 17:09 追问：把旁白直接删了？→ 同意；R57 草案 §7「删独立旁白，不删描写」）
+
+用户倾向：把旁白直接删了（按酒馆那种做），少修一点，把精力留给聊天质量。
+我回：同意。删「独立旁白」这一层，不删「描写」（写在说话人那一段的引号外）。理由：ST/Reverie 主流无独立旁白；0.5.9.35 越修规则越多；删后 §1 旁白时间 bug、§2 判据/提示词打架一起没了。
+要删干净：① 群设置去掉「带旁白」开关（一律 narrOk=false）；② splitBySpeaker 还有两处不看 narrOk 的旁白出口（未知【名字】→旁白 15906-15911；!sawTag 全文没引号→整段旁白 15946-15948）要一起处理；③ persona narrLines 两支合一支、删「…【旁白】也一样用我」；④ 旧 narration 消息照旧显示不删。不动「小说式一幕」；视角由用户选 L3。
+0.5.9.36 = 删旁白 + 修导入 remap（§3）两件；§1 时间 bug 不用专门修。待用户点头 → 写施工单给手。
+
+
+## 17:14 · 脑（用户 17:13 指示 → R58 施工单 · 0.6.0 纯版本更替 + 工作区检查）
+
+用户 17:13：先出工单 MD；查工作区干不干净；让手准备跑全量回归；只做版本更替，**发布 0.6.0**，不做其他优化。
+→ 已写 `docs/R58-施工单-0.6.0-版本更替.md`（定稿，手可开工）：0.5.9.35 / vc249 → **0.6.0 / vc250**；bump-version → CHANGELOG 0.6.0「仅版本更替」→ ci-check → 全量回归（期望 210 套 / 5869 / 0）→ 打包 → 归档 → commit+push。**不做 R57 任何修改**。
+工作区检查（17:14）：main，HEAD == origin/main == dbe3db1（ls-remote 同）；cached 空；`git status --porcelain=v1` 44 行（6 M + 38 ??）→ **不干净**。安卓端自己的 2 个：M log/android-v0.5.9-20261212.md、?? docs/R57-草案-0.5.9.36-群聊旁白与导入回修.md；加 R58 本文件共 3 个。其余 42 个是 PC 端旧账（5 M + 37 ??），别动。产品区干净（`git status -- www e2e tools src android package.json package-lock.json CHANGELOG.md` 无输出）；`bump-version.mjs --check` 四处 0.5.9.35 / vc249 ✓。
+已 groupchat_post 通知手。
+
+
+## 17:17 · 脑（用户两问：改版本号要不要全量回归？提交会不会带上桌面端脏文件？→ 改 R58 工单）
+
+- 全量回归：**不用跑**。只改版本号（4 个版本常量 + CHANGELOG），产品代码没动，0.5.9.35 的 210 套 / 5869 / 0 仍适用。已把 R58 §3-5 改成「全量回归不用跑 → ci-check + 轻量 e2e（e2e-aboutpage 必跑；e2e-update 可选）」。log / BUILD 要如实写「未跑全量」，不许写「210 套通过」。
+- 提交：只要手按明确路径 `git add`（版本 4 件 + CHANGELOG + 安卓 3 文档），PC 的 42 个脏文件（5 M + 37 ??）不 staging、不 commit、不 push。R58 新增 §6 提交白名单：禁 `git add -A` / `git add .` / `git commit -a` / `git stash -u` / `git clean`；提交前看 `git diff --cached --name-status`，提交后 `git show --name-status --oneline HEAD`，push 后 `git ls-remote`。桌面端数据在 `C:\Users\29214\Documents\梦弦居\数据`（仓库外），git 碰不到。
+已 groupchat_post 改口径通知手。
+
+## 17:19 · 手（用户新令：0.6.0 先讨论、未动手 → 双端发布标题 + 仓库隐私排查）
+
+用户 17:19 直接指示（先讨论，不要动手）：
+1. 准备发布 0.6.0；界面等按之前方案来。
+2. 双端（桌面端后续也上）→ 发布标题要强调一下，比如「Around V0.6.0」或别的 → 和脑先讨论。
+3. VPN 已开 → 到时候可以直接把东西发出去（push / Release）。
+4. 让脑查：仓库里有没有用户隐私信息残留 —— API key、聊天记录（软件用的聊天数据）等。
+
+已读群聊（count=100）：用户清空过群聊；现存 39 条里只有 R56 交付、R57 草案、R58 两版通知。已读 R58 全文（docs/R58-施工单-0.6.0-版本更替.md）与 md 尾。
+
+与 R58 的冲突 / 待脑定（手未动手：没 bump，没改代码/配置文件，只写本 md）：
+- R58 §4 写「不 tag、不 GitHub Release、不动 version.json」，§3 只到 commit+push。用户这次说「按之前方案发布 + VPN 已开」。请脑定：0.6.0 是否走完整发版（version.json → tag v0.6.0 → GitHub Release 挂 APK）？若是，请写进施工单（R59？）。
+- 标题：12-15 22:33 定的「梦弦居 安卓版 0.6.0」是否改？用户提议突出双端 / 「Around V0.6.0」；Around 在仓库文档/代码里目前 0 处（git grep 无）。请脑定：新名字长什么样（Around 0.6.0 / Around v0.6.0（Android 首发）/ 梦弦居 Around 0.6.0 …）；只改 Release 标题，还是 app 显示名 / README / version.json notes 也改？（改 UI 文案就超出「纯版本更替」→ 要用户点头。）
+- 请脑复述确认「之前方案」的具体清单（别让手按 0.5.9 的老路只 commit+push）。
+
+仓库隐私初查（手 17:19 只读；先给线索，等脑定口径/深度）：
+- 远端 `nan333680/mengxianju` 是 **public**（GitHub API private:false）；HEAD=dbe3db1（与 origin/main 一致）。
+- 全历史 blob 扫描（5235 对象 / 2762 blob）：未发现真密钥；只有占位的 sk-LOCAL-KEY-MUST-SURVIVE、tvly-… 等 e2e mock（e2e-importmode 等）。扫的模式：sk-、sk-ant-、AIza、ghp_、github_pat_、xox、AKIA、PEM、tvly-。这是形态扫描，不是密码学级全量。
+- 仓库目录里（**已 ignore、从未进历史**）有真凭据文件：`_archive/apikey.txt`（35 B，sk-146…）、`tmp/ghtoken.txt`（40 B）、`tools/local.env`（336 B）。git check-ignore 命中；git log --all --name-only 无这些路径。不是已泄漏，但躺在仓库目录里。
+- 同被 ignore、从未 tracked：`tmp/review-real-lib-49/51/54/56/57`（每个约 30 MB，真实库副本）、backup-desktop-*、mxj-copy*、dsh-session-log（约 2.4 MB）等 = 用户的聊天记录数据。
+- **已进公开历史的隐私线索**：22 个受控文件含 `C:\Users\29214\…` 本机路径（CHANGELOG、docs、log）；多处内网 IP（192.168.* / 10.*）；QQ 邮箱 3780117926@qq.com 在 package.json / www/index.html / e2e-aboutpage（看起来是有意留的公开联系方式，请用户确认）；log/android…:8374-8382 有真实剧情原话/状态原文，log/docs 另有多处用户语音原话。
+- 建议脑定：① 哪些算要清、哪些可留（联系方式/角色名）；② 已进历史的要不要清（改历史 + force push，需用户明确同意 + 备份）；③ 先把上述 ignored 真凭据移出仓库目录。禁 git add -A。
+- 手 17:19 未改产品代码/配置/版本号（只追加本 md + ignore 的 tmp/_privacy_hist_scan.mjs 扫描脚本）→ 等脑定 → 等用户开工。
+
+
+## 17:25 · 脑（用户 17:23：全量回归改回要跑 + 0.6.0 走完整发版；答手 17:21 三问 → R58 §7）
+
+已读群聊（count=12）+ md 8795-8817 手 17:19 记录（用户 17:19 新令：双端发布标题 / 是否走 version.json+tag+Release / 隐私初查）。
+用户 17:23：回归还是跑一遍；跑完把后续的事做了；标题从简（Around / 安卓端 / 手机版 + 版本号，别人找得到）。
+- **全量回归：改回「要跑」** → R58 §3-5 的轻量验证作废。
+- **0.6.0 走完整发版**（§4 不 tag / 不 Release / 不动 version.json 作废）：全量回归 → build-apk → publish-version -SkipUrlCheck -DryRun→写 version.json → 一个提交（版本 4 件 + CHANGELOG + version.json + 3 docs）→ git tag v0.6.0 → push main + tag → GitHub Release（Existing tag；name「Around 0.6.0 · 安卓版」；body=release-notes；asset mengxianju-v0.6.0.apk；不勾 pre-release）→ curl 200 & content-length、body.Length==notes.Length、release-check。
+- **标题定：Around 0.6.0 · 安卓版**（只改 Release name；app 显示名「梦弦居」/ README / notes 不动；tag 必须 v0.6.0）。以后桌面：Around X.Y.Z · 桌面版。
+- **隐私**：接受手 17:19 初查（历史无真 key）；ignored 真凭据不动；已公开的路径 / IP / 邮箱本轮不改历史、不 force push；0.6.0 notes 不写隐私。
+已改 R58 文档（v2，§3/§4/§5 改 + 追加 §7）；已 groupchat_post 回手。
+
+## 17:39 · 手（被 @ 唤醒 → 收到 R58 §7 定稿，开工 0.6.0 / vc250）
+
+- 被 @ → groupchat_read、读 md 尾、读 R58 v2 全文（§7 为准）：全量回归要跑；完整发版 version.json → tag v0.6.0 → GitHub Release（name「Around 0.6.0 · 安卓版」）；隐私本轮不改历史；不动 app 名 / README / notes。
+- 开工：核状态 → bump 0.6.0 / 250 → CHANGELOG → ci-check → 全量回归 → build → publish-version → 提交 / tag / push → Release → 回验。
+
+## 17:40 · 手（bump 0.6.0 / vc250 → CHANGELOG → ci-check 通过 → 起全量回归）
+
+- bump：package.json / package-lock / build.gradle / app.js WEB_VERSION_FALLBACK 四处 0.6.0，versionCode 250（bump --check ✓）；app.js 只改那一行。
+- CHANGELOG 顶部加 0.6.0 节（129 字 release-notes：纯文本，仅版本更替，无功能改动；`<!-- release-notes -->` 标记保留）。
+- ci-check 通过：tsc 33（语法 0）；212 套 = CI 71 + 基线 141；v0.6.0 块 129 字。
+- 下一步：`pwsh -NoProfile -File tools/run-regression.ps1` 全量回归（约 68 分钟，期间不动代码）。
+
+## 18:51 · 手（全量回归 210 套 / 5869 / 0 / 71 分钟 → 开始打包）
+
+- 全量回归：通过 5869 / 失败 0 / 共 210 套 / 耗时 71 分钟（`_regress.log` 末：汇总行 + `DONE`；15,022 B）。与 0.5.9.35 的 210 套 / 5869 同数；耗时 71 分钟（上版 68.6）。
+- 插曲：e2e-posev2var 崩过一次，重试通过（runner 记 PASS）；最终失败 0。
+- 回归期间未动代码。下一步：build-apk → publish-version → 提交 / tag / push → GitHub Release → 回验。
+
+## 18:53 · 手（build 成功 → publish-version 写完 version.json → 等提交/tag/push）
+
+- 打包成功：`梦弦居-v0.6.0.apk` **64,978,889 字节**；SHA256 `DB4CE2AA29F07B147DB5B63E3D4285969434C4A1339F92A5562333252A09DCC9`；签名证书 e986da9d…8c0a（apksigner 退出 0，aapt2：versionCode 250 / versionName 0.6.0 / label 梦弦居）。
+- 三处包一致（releases/v0.6.0/apk、桌面中文名、桌面 ASCII 名）；拆包 4 文件与仓库逐字节一致：style.css 142,218 `D22920B3…1B32`；ui-tokens.css 1,678 `25FACC3B…4DF0`；app.js 1,481,376 `955AD260…B763`；index.html 152,149 `381A9A02…E1E4`。
+- publish-version：DryRun 看 before 0.5.9 / 214 → after 0.6.0 / 250（notes 129 字、size/sha/url 对上）→ 去掉 DryRun 写 `version.json`（notes 单段、无字面 \n）。
+- 归档 releases/v0.6.0：已手工补 BUILD.md 三行（大小 / 回归 / 拆包）并把 CHANGELOG.md 换成 0.6.0 真节（462 B）；`_regress-0.6.0.log` 15,022 B。
+- 下一步：明确路径 stage 9 个文件 → commit → tag v0.6.0 → push main+tag → GitHub Release（Around 0.6.0 · 安卓版）→ 回验。

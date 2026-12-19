@@ -5,6 +5,16 @@
 本地迭代用四段（`0.3.0` → `0.3.0.1` → …），**不上传**，只在本地并排留着对比；攒够了再打个三段版发出去。
 每一版对应的 versionCode 写在各节标题上；历史版本见发布页。
 
+### 0.6.0（versionCode 250）
+
+<!-- release-notes -->
+这一版只把版本号升到 0.6.0：没有新功能，也没有新修的 bug。0.5.9.35 的群聊按成员记录「角色此刻」、从单聊接续剧情、群聊引号和旁白、按说话成员走 emoji 档位、同轮时间角标和每条都能看的「这一轮用了什么」等改动都保持不变；界面也没有改版。
+<!-- /release-notes -->
+
+一句话：**纯版本更替：0.5.9.35 → 0.6.0（vc250），无功能改动。**
+
+> 回滚口径（R58 · 0.6.0）：只改版本号四处（package.json / package-lock 根包 / android/app/build.gradle 的 versionName+versionCode / www/js/app.js 的 WEB_VERSION_FALLBACK）＋ CHANGELOG ＋ version.json；产品逻辑一行没动。要回退就回 0.5.9.35（vc249）。
+
 ### 0.5.9.35（versionCode 249）
 
 <!-- release-notes -->

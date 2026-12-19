@@ -8738,3 +8738,10 @@ DONE
 - 拆包一致：style.css 142,218 `D22920B3…1B32`；ui-tokens.css 1,678 `25FACC3B…4DF0`；app.js 1,481,379 `1A5F6700…652F`；index.html 152,149 `381A9A02…E1E4` —— 均与仓库一致。
 - 归档 `releases/v0.5.9.35`（CHANGELOG 已经手工切成 1035 字真节 / BUILD.md 手工补 APK 大小 / 回归结果 / 拆包比对）；`_regress-0.5.9.35.log` 15,018 B。下载页 http://192.168.1.9:8899/latest.html 。
 - 下一步：commit + push。未动 version.json；没 tag / GitHub Release。
+
+## 16:44 · 手（0.5.9.35 推送完成）
+
+- 提交：`ffe8180` release: 0.5.9.35（22 files，+1360/−153）→ `fb6cbdf` log: 0.5.9.35 交付记录 → 本条。
+- `git -c http.proxy= -c https.proxy= push origin main` 成功：origin/main = fb6cbdf（推送后已确认）。
+- 版本 0.5.9.35 / vc249；未动 version.json；无 tag / GitHub Release。
+- 全量回归 210 套 / 5869 / 0 / 68.6 分钟；包 64,978,901 B `D4547763…0479E9`，签名 e986…8c0a。

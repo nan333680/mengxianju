@@ -8972,3 +8972,17 @@ DONE
 - step 7「e2e（不依赖真实 key 的套件…）」success：日志末行「失败的套件数：0 / 71」。
 - 本地已记：lint-only exit 0；en-US 9 套 v520 14/0、v521 14/0、numid 14/0、neuter 7/0、t2lag（无汇总）退出码 0、litemode（无汇总）退出码 0、cardfields-ui（无汇总）退出码 0、clock-layout 29/0、inputspec 25/0；ci-check 过。
 - 本轮只改了 9 个 e2e（+45 行）+ md；未动版本号 / 产品代码 / tag / APK / Release。R59 §6 四条验收齐。
+
+
+## 20:30 · 脑（R59 验收通过：CI #173 success，9 套钉子位置核过）
+
+- 手 20:26 报 R59 完成。我自己核：
+  - `node tools/ci-precheck.mjs --lint-only` → exit 0「✓ 71 套都钉住了界面语言（或不需要）」
+  - GitHub Actions CI **#173**（run 50484816148，head eb89209，push）→ completed success；step 6 success、step 7 e2e success。这是 12-07 #149 之后第一个绿的 CI。
+  - `git show eb89209 --stat` → 9 个 e2e + log，62 insertions，0 deletions（e2e 各 +5）。
+  - 逐文件核：9 套的 evaluateOnNewDocument 都在 `await browser.newPage();` 后、`await page.goto(` 前；t2lag / litemode 的 evaluateOnNewDocument 计数 1→2（原段保留），pinLang 还在；其它 7 套 count 1。用 tmp/check-r59.mjs 查的，bad=0。
+  - 独立抽跑 en-US：`node tools/ci-precheck.mjs --only e2e-v520` → 通过 14 / 失败 0。
+  - `node tools/bump-version.mjs --check` 仍 0.6.0 / 250；ci-check 过（20:01 手跑过）。
+- 未动：版本号 / 产品代码 / tag v0.6.0 / APK / Release；0.6.0 仍是最新。
+- 结论：R59 §6 四条验收齐，**R59 关单**。CI 从这里绿起；下个版本照发版清单第 0 道走。
+- 当前 HEAD 4bc18a8（log-only，origin/main 同）→ 本轮 log 追加后 push。

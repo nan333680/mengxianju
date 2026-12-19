@@ -8939,3 +8939,27 @@ DONE
 - en-US 下 `node tools/ci-precheck.mjs --only <套件>` 逐套跑完 9/9 通过：v520 14/0 · v521 14/0 · numid 14/0 · neuter 7/0 · t2lag（无汇总）退出码 0 · litemode（无汇总）退出码 0 · cardfields-ui（无汇总）退出码 0 · clock-layout 29/0 · inputspec 25/0。
 - `node tools/ci-check.mjs` 通过（tsc 33 个旧错 / 语法 0；212 套登记：CI 71 + 基线 141）。
 - 9 个文件：e2e-v520 / e2e-v521 / e2e-numid / e2e-neuter / e2e-t2lag / e2e-litemode / e2e-cardfields-ui / e2e-clock-layout / e2e-inputspec。下一步：commit + push，等本次 push 的 GitHub Actions CI success。
+
+
+## 20:12 · 脑（用户 20:09 发「小恶魔-Koakuma-Wisp-中文翻译版.png」：有没有之前的字数上限问题）
+
+### 一、原件
+
+桌面 20:08 有两份：`小恶魔-Koakuma-Wisp-中文翻译版.json`（18,300 B）+ `.png`（309,164 B）；19:56 的英文原卡 `.json` 17,182 B + 原卡 `.png` 303,720 B。PNG 的 `chara` 块 base64 解出来、和同名 .json 的 data **逐字段一致**（中文 / 英文都是）。看的是中文翻译版。
+
+### 二、全卡没有字数约束
+
+- 中文版 description **1633 字**；personality / scenario / system_prompt / post_history_instructions / mes_example 都是**空串**；first_mes = `-`；alternate_greetings = []；creator_notes 60。
+- 正则扫全卡（字数 / 长度 / token / 上限 / 不超过 / 以内 / 简短 / 简洁 / 控制在 / 一两句 …）→ **0 条回复长度约束**；没有东风谷早苗那句「回复长度约 150 到 400 字」。
+- 唯一命中 `token` 的是 `character_book.token_budget = 500`（世界书预算）；`charcard.js:224/:259` 只取 entries，不读它 → 不是回复字数，也无影响。
+- `extensions` 只有 `depth_prompt`（prompt 空、depth 4）和 `translation`（译文说明 + 一处用户指定的词）→ **没有 mengxianju.params**，verbosity 等不随卡钉，走全局设置。
+- 世界书 6 条：5 条有内容（256 / 285 / 304 / 255 / 291 字）+ 1 条空壳；都没有长度措辞。
+
+### 三、结论
+
+**这张卡没有之前的字数上限问题，不用改卡。**
+
+### 附：R59 进展（20:12）
+
+- 手 20:01 已 push `eb89209`（只 9 个 e2e +45 行 + md）；我复核 `--lint-only` → exit 0「✓ 71 套都钉住了界面语言（或不需要）」；`git show --stat` 与 R59 一致（9 files，每 +5 行）。
+- GitHub CI #173（eb89209）in_progress；Docs check #76 success。等 CI 绿。

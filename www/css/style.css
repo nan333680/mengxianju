@@ -610,6 +610,18 @@ input[type=file]{ width:auto; padding:0; border:none; background:none; }
 .inj-more{ margin-top:10px; }
 .inj-more > summary{ font-size:12.5px; color:var(--fg2); cursor:pointer; padding:4px 0; }
 .inj-more .inj-row{ margin-top:6px; }
+
+/* ===== 状态 v2 的「角色此刻」两格（v0.5.9.35 · R56 §2） =====
+   0.5.9.34 只在 app.js 里拼了 pose-cell / pose-h / pose-acts / pose-act —— CSS 一条都没有，
+   渲染出来就是浏览器默认的方框 button。这里补成跟 inj 面板同一套观感的文字按钮。 */
+.pose-cell{ margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+.inj-h + .pose-cell{ margin-top:0; padding-top:0; border-top:0; }
+.pose-h{ font-size:12px; font-weight:600; color:var(--fg3); display:flex; align-items:center; gap:8px; }
+.pose-acts{ display:flex; gap:4px; margin-left:auto; justify-content:flex-end; }
+.pose-act{ appearance:none; -webkit-appearance:none; border:0; background:transparent;
+  font:inherit; font-size:12px; line-height:1.4; color:var(--fg3);
+  padding:4px 6px; min-height:32px; border-radius:6px; cursor:pointer; }
+.pose-act:active{ background:var(--bg3); }
 /* 跳到来源消息时闪一下 */
 .msg.flash{ animation:msgFlash 1.6s ease-out 1; }
 @keyframes msgFlash{
@@ -1928,13 +1940,15 @@ input[type="range"] { touch-action: pan-y; }
      用户实测的反馈是"会卡角色的输出框导致看着怪"—— 它原来和角色气泡同版式。 */
   justify-content:center; padding:2px 0;
 }
+/* v0.5.9.35（R56 §7）：旁白也要吃气泡底色 / 不透明度（原来 background:transparent + fg3 + .t opacity.7
+   → 设了暗化 / 80% 不透明度后几乎看不见）。字色 fg3 → fg2，时间也回正色；居中 / 斜体 / 13px 不动。 */
 .msg.narr .bub.narr-line{
-  background:transparent; border:0; color:var(--fg3); font-style:italic;
+  background:rgba(var(--bubble-ai-rgb), var(--bubble-alpha)); border:0; color:var(--fg2); font-style:italic;
   font-size:13px; max-width:88%; text-align:center; padding:2px 10px;
-  border-top:1px solid var(--line); border-bottom:1px solid var(--line);
+  border-top:1px solid rgba(var(--line-rgb), var(--bubble-alpha));
+  border-bottom:1px solid rgba(var(--line-rgb), var(--bubble-alpha));
   border-radius:0;
 }
-.msg.narr .bub .t{ opacity:.7; }
 
 /* 群成员二级设置的入口（v0.4.1.1）：选人弹窗里每行右边一个小齿轮 */
 .pick-row .pk-gear{

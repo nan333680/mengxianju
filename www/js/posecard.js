@@ -82,7 +82,7 @@ const ASK = [
   '- 「身边」这一项最容易漏，宁可短也要写：他给的、别人送来的、她自己脱下来搁的 —— 写清是谁的、搁在哪儿。',
   '- 只写画面：不写情绪、不写打算、不写台词、不评价。',
   '- 上一轮记下的那一行在最后。一个槽一个槽地看：',
-  '  · 聊天记录里【明确写了】这一槽变了（穿上了、拿走了、用完了、换地方了），才改；',
+  '  · 这轮文字里出现了动作 / 变化（站起来了、抬头、伸手、脱下、拿掉、换地方了……），这一槽变了就直接改 —— 不必等「这一槽变了」的字面；',
   '  · 聊天记录里【没提】这一槽，就照抄上一轮那几个字，一个字都别改；',
   '  · 上一轮有、这一轮没提到 —— 留着，不要删。',
   '- 聊天记录里没写她在哪，就照抄上一轮；上一轮也没有，写你从这一轮的话里读得出来的位置；读不出就写「空着」。',
@@ -104,11 +104,17 @@ const ASK = [
  *
  * @param {object} o
  * @param {string} [o.prev] 上一轮记下的那一行（继承源，没有就空）
+ * @param {string} [o.who] 群聊：这一趟只记这个成员（把他的名字写进指令；单聊不传 → 逐字不变）
  */
 export function poseAsk(o) {
-  const { prev } = o || {};
+  const { prev, who } = o || {};
   const p = String(prev == null ? '' : prev).trim();
-  return '（上一轮记下的：\n' + (p || '（没有，这是第一次记）') + '\n）\n\n' + ASK;
+  // v0.5.9.35（R56 §4b）：群聊按成员各算一份 → 必须让模型知道「这一趟记的是谁」。
+  // 单聊不传 who → 提示词与 0.5.9.34 逐字相同。
+  const ask = who
+    ? ASK.replace('只回一行 —— 记下【她这一刻】是什么样子。', '只回一行 —— 记下【' + String(who) + '】这一刻是什么样子（只记这一个人）。')
+    : ASK;
+  return '（上一轮记下的：\n' + (p || '（没有，这是第一次记）') + '\n）\n\n' + ask;
 }
 
 /** 把一段文字洗干净：去围栏、去行首标记、压空白。 */
@@ -211,12 +217,13 @@ export function normalizePose(text, maxLen = POSE_MAX_LEN) {
  * @param {Array}  o.recent   最近的历史消息 [{role, content}]
  * @param {string} [o.userText] 他这一轮刚说的话
  * @param {string} [o.prev]   上一轮记下的那一行（'pose:<charId>' 里那份）
+ * @param {string} [o.who]    群聊：这一趟只记这个成员的名字（单聊不传）
  * @param {{apiKey?: string, baseUrl?: string, provider?: string, model?: string}} o.api
  * @param {AbortSignal} [o.signal]
  * @returns {Promise<string>} 五槽一行；失败/被中断一律 ''
  */
 export async function runPose(o) {
-  const { recent, userText, prev, api, signal } = o || {};
+  const { recent, userText, prev, api, signal, who } = o || {};
   if (!api || !api.apiKey) return '';
   if (signal && signal.aborted) return '';
 
@@ -229,7 +236,7 @@ export async function runPose(o) {
   // 他这一轮的话走独立的 user 消息；指令走 system（理由见 poseAsk 的注释）。
   const ut = String(userText == null ? '' : userText).trim();
   if (ut) msgs.push({ role: 'user', content: ut });
-  msgs.push({ role: 'system', content: poseAsk({ prev }) });
+  msgs.push({ role: 'system', content: poseAsk({ prev, who }) });
 
   let out = '';
   try {

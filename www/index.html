@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#12131a">
 <title>梦弦居</title>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/ui-tokens.css">
 </head>
 <body>
 
@@ -261,6 +262,7 @@
         <div class="field" data-i18n-nodes><span data-i18n-en="Emoji frequency">emoji 频率</span>
           <button class="pick-row slim" id="g-emoji"><em id="g-emoji-brief">—</em><i class="fold-arrow">›</i></button>
         </div>
+        <p class="hint-text" id="g-emoji-hint" data-i18n-en-html="When this group follows the global setting, <b>emoji frequency</b> uses the member who is speaking this round.">群「跟随全局」时，<b>emoji 频率</b>按本轮说话的成员各自的档位。</p>
         </div>
       </div></div>
     </section>
@@ -286,6 +288,10 @@
         <button class="pick-row" id="g-mem-open"><span data-i18n-en="Group memory">群记忆</span><em id="g-mem-sub">—</em><i class="fold-arrow">›</i></button>
         <div class="hint-text" data-i18n-en-html="Each member’s own entries, plus the world book groups they belong to, <b>apply inside the group automatically</b>; tap the row above to see what came in.">成员的单独词条和世界书组自动生效，点上面那行可查看。</div>
       </div></div>
+    </section>
+    <section class="group">
+      <button class="pick-row" id="g-cont-open"><span data-i18n-en="Continue a story from a one-on-one chat…">从单聊接续剧情…</span><i class="fold-arrow">›</i></button>
+      <p class="hint-text" data-i18n-en-html="Copies the last N messages of a member’s one-on-one chat in as the start of this group — it <b>replaces</b> this group’s current chat history (a backup is kept).">把某个成员单聊里已经演到的剧情接成这个群的开头 —— 会<b>替换</b>本群现有聊天记录（会先留一份备份）。</p>
     </section>
 
     <button class="danger-btn" id="g-del" data-i18n-en="Delete this group">删除这个群</button>

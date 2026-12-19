@@ -74,7 +74,8 @@ page.on('request', req => {
     lastReq = _b;
     const NL = String.fromCharCode(10);
     req.respond({ status: 200, headers: { 'Access-Control-Allow-Origin':'*' }, contentType: 'text/event-stream',
-      body: 'data: ' + JSON.stringify({ choices: [{ delta: { content: '嗯。' } }] }) + NL + NL + 'data: [DONE]' + NL + NL }); return;
+      // v0.5.9.35（R56 §5）：群聊台词要带引号；无名字 + 无引号的行现在算旁白（旧 mock 的「嗯。」会变成旁白）。
+    body: 'data: ' + JSON.stringify({ choices: [{ delta: { content: '“嗯。”' } }] }) + NL + NL + 'data: [DONE]' + NL + NL }); return;
   }
   req.continue();
 });

@@ -279,6 +279,14 @@ t('渲染出来的内心层不是透明底', ith.bg !== 'rgba(0, 0, 0, 0)' && bg
 // ⚠️ 上限也要守：α 一高就从「标记」变成「引用块」，压过正文（施工单 §1.3 的判据是 .20，别超 .30）。
 t('灰底够淡（α ≤ .30，不变成引用块）', bgA > 0 && bgA <= 0.30, 'alpha=' + bgA);
 await page.evaluate(() => { const h = document.getElementById('__ithprobe'); if (h) h.remove(); });
+// === 4b. v0.5.9.35（R56 §12）：ui-tokens.css 的口子 =====
+// 只留口子：token 定义在、index 引了它、而且没有重定义 style.css 的原变量（那会改外观）。
+const tokSrc = fs.readFileSync(path.join(WWW, 'css', 'ui-tokens.css'), 'utf8');
+const tokBare = tokSrc.replace(/\/\*[\s\S]*?\*\//g, '');
+t('ui-tokens.css 在（间距 / 字号 / 圆角 / 语义色）',
+  tokSrc.includes('--ui-space-1:4px') && tokSrc.includes('--ui-type-1-size') && tokSrc.includes('--ui-radius-1:6px') && tokSrc.includes('--ui-bg:var(--bg)'));
+t('index.html 引了 ui-tokens.css（一条 link）', /<link[^>]+href="css\/ui-tokens\.css"/.test(fs.readFileSync(path.join(WWW, 'index.html'), 'utf8')));
+t('ui-tokens.css 只写 --ui-*，没有重定义原变量（否则会改外观）', !/^\s*--(?!ui-)[a-z0-9-]+\s*:/mi.test(tokBare), (tokBare.match(/^\s*--[a-z0-9-]+\s*:/mi) || [''])[0]);
 console.log('=== 5. 无 JS 报错 ===');
 t('全程无页面报错', errs.length === 0, errs.slice(0, 2).join(' | '));
 

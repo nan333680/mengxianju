@@ -174,3 +174,4 @@ e2e-helper  # 工具文件，不是套件
 e2e-src  # 工具文件，不是套件
 e2e-clockdetect  # 剧情时间检测的规则表（纯 Node 抠源码跑，不开浏览器）
 e2e-streamrender  # 流式阶段的富渲染：内心层 / 未闭合星号 / 转义（纯 Node 抠源码跑）
+e2e-r56group  # R56 0.5.9.35 群聊按成员状态 / emoji / injRef / 从单聊接续（新套件，先走基线）

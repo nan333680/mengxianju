@@ -90,7 +90,11 @@ t('B1 它去库里读最新那份（msgs.get）', /msgs\.get\(m\.id\)/.test(wb))
 t('B2 改的是【读回来的那个对象】，不是捕获时的 m', /cur\.storyAfter\s*=/.test(wb) && /rows\.push\(cur\)/.test(wb));
 t('B3 写回去的是读回来的那份（msgs.add(r)），不是 msgs.add(m)', /msgs\.add\(r\)/.test(wb) && !/msgs\.add\(m\)/.test(wb));
 t('B4 删掉的那条依然不复活（查不到就 continue）', /if \(!cur\) continue;/.test(wb));
-t('B5 一轮只记一份 dt，记在最后一条活着的消息上', /rows\[rows\.length - 1\]\.dt\s*=\s*advanced/.test(wb));
+// b 类（v0.5.9.35 · R56 §6）：旧断言说的是「一轮只记一份 dt，记在最后一条」——
+// 用户 14:26 截图指认「没有 ⏱ 的那条就是这一轮的第一条」；从 0.5.9.35 起同轮每条都写同一个 dt。
+// 为什么新行为更对：dt 是「这一轮推进了多少秒」的轮级事实，只挂最后一条会让第一条看起来像基准。
+t('B5 同轮每条都写同一个 dt（0.5.9.35 起；旧断言：只记最后一条）', /if \(advanced > 0\) for \(const r of rows\) r\.dt = advanced/.test(wb));
+t('B5b 每条都插 ⏱ 角标（旧：只给 lastMsg 插）', /for \(const m of _alive\)/.test(wb) && /insertAdjacentHTML\('beforeend', _chip\)/.test(wb));
 
 // ══════════════════════════════════════════════════════════════
 // ⚠️ C / D 两段【已经撤掉】：它们守的是 0.5.9.20 的「!cont 挡续写轮」和

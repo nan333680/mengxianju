@@ -41,7 +41,7 @@ await page.evaluateOnNewDocument(() => {
 await page.setViewport({ width: 393, height: 851, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let replyText = '嗯。';
+let replyText = '“嗯。”';   // v0.5.9.35（R56 §5）：群聊台词要带引号（无名字+无引号的行现在算旁白）
 let chatReq = null, chatN = 0;
 // 活人感 v2：一轮并发 3 条候选 —— 用「messages 签名 + 3 秒窗口」把同一轮并成一条。
 let _v2sig = '', _v2at = 0;
@@ -156,7 +156,7 @@ await setGroup({ speakMode: 'weight', turnIndex: 0, lastSpeakerId: '',
 await page.reload({ waitUntil: 'networkidle0' }); await sleep(1200);
 await page.evaluate(() => { [...document.querySelectorAll('#char-list .char-card')].find(x => x.dataset.id === 'ggrp1').click(); });
 await sleep(1300);
-replyText = '嗯。';
+replyText = '“嗯。”';
 let names = [];
 for (let i = 0; i < 3; i++) {
   chatReq = null;

@@ -1,0 +1,46 @@
+/* ui-tokens.css —— UI 设计变量层（0.5.9.35 · R56 §12「留门」）
+ *
+ * 目标：以后优化 UI / 布局 / 换主题，先改这一份 token，再去改组件 class。
+ * 现状：这里只【定义】变量，还没有任何规则引用它 → 0.5.9.35 的视觉零变化
+ *       （用户定：本轮不重排，只留口子）。
+ *
+ * 规矩：
+ *  · 不要把 style.css 已有的 --bg / --fg / --bubble-alpha … 在这里重定义（会改现有外观）。
+ *    本文件只给 --ui-* 的新名字，色值用别名接回原有变量，主题切换照旧生效。
+ *  · 新写的样式优先用这里的 --ui-*；老样式原样留着，一屏一屏往这边迁。
+ *  · 具体哪些能改、哪些不能碰 → docs/R56-UI-设计门.md
+ */
+
+:root{
+  /* ── 间距（4px 步进）── */
+  --ui-space-1:4px;
+  --ui-space-2:8px;
+  --ui-space-3:12px;
+  --ui-space-4:16px;
+  --ui-space-5:24px;
+
+  /* ── 字号 / 行高（4 档，成对用）── */
+  --ui-type-1-size:11.5px; --ui-type-1-line:1.40;
+  --ui-type-2-size:13px;   --ui-type-2-line:1.50;
+  --ui-type-3-size:15px;   --ui-type-3-line:1.55;
+  --ui-type-4-size:18px;   --ui-type-4-line:1.35;
+
+  /* ── 圆角（3 档）── */
+  --ui-radius-1:6px;
+  --ui-radius-2:12px;
+  --ui-radius-3:18px;
+
+  /* ── 语义色（别名，指向 style.css 的原变量；主题一换，这里自动跟着变）── */
+  --ui-bg:var(--bg);
+  --ui-bg2:var(--bg2);
+  --ui-bg3:var(--bg3);
+  --ui-fg:var(--fg);
+  --ui-fg2:var(--fg2);
+  --ui-fg3:var(--fg3);
+  --ui-line:var(--line);
+  --ui-pri:var(--pri);
+  --ui-danger:var(--danger);
+
+  /* ── 触控 / 其它 ── */
+  --ui-tap-min:32px;
+}

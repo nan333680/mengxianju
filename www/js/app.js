@@ -4056,7 +4056,8 @@ async function showMsgMenu(el) {
   // 这一轮注入了什么（v0.5.1.1）：只有新版本记下的消息才有 inj
   // v0.5.6.1：判据看【当前那一版】。老数据切到没有记录的那一版时入口仍然保留 ——
   // 点开说「这一版没有记录」，比让入口凭空消失好懂。
-  if (!isMe && (turnInjOf(m) || m.inj)) acts.push({ k: 'inj', t: '这一轮用了什么' });
+  // v0.5.9.35（R56 §9）：第 2 条起没有 inj 副本，但有 injRef 指针 —— 也给这个入口。
+  if (!isMe && (turnInjOf(m) || m.inj || m.injRef)) acts.push({ k: 'inj', t: '这一轮用了什么' });
   // 她心里的账（0.5.7.2）：beliefs / secrets 从来【没进过】inj 快照 ——
   // 「这一轮用了什么」里根本看不到它们，而 psychePrompt 每轮都在喂这两段。
   // 于是「她认定了一件我没说过的事，之后每轮都绕着它走」就完全无解：
@@ -4239,7 +4240,14 @@ async function showMsgMenu(el) {
       });
       window.dispatchEvent(ev);
       if (ev.defaultPrevented) return;
-      if (k === 'inj') { await showInj(turnInjOf(m), undefined, m); return; }
+      if (k === 'inj') {
+        let _inj = turnInjOf(m);
+        if (!_inj && m.injRef) {
+          _inj = await injByRef(m);
+          if (!_inj) { toast(tt('这一轮的记录已经不在了 —— 第 1 条可能被删了'), 3200); return; }
+        }
+        await showInj(_inj, undefined, m); return;
+      }
       await showPsycheLedger(m); return;
     }
     if (k === 'branch') { await switchBranch(m); return; }
@@ -4718,6 +4726,18 @@ function turnInjOf(m) {
   return null;
 }
 
+/**
+ * v0.5.9.35（R56 §9）：第 2 条起挂的是 injRef 指针（指回这一轮第 1 条）。
+ * 到当前活动路径里找那一条 → turnInjOf(it)。找不到（第 1 条被删了 / 归档了）→ null。
+ */
+async function injByRef(m) {
+  if (!m || !m.injRef) return null;
+  let path = [];
+  try { path = await curMsgs(m.charId || curCharId); } catch { path = []; }
+  const ref = path.find(x => x.id === m.injRef);
+  return ref ? turnInjOf(ref) : null;
+}
+
 
 /**
  * v0.5.9.34（R55 §八）状态 v2 的短指纹：FNV-1a 32 bit → 8 位十六进制。
@@ -4744,17 +4764,36 @@ function poseSlotOf(m) {
   return m || null;
 }
 
-/** 一条消息当前版本的 poseAfter 文本（空串 = 没有）。 */
-function poseAfterOf(m) {
-  const slot = poseSlotOf(m);
-  return String((slot && slot.poseAfter) || '');
+/** 一条消息当前版本的 poseAfter 文本（空串 = 没有）；群聊传 memberId 读该成员那一份。 */
+function poseAfterOf(m, memberId) {
+  const r = poseRecOf(m, memberId);
+  return r ? r.text : '';
 }
 
-/** 一条消息当前版本的 pose 记录（原样读它存的字段；有效性要另走 poseChainOf）。 */
-function poseRecOf(m) {
+/**
+ * 一条消息当前版本的 pose 记录（原样读它存的字段；有效性要另走 poseChainOf）。
+ * v0.5.9.35（R56 §4b）：传 memberId → 读该成员在 By 表里的那一份（群聊）。
+ * 不传 → 旧标量字段（单聊）。群聊不读旧的共用标量值（数据已证明那份是错的）。
+ */
+function poseRecOf(m, memberId) {
   if (!m || m.role !== 'assistant') return null;
   const slot = poseSlotOf(m);
   if (!slot) return null;
+  const mid = String(memberId || '');
+  if (mid) {
+    const byT = (slot.poseAfterBy && typeof slot.poseAfterBy === 'object') ? slot.poseAfterBy : null;
+    const byP = (slot.posePrevBy && typeof slot.posePrevBy === 'object') ? slot.posePrevBy : null;
+    const byE = (slot.poseEditedBy && typeof slot.poseEditedBy === 'object') ? slot.poseEditedBy : null;
+    const byF = (slot.poseFailBy && typeof slot.poseFailBy === 'object') ? slot.poseFailBy : null;
+    return {
+      text: String((byT && byT[mid]) || ''),
+      from: Array.isArray(slot.poseAfterFrom) ? slot.poseAfterFrom.map(String) : [],
+      hash: String(slot.poseAfterHash || ''),
+      prev: String((byP && byP[mid]) || ''),
+      edited: !!(byE && byE[mid]),
+      fail: !!(byF && byF[mid])
+    };
+  }
   return {
     text: String(slot.poseAfter || ''),
     from: Array.isArray(slot.poseAfterFrom) ? slot.poseAfterFrom.map(String) : [],
@@ -4776,6 +4815,20 @@ function putPoseRec(slot, rec) {
   slot.poseFail = !!rec.fail;
 }
 
+/**
+ * v0.5.9.35（R56 §4b）群聊：把某一个成员的 pose 写入该版本的 By 表（其余成员不动）。
+ * rec = { text, prev, edited, fail }。群聊只认 By 表（旧的共用标量字段清掉，不迁）。
+ */
+function putPoseBy(slot, mid, rec) {
+  if (!slot || !mid) return;
+  const m = (k) => (slot[k] && typeof slot[k] === 'object') ? slot[k] : (slot[k] = {});
+  if (rec && rec.text) m('poseAfterBy')[mid] = rec.text; else if (slot.poseAfterBy) delete slot.poseAfterBy[mid];
+  if (rec && rec.prev) m('posePrevBy')[mid] = rec.prev; else if (slot.posePrevBy) delete slot.posePrevBy[mid];
+  if (rec && rec.edited) m('poseEditedBy')[mid] = true; else if (slot.poseEditedBy) delete slot.poseEditedBy[mid];
+  if (rec && rec.fail) m('poseFailBy')[mid] = true; else if (slot.poseFailBy) delete slot.poseFailBy[mid];
+  delete slot.poseAfter; delete slot.posePrev; delete slot.poseEdited; delete slot.poseFail;
+}
+
 /** 从 slot 抄一份 pose 字段（regenAsVariant 合并版本时要带上的那 6 个）。 */
 function poseFieldsOf(m) {
   const slot = poseSlotOf(m);
@@ -4787,6 +4840,11 @@ function poseFieldsOf(m) {
   if (slot.posePrev) out.posePrev = slot.posePrev;
   if (slot.poseEdited) out.poseEdited = true;
   if (slot.poseFail) out.poseFail = true;
+  // v0.5.9.35（R56 §4b）：群聊的 By 表也要跟着版本走（换版本 / 重生成合并时一起搬）。
+  for (const k of ['poseAfterBy', 'posePrevBy', 'poseEditedBy', 'poseFailBy']) {
+    const v = slot[k];
+    if (v && typeof v === 'object' && Object.keys(v).length) out[k] = { ...v };
+  }
   return out;
 }
 
@@ -4796,8 +4854,9 @@ function poseFieldsOf(m) {
  * 一条有效 = 自己的源指纹对（poseAfterHash == poseAfterFrom 指向正文的 hash）
  *          && （posePrev 为空 或 == 上一个有效 poseAfter 文本的 hash）。
  * 对不上 / 上游失效 → 这条起后面都算 stale（不注入）。
+ * v0.5.9.35（R56 §4b）：群聊传 memberId → 只读该成员在 By 表里那一份、逐人走 prev 链。
  */
-function poseChainOf(path) {
+function poseChainOf(path, memberId) {
   const p = Array.isArray(path) ? path : [];
   const byId = new Map(p.map(m => [m.id, m]));
   const states = new Map();
@@ -4805,7 +4864,7 @@ function poseChainOf(path) {
   let lastValidId = '';
   for (const m of p) {
     if (!m || m.role !== 'assistant') continue;
-    const rec = poseRecOf(m);
+    const rec = poseRecOf(m, memberId);
     if (!rec || !rec.text) continue;
     const idsOk = rec.from.length > 0 && rec.from.every(id => byId.has(id));
     const src = idsOk ? rec.from.map(id => String((byId.get(id) || {}).content || '')).join('\n') : '';
@@ -4841,6 +4900,22 @@ function poseSpanIdsAt(path, idx) {
 }
 
 /**
+ * v0.5.9.35（R56 §4b）群聊：这条消息的 pose 归谁 —— 有 speakerId 就是本人；
+ * 旁白（没 speakerId）→ 同轮（这段连续 assistant）里最后一个有 speakerId 的成员。
+ */
+function poseMemberAt(path, idx) {
+  const p = Array.isArray(path) ? path : [];
+  const m = p[idx];
+  if (!m) return '';
+  if (m.speakerId) return String(m.speakerId);
+  let a = idx, b = idx;
+  while (a > 0 && p[a - 1] && p[a - 1].role === 'assistant') a--;
+  while (b + 1 < p.length && p[b + 1] && p[b + 1].role === 'assistant') b++;
+  for (let i = b; i >= a; i--) if (p[i] && p[i].speakerId) return String(p[i].speakerId);
+  return '';
+}
+
+/**
  * v0.5.9.34（R55 §四、§六–§八）状态 v2：post-state —— 算「这条回复之后」的 poseAfter。
  * 由 send() 在回复落库 + 上屏之后 fire-and-forget 调用（不 await，不阻塞上屏）。
  *
@@ -4864,27 +4939,50 @@ async function postPoseAfter(charId, added) {
   const i0 = path.findIndex(x => x.id === srcIds[0]);
   if (i0 < 0) return;   // 已经不在活动路径上了
 
-  const ch0 = poseChainOf(path);
-  const prevText = ch0.lastValidText || '';
-  const prevHash = prevText ? poseHash(prevText) : '';
+  // v0.5.9.35（R56 §4b）：群聊 → 按成员各一份（By 表）；单聊 → 仍是旧六字段。
+  const ch = (allChars || []).find(x => x.id === charId) || null;
+  const grp = isGroup(ch);
+  const mems = grp ? groupMembers(ch) : [];
+  const mids = grp ? mems.map(x => x.id).filter(Boolean) : [''];
+
+  // 群聊喂进去的历史要带说话人标签（正文是按【名字】拆过的、内容里没有名字）。
+  const lab = (x) => {
+    const c = String((x && x.content) || '');
+    if (!grp || !x || x.role === 'user') return c;
+    if (!x.speakerId) return '【旁白】' + c;
+    const mm = mems.find(y => y.id === x.speakerId);
+    return '【' + String((mm && mm.name) || '？') + '】' + c;
+  };
 
   // recent：最近 8 条、且一定含本轮全文。分段并成一条 assistant —— 分段多于 8 时
   // runPose 里的 slice(-POSE_N) 不会把本轮前面几段切掉。
   const before = path.slice(0, i0);
-  const recent = before.slice(-7).map(x => ({ role: x.role, content: String(x.content || '') }));
-  recent.push({ role: 'assistant', content: added.map(x => String(x.content || '')).join('\n') });
+  const recent = before.slice(-7).map(x => ({ role: x.role, content: lab(x) }));
+  recent.push({ role: 'assistant', content: added.map(x => lab(x)).join('\n') });
+
+  // 每个成员各自的 prev = 同路径上这个人最近一份有效 poseAfter。
+  const jobs = mids.map(mid => {
+    const c0 = poseChainOf(path, mid);
+    const p0 = c0.lastValidText || '';
+    return { mid, prev: p0, prevHash: p0 ? poseHash(p0) : '' };
+  });
 
   const ctl = new AbortController();   // 自己的；abortCtl 那支属上一轮 / 可能已 null
-  let text = '';
-  try {
-    text = String(await runPose({
-      recent,
-      userText: '',
-      prev: prevText,
-      api: { apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider },
-      signal: ctl.signal
-    }) || '').trim();
-  } catch { text = ''; }
+  const got = await Promise.all(jobs.map(async j => {
+    let text = '';
+    try {
+      const mm = grp ? (mems.find(y => y.id === j.mid) || null) : null;
+      text = String(await runPose({
+        recent,
+        userText: '',
+        prev: j.prev,
+        who: (grp && mm) ? String(mm.name || '') : undefined,
+        api: { apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider },
+        signal: ctl.signal
+      }) || '').trim();
+    } catch { text = ''; }
+    return { mid: j.mid, prevHash: j.prevHash, text };
+  }));
 
   // 写前校验（§六5 / §八2）：同 charId、消息还在、还在活动路径、当前版本正文没变。
   let all = [];
@@ -4901,19 +4999,31 @@ async function postPoseAfter(charId, added) {
   const slot = poseWriteSlot(m, contentHash);
   if (!slot) return;   // 正文已经换了 → 丢掉
 
-  if (!text) {
-    // 失败：不写 poseAfter（不拿旧值顶），只把 poseFail 记到这条消息上让人看得见。
-    slot.poseFail = true;
+  if (!grp) {
+    const text = got[0].text;
+    if (!text) {
+      // 失败：不写 poseAfter（不拿旧值顶），只把 poseFail 记到这条消息上让人看得见。
+      slot.poseFail = true;
+      await msgs.add(m);
+      return;
+    }
+    slot.poseAfter = text;
+    slot.poseAfterFrom = srcIds;
+    slot.poseAfterHash = srcHash;
+    slot.posePrev = got[0].prevHash;
+    slot.poseEdited = false;
+    slot.poseFail = false;
     await msgs.add(m);
     return;
   }
 
-  slot.poseAfter = text;
+  // 群聊：全体成员各写一份 By（失败的单独记 poseFailBy，不拿旧值顶）。
+  for (const r of got) {
+    if (r.text) putPoseBy(slot, r.mid, { text: r.text, prev: r.prevHash, edited: false, fail: false });
+    else putPoseBy(slot, r.mid, { text: '', prev: '', edited: false, fail: true });
+  }
   slot.poseAfterFrom = srcIds;
   slot.poseAfterHash = srcHash;
-  slot.posePrev = prevHash;
-  slot.poseEdited = false;
-  slot.poseFail = false;
   await msgs.add(m);
 }
 
@@ -4965,7 +5075,7 @@ async function regenAsVariant(m, keepPrefix) {
   // v0.5.6.1：inj 也跟着存一份。不存的话两个版本共用消息上那一份，
   // 切到旧版看到的还是新版生成时留下的记录（气泡折叠 + 「这一轮用了什么」都错）。
   // v0.5.9.34 状态 v2：pose 的 6 个字段也要跟着版本走（§八2）。
-  vs[idx] = { text: m.content, story: m.story, speakerId: m.speakerId, inj: m.inj, ...poseFieldsOf(m) };
+  vs[idx] = { text: m.content, story: m.story, speakerId: m.speakerId, inj: m.inj, injRef: m.injRef, ...poseFieldsOf(m) };
   await regenerate(keepPrefix);
   // regenerate 末尾是 send()（没 await），这里等它跑完
   for (let i = 0; i < 480 && busy; i++) await new Promise(r => setTimeout(r, 250));
@@ -4985,7 +5095,7 @@ async function regenAsVariant(m, keepPrefix) {
     return;
   }
   // 同理（v0.5.6.1）：新生成的那几版各自带着自己的 inj，一起进版本表。
-  const merged = vs.concat(tail2.map(x => ({ text: x.content, story: x.story, speakerId: x.speakerId, inj: x.inj, ...poseFieldsOf(x) })));
+  const merged = vs.concat(tail2.map(x => ({ text: x.content, story: x.story, speakerId: x.speakerId, inj: x.inj, injRef: x.injRef, ...poseFieldsOf(x) })));
   const first = tail2[0];
   // v0.5.9.34 状态 v2：旧版本的 poseAfterFrom 记的是旧消息 id —— regenerate 把它删了、
   // 新消息换了个 id 再并回来。不改的话切回旧版时源指纹永远对不上 → 假 stale（§四）。
@@ -9786,7 +9896,7 @@ let namedInText = false;
       const r = deflavorFor(m.content, { model: P.model, provider: S.provider });
       return (r.hits.length && r.text.trim()) ? { ...m, content: r.text } : m;
     });
-    const past = markHistoryTime(pastClean);
+    let past = markHistoryTime(pastClean);
 
     // 惯性动作（0.5.3.4）：扫她最近 30 条，找出翻来覆去用的动作短语。
     // 用 pastRaw（原文）而不是 past（带时间标记）—— 时间标记里的字会污染短语统计。
@@ -9813,12 +9923,67 @@ let namedInText = false;
       : _aiHist.some(m => /\*[^*\n]{1,300}\*/.test(m.content));
     useVision = images.length > 0 || needsVision(history);
 
+    // 群聊：这一轮谁说话（v0.4.0）。必须在拼 turnNote 之前定下来。
+    //   · 点名模式 / 文本里写了「@名字」或「名字：」→ 就是那个人
+    //   · 否则按 memberIds 的顺序轮到谁是谁
+    //   · 群里一个人都没了的话 speaker 为 null，退化成普通单聊（不炸）
+    // 这一幕有几个人开口（v0.4.1.6）：必须在拼 turnNote 之前定下来
+    let sceneRoster = [];
+    if (isGroup(myChar)) {
+      // 群里"这一轮谁说话"的判据（v0.4.0 复查，用户拍板走 A）：
+      //   ① 明确指定了同一个人（重新生成 / 换一个版本）→ 就是她
+      //   ② 续写（⟳）→ 刚才那个人继续说（按钮文案写的就是"让她接着往下写"）
+      //   ③ 话里点名（@甲 / 甲：）→ 那个人
+      //   ④ 都没有 → 轮到谁是谁
+      // ⚠️ ② 原来是没有的：cont 时 visibleText 是空的，pickSpeakerByText 认不出人，
+      //    于是直接落到 groupSpeaker(指针) —— 而指针在上一轮结束时【已经推过了】，
+      //    结果"续写"实际是"换个人说"，和按钮文案正好相反。
+      let spk = sameSpeaker ? (allChars.find(x => x.id === sameSpeaker) || null) : null;
+      if (!spk && cont && !autoRun) {
+        const lastId = await lastSpeakerCharId(myCharId);
+        if (lastId) spk = allChars.find(x => x.id === lastId) || null;
+      }
+      // 他这一句是不是冲着某个人说的（@名字 / 名字：）——小说式一幕里要告诉她
+      // "你被点名了，必须接话"，比只说"这一轮从你起头"强得多。
+      const namedCh = spk ? null : pickSpeakerByText(myChar, visibleText);
+      speaker = spk || namedCh || groupSpeaker(myChar);
+      namedInText = !!namedCh;
+      // 这一幕到场的都有谁（起头的那个人一定在）
+      sceneRoster = pickSceneRoster(myChar, speaker, myChar.sceneLen || 'mid', myChar.sceneMix);
+      // 优先级：全局 < 角色/群自己的 < 群内成员参数。
+      // ⚠️ 群勾了「覆盖全局设定」时，只跳过【群自己那一层】，成员参数照样生效 ——
+      //    globalOverride 是"这一层的参数作废"的开关，不是"整条链作废"。
+      // 她在群里的参数（v0.4.1.4，复查清单 §9.3）：成员的温度 / 长度上限
+      // 原来在群里【完全不生效】—— P 是拿群记录算的（effSettings(myChar, S)），
+      // 成员自己设的一律读不到。选定这一轮的发言人之后，把她的覆盖叠上去。
+      if (speaker) {
+        const mp = memberCfgOf(myChar, speaker.id).params;
+        if (mp && typeof mp === 'object') {
+          if (Number.isFinite(Number(mp.temperature))) P.temperature = Number(mp.temperature);
+          if (Number.isFinite(Number(mp.maxTokens))) P.maxTokens = Math.round(Number(mp.maxTokens));
+        }
+      }
+      // 群里的"他住哪"：群记录自己的 myEnv 优先，没有才回落全局那份。
+      // persona.js 本来就是这么读的（char.myEnv ?? s.myEnv），群现在能填了，这条天然生效。
+    } else speaker = null;
+    // v0.5.9.35（R56 §8）：群聊 emoji 档 —— 群自定义过（emojiFreq 有值）→ 群值；
+    // 群「跟随全局」→ 本轮 speaker 自己的 emojiFreq（其余 style 仍跟全局；kaomoji 不动）。
+    if (isGroup(myChar) && (myChar.emojiFreq === undefined || myChar.emojiFreq === null) && speaker) {
+      const _ef = Number(speaker.emojiFreq);
+      if (Number.isFinite(_ef)) P.emojiFreq = _ef;
+    }
     // 颜文字决策（闭环：看最近实际使用率）
     const useKaomoji = decideKaomoji(P.kaomojiFreq, past);
     // emoji 决策（v0.4.2.3 审计 F22）：和颜文字同一套闭环。
     // 档位关（<=0）时给 null —— 那时 stable 里已经写了「不要使用 emoji」，
     // 本轮段不用再说一遍；掷签只在档位开着时才有意义。
     const useEmoji = Number(P.emojiFreq) > 0 ? decideEmoji(Number(P.emojiFreq), past) : null;
+    // v0.5.9.35（R56 §8）：群 emoji 档 0 → 喂给模型的历史副本里的 emoji 也剥掉
+    //（防「前一条出现过所以照抄」）。只改提示词副本 past，不动库 / pastRaw。
+    if (isGroup(myChar) && Number(P.emojiFreq) <= 0) {
+      const _stripEmoji = (s) => String(s == null ? '' : s).replace(/(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[\uFE0F\u200D\u20E3])/gu, '');
+      past = markHistoryTime(pastClean.map(m => (m && typeof m.content === 'string' ? { ...m, content: _stripEmoji(m.content) } : m)));
+    }
 
     // ⚠️ 只取 active（v0.5.1.1）：被取代的旧说法不能再进提示词，
   //    否则同一件事的两个状态会一起喂给模型。
@@ -9869,49 +10034,6 @@ let namedInText = false;
       if (pastRaw[i] && pastRaw[i].story && typeof pastRaw[i].story.day === 'number') { prevStory = pastRaw[i].story; break; }
     }
 
-    // 群聊：这一轮谁说话（v0.4.0）。必须在拼 turnNote 之前定下来。
-    //   · 点名模式 / 文本里写了「@名字」或「名字：」→ 就是那个人
-    //   · 否则按 memberIds 的顺序轮到谁是谁
-    //   · 群里一个人都没了的话 speaker 为 null，退化成普通单聊（不炸）
-    // 这一幕有几个人开口（v0.4.1.6）：必须在拼 turnNote 之前定下来
-    let sceneRoster = [];
-    if (isGroup(myChar)) {
-      // 群里"这一轮谁说话"的判据（v0.4.0 复查，用户拍板走 A）：
-      //   ① 明确指定了同一个人（重新生成 / 换一个版本）→ 就是她
-      //   ② 续写（⟳）→ 刚才那个人继续说（按钮文案写的就是"让她接着往下写"）
-      //   ③ 话里点名（@甲 / 甲：）→ 那个人
-      //   ④ 都没有 → 轮到谁是谁
-      // ⚠️ ② 原来是没有的：cont 时 visibleText 是空的，pickSpeakerByText 认不出人，
-      //    于是直接落到 groupSpeaker(指针) —— 而指针在上一轮结束时【已经推过了】，
-      //    结果"续写"实际是"换个人说"，和按钮文案正好相反。
-      let spk = sameSpeaker ? (allChars.find(x => x.id === sameSpeaker) || null) : null;
-      if (!spk && cont && !autoRun) {
-        const lastId = await lastSpeakerCharId(myCharId);
-        if (lastId) spk = allChars.find(x => x.id === lastId) || null;
-      }
-      // 他这一句是不是冲着某个人说的（@名字 / 名字：）——小说式一幕里要告诉她
-      // "你被点名了，必须接话"，比只说"这一轮从你起头"强得多。
-      const namedCh = spk ? null : pickSpeakerByText(myChar, visibleText);
-      speaker = spk || namedCh || groupSpeaker(myChar);
-      namedInText = !!namedCh;
-      // 这一幕到场的都有谁（起头的那个人一定在）
-      sceneRoster = pickSceneRoster(myChar, speaker, myChar.sceneLen || 'mid', myChar.sceneMix);
-      // 优先级：全局 < 角色/群自己的 < 群内成员参数。
-      // ⚠️ 群勾了「覆盖全局设定」时，只跳过【群自己那一层】，成员参数照样生效 ——
-      //    globalOverride 是"这一层的参数作废"的开关，不是"整条链作废"。
-      // 她在群里的参数（v0.4.1.4，复查清单 §9.3）：成员的温度 / 长度上限
-      // 原来在群里【完全不生效】—— P 是拿群记录算的（effSettings(myChar, S)），
-      // 成员自己设的一律读不到。选定这一轮的发言人之后，把她的覆盖叠上去。
-      if (speaker) {
-        const mp = memberCfgOf(myChar, speaker.id).params;
-        if (mp && typeof mp === 'object') {
-          if (Number.isFinite(Number(mp.temperature))) P.temperature = Number(mp.temperature);
-          if (Number.isFinite(Number(mp.maxTokens))) P.maxTokens = Math.round(Number(mp.maxTokens));
-        }
-      }
-      // 群里的"他住哪"：群记录自己的 myEnv 优先，没有才回落全局那份。
-      // persona.js 本来就是这么读的（char.myEnv ?? s.myEnv），群现在能填了，这条天然生效。
-    } else speaker = null;
 
     // 会变化的内容（记忆 / 当前时间 / 本轮颜文字开关 / 命中的世界书）独立成一条，放到历史之后
     // 记忆召回的话题（v1.21.56）：用【本轮说的话 + 最近两条】。
@@ -10078,7 +10200,9 @@ let namedInText = false;
     poseOn = S.poseCard !== false && S.liteMode !== true && !!S.apiKey;
     let _posePath = [];
     try { _posePath = await curMsgs(myCharId); } catch { _posePath = []; }
-    const _poseChain = poseChainOf(_posePath);
+    // v0.5.9.35（R56 §4b）：群聊按成员各一份 —— 这一轮注入的是本轮 speaker 自己那份。
+    const _poseMid = (isGroup(myChar) && speaker) ? String(speaker.id || '') : '';
+    const _poseChain = poseChainOf(_posePath, _poseMid);
     let _lastAiPose = null;
     for (let i = _posePath.length - 1; i >= 0; i--) {
       if (_posePath[i] && _posePath[i].role === 'assistant') { _lastAiPose = _posePath[i]; break; }
@@ -10086,6 +10210,8 @@ let namedInText = false;
     const _lastAiPoseSt = _lastAiPose ? _poseChain.states.get(_lastAiPose.id) : null;
     // 这一轮真正注入的那一份（空 = 这一轮没有「角色此刻」；不拿旧值顶）
     const _injectPose = (poseOn && _lastAiPoseSt && _lastAiPoseSt.valid) ? _lastAiPoseSt.rec.text : '';
+    // v0.5.9.35（R56 §1）：这一行是不是他刚手动改过 —— 给 turnNote 明说「以它为准」，也落 turnInj 快照。
+    const _injectPoseEdited = !!(_injectPose && _lastAiPoseSt.rec.edited);
     // director 的「上一轮记下的样子」和 post-state 的 prev 同源：最近一份有效 poseAfter（§八3）
     let prevPose = poseOn ? _poseChain.lastValidText : '';
     const recentForJudge = (pastRaw || []).slice(-12).map(m => ({ role: m.role, content: m.content }));
@@ -10179,6 +10305,8 @@ let namedInText = false;
       // ⚠️ 不拿库里的旧值兜底：过时的位置进正文就是 0.5.8.4 治的那个病
       //    （她明明站着，提示词说她躺着）。宁可这一轮没有。
       pose: _injectPose,
+      // v0.5.9.35（R56 §1）：手改标记 —— persona 那段要说「这一行是他刚手动改过的」。
+      poseEdited: _injectPoseEdited,
       // 续写（0.5.8.5）：只用来判断「这一段空档能不能先带过去」，别处不读。
       // cont 在 :7826 就定好了（opts.cont），和 CONT_NUDGE 是同一个来源。
       cont,
@@ -10322,6 +10450,7 @@ let namedInText = false;
       pose: _injectPose,
       // 这一行是谁给的：'card' = 状态卡片（不挂 v2），'now' = 判断层兜底，'' = 这一轮没有。
       poseSrc: _injectPose ? 'after' : '',
+      poseEdited: _injectPoseEdited,
       // 卡片这一轮【没记成】（超时 / 没连上 / 格式不对）。
       // 为什么必须显示出来：它和「她忘了」在界面上长得一模一样 ——
       // 用户会以为模型记不住，其实是这一趟没回来。不写出来就永远分不清。
@@ -10395,7 +10524,11 @@ let namedInText = false;
           //    否则正则一改就可能把前缀吃掉、或者被前缀干扰而匹配不上。
           const body = stRe(m.content, 'prompt', fit.kept.length - i);
           const tag = isGroup(myChar) ? speakerTag(m) : '';
-          return { role: m.role, content: tag ? tag + body : body, images: m.images, imageNotes: m.imageNotes };
+          const _o = { role: m.role, content: tag ? tag + body : body, images: m.images, imageNotes: m.imageNotes };
+          // v0.5.9.35（R56 §6）：_flowCtx 要拿 speakerId 的真名；但不能把它喂给 API。
+          // 非枚举 → JSON.stringify / Object.keys 都看不见，只在内存里用。
+          if (m.speakerId) Object.defineProperty(_o, 'speakerId', { value: m.speakerId, enumerable: false });
+          return _o;
         }),
         { role: 'system', content: turnNote },
         ...(searchBlock ? [{ role: 'system', content: searchBlock }] : []),
@@ -10954,6 +11087,9 @@ let namedInText = false;
       if (i === 0 && usage) am.usage = usage;   // 这轮的用量记在第一条上
       // 这一轮注入了什么（v0.5.1.1）：也记在第一条上，菜单里按消息查
       if (i === 0 && turnInj) am.inj = turnInj;
+      // v0.5.9.35（R56 §9）：第 2 条起不复制一份 inj（数据翻倍），挂一个指针指回第一条；
+      // 每条（含旁白）长按都能开「这一轮用了什么」。
+      if (i > 0 && added.length) am.injRef = added[0].id;
       // 绝对指令（0.5.3.7）：这一条是在他挂的绝对指令下写出来的。
       // 记在【第一条】上（和 usage / inj 同一个位置）—— 一轮多段是一件事，不逐段打标。
       // 只用于显示一颗 ⚡ 让用户知道这条为什么这么写；不进 tags，免得被
@@ -11151,13 +11287,12 @@ let namedInText = false;
           rows.push(cur);
         }
         if (!rows.length) return;
-        // 一轮只记一份 dt，记在【最后一条还活着的】消息上（被删的那条别顶替它）
-        if (advanced > 0) rows[rows.length - 1].dt = advanced;
+        // v0.5.9.35（R56 §6）：同轮每条都写同一个 dt（原来只记最后一条 → 第一条看着像「基准」）。
+        if (advanced > 0) for (const r of rows) r.dt = advanced;
         for (const r of rows) {
           try { await msgs.add(r); } catch { /* 单条写不进去不影响其余 */ }
         }
         const _alive = rows;
-        const lastMsg = _alive[_alive.length - 1];   // 界面部分用（⏱ 角标挂在它身上）
         // ⚠️ 写的是 storyAfter，【不是】 story（0.5.9.10 修，用户报的「删了不回退」）。
         //    story 的语义是「这一轮【开始时】的时间」，del / edit / rewind / regen 四个
         //    分支都拿它回退（见 del 分支那段）。0.5.9.9 为了修气泡显示，直接把 story
@@ -11173,8 +11308,12 @@ let namedInText = false;
           if (st && txt) st.textContent = txt;
         }
         if (advanced <= 0) return;              // 跨天那轮不画 ⏱ 角标：跳天不是「这一轮走了多久」
-        const tEl = lastMsg && document.querySelector('#messages .msg[data-id="' + lastMsg.id + '"] .t');
-        if (tEl) tEl.insertAdjacentHTML('beforeend', clockFlowChip(advanced));
+        // v0.5.9.35（R56 §6）：同轮每条都挂同一枚 ⏱ 角标（不再只挂最后一条）。
+        const _chip = clockFlowChip(advanced);
+        if (_chip) for (const m of _alive) {
+          const tEl = document.querySelector('#messages .msg[data-id="' + m.id + '"] .t');
+          if (tEl) tEl.insertAdjacentHTML('beforeend', _chip);
+        }
       };
 
       if (_clockJumpThisTurn) {
@@ -11185,8 +11324,15 @@ let namedInText = false;
         }, 300);
       } else if (S.clockFlow !== false && S.liteMode !== true && !isRealClock() && !clockState.locked && S.apiKey) {
         // ② 没跨天、开关开着：判一次节奏再加秒
-        const _flowCtx = apiMsgs.filter(m => m.role !== 'system').slice(-4)
-          .map(m => '[' + (m.role === 'user' ? '他' : '她') + '] ' + String(m.content || '').slice(0, 700))
+        // v0.5.9.35（R56 §6）：cont 的 CONT_NUDGE（user 角色）不是「他」说的话 —— 剔掉；
+        // 群聊 assistant 用 speakerId 的真名（没有 speakerId 的旁白就写「旁白」）。
+        const _flowCtx = apiMsgs.filter(m => m.role !== 'system' && String(m.content || '').trim() !== CONT_NUDGE).slice(-4)
+          .map(m => {
+            if (m.role === 'user') return '[他] ' + String(m.content || '').slice(0, 700);
+            const _nm = m.speakerId ? String(((allChars.find(x => x.id === m.speakerId) || {}).name) || '') : '';
+            const _who = _nm || (isGroup(myChar) ? '旁白' : '她');
+            return '[' + _who + '] ' + String(m.content || '').slice(0, 700);
+          })
           .join('\n\n');
         // ⚠️ 延后 1.2 秒再发：主回复刚结束，紧接着就是下一轮可能开始。
         //    立刻发会和主请求抢带宽/并发名额，体感就是「这一轮变慢了」。
@@ -14459,8 +14605,14 @@ async function showInj(inj, host, msg) {
       let _pathNow = [];
       try { _pathNow = await curMsgs(msg.charId || curCharId); } catch { _pathNow = []; }
       const _mNow = _pathNow.find(x => x.id === msg.id) || null;
-      const _rec = _mNow ? poseRecOf(_mNow) : null;
-      const _st = _mNow ? (poseChainOf(_pathNow).states.get(_mNow.id) || null) : null;
+      // v0.5.9.35（R56 §4b）：群聊按成员 —— 用该条 speakerId 那一份；旁白用同轮最后一个有 speaker 的成员。
+      const _mChar = (allChars || []).find(x => x.id === (msg.charId || curCharId)) || null;
+      const _isGrp = isGroup(_mChar);
+      const _miNow = _pathNow.findIndex(x => x.id === msg.id);
+      const _midNow = _isGrp ? poseMemberAt(_pathNow, _miNow) : '';
+      const _rec = _mNow ? poseRecOf(_mNow, _midNow) : null;
+      const _st = _mNow ? (poseChainOf(_pathNow, _midNow).states.get(_mNow.id) || null) : null;
+      const _miName = (_isGrp && _midNow && _mChar) ? String(((groupMembers(_mChar).find(x => x.id === _midNow) || {}).name) || '') : '';
       const _after = _rec ? String(_rec.text || '') : '';
       const _stale = !!(_after && !(_st && _st.valid));
       let _afterHtml = '';
@@ -14473,7 +14625,7 @@ async function showInj(inj, host, msg) {
       } else {
         _afterHtml = '<div class="inj-row dim">' + esc(tt('（还没有记这条回复之后的样子）')) + '</div>';
       }
-      _poseRows.push('<div class="pose-cell" data-pose-cell="after"><div class="pose-h">' + esc(tt('这条回复之后')) + '</div>'
+      _poseRows.push('<div class="pose-cell" data-pose-cell="after"><div class="pose-h">' + esc(tt('这条回复之后')) + (_miName ? ' · ' + esc(_miName) : '') + '</div>'
         + _afterHtml
         + '<div class="pose-acts">'
         + '<button type="button" class="pose-act" data-pose-act="edit">' + esc(tt('改')) + '</button>'
@@ -14500,8 +14652,9 @@ async function showInj(inj, host, msg) {
   if (memArr.length) {
     const tk = Number(inj.memTk) || 0;
     const cap = Number(inj.memLimit) || 0;
-    secs.push('<h4 class="inj-h">长期记忆（' + memArr.length + ' 条'
-      + (tk ? '，约 ' + tk + ' token' : '') + (cap && memArr.length >= cap ? '，条数已满' : '') + '）</h4>'
+    // v0.5.9.35（R56 §3）：长期记忆默认折叠（原来 19–22 条全平铺）。条数 / token 摆在 summary 上。
+    secs.push('<details class="inj-more"><summary>长期记忆（' + memArr.length + ' 条'
+      + (tk ? '，约 ' + tk + ' token' : '') + (cap && memArr.length >= cap ? '，条数已满' : '') + '）</summary>'
       + memArr.map(x => {
         const kindName = MEMORY_KIND_NAME[x.kind] || '';
         const scopeName = (x.scope && x.scope !== 'character') ? (MEMORY_SCOPE_NAME[x.scope] || '') : '';
@@ -14518,7 +14671,7 @@ async function showInj(inj, host, msg) {
           + (x.needsSplit ? '<i class="inj-why">（这条包含不止一件事，建议去记忆页拆开）</i>' : '')
           + (src ? ' <button class="inj-src" data-src="' + esc(src) + '">看原话</button>' : '')
           + '</div>';
-      }).join(''));
+      }).join('') + '</details>');
   }
   const dropArr = Array.isArray(inj.memDrop) ? inj.memDrop : [];
   if (dropArr.length) {
@@ -14531,8 +14684,13 @@ async function showInj(inj, host, msg) {
   }
   sec('剧情方向', inj.plot);
   sec('本轮更改', inj.dir);
-  sec('世界书 · 命中', inj.wb);
-  sec('世界书 · 常驻', inj.wbC);
+  // v0.5.9.35（R56 §3）：世界书也默认折叠（原来整段平铺）。
+  for (const _wb of [['世界书 · 命中', inj.wb], ['世界书 · 常驻', inj.wbC]]) {
+    const _arr = _wb[1];
+    if (!_arr || !_arr.length) continue;
+    secs.push('<details class="inj-more"><summary>' + esc(tt(_wb[0])) + esc(tt('（' + _arr.length + '）')) + '</summary>'
+      + _arr.map(t => '<div class="inj-row">' + esc(t) + '</div>').join('') + '</details>');
+  }
   const html = (secs.length ? secs.join('') : '<p class="hint-text">这一轮除了人设和聊天记录，什么附加内容都没注入。</p>')
     + '<p class="hint-text">人设、聊天记录、滚动摘要每轮都在，这里不逐条列。</p>';
   // 状态 v2：「改」「⟳ 重算」按钮是字符串拼的，没有内联 onclick —— 装好 DOM 之后接一下。
@@ -14586,7 +14744,9 @@ async function poseEditAfterDialog(msgId, inj, host) {
   const p0 = await curMsgs(curCharId);
   const m0 = p0.find(x => x.id === msgId);
   if (!m0) { toast(tt('这条已经不在了')); return; }
-  const rec0 = poseRecOf(m0);
+  // v0.5.9.35（R56 §4b）：群聊按该条 speakerId 的成员那一份。
+  const _mid0 = isGroup(curChar) ? poseMemberAt(p0, p0.findIndex(x => x.id === msgId)) : '';
+  const rec0 = poseRecOf(m0, _mid0);
   const box = $('modal');
   $('modal-title').textContent = tt('改「角色此刻」');
   $('modal-text').innerHTML =
@@ -14623,13 +14783,22 @@ async function savePoseAfterEdit(msgId, text) {
   if (!slot) return false;
   const byId = new Map(path.map(x => [x.id, x]));
   const ids = poseSpanIdsAt(path, idx);
-  const prevText = poseChainOf(path.slice(0, idx)).lastValidText || '';
-  slot.poseAfter = text;
+  // v0.5.9.35（R56 §4b）：群聊写该成员那一份 By；单聊仍是旧六字段。
+  const _grp = isGroup(curChar);
+  const _mid = _grp ? poseMemberAt(path, idx) : '';
+  const prevText = poseChainOf(path.slice(0, idx), _mid).lastValidText || '';
+  const _hash = poseHash(ids.map(id => String((byId.get(id) || {}).content || '')).join('\n'));
+  if (_grp) {
+    if (!_mid) return false;   // 这一轮没有带 speakerId 的成员 —— 没有哪一份该改
+    putPoseBy(slot, _mid, { text, prev: prevText ? poseHash(prevText) : '', edited: true, fail: false });
+  } else {
+    slot.poseAfter = text;
+    slot.posePrev = prevText ? poseHash(prevText) : '';
+    slot.poseEdited = true;
+    slot.poseFail = false;
+  }
   slot.poseAfterFrom = ids;
-  slot.poseAfterHash = poseHash(ids.map(id => String((byId.get(id) || {}).content || '')).join('\n'));
-  slot.posePrev = prevText ? poseHash(prevText) : '';
-  slot.poseEdited = true;
-  slot.poseFail = false;
+  slot.poseAfterHash = _hash;
   await msgs.add(m);
   return true;
 }
@@ -14641,16 +14810,30 @@ async function poseRecalcAfter(msgId, inj, host) {
   let idx = path.findIndex(x => x.id === msgId);
   if (idx < 0) { toast(tt('这条已经不在了')); return; }
   const contentHash0 = poseHash(String(path[idx].content || ''));
-  const prevText = poseChainOf(path.slice(0, idx)).lastValidText || '';
+  // v0.5.9.35（R56 §4b）：群聊按该条 speakerId 的成员重算（prev / who 也取这个人）。
+  const _grp = isGroup(curChar);
+  const _mid = _grp ? poseMemberAt(path, idx) : '';
+  if (_grp && !_mid) { toast(tt('这一段是旁白，没有对应的成员 —— 改不了')); return; }
+  const _mems = _grp ? groupMembers(curChar) : [];
+  const _who = _grp ? String(((_mems.find(x => x.id === _mid) || {}).name) || '') : '';
+  const prevText = poseChainOf(path.slice(0, idx), _mid).lastValidText || '';
   toast(tt('正在重算「角色此刻」…'), 1500);
   const ctl = new AbortController();
   let text = '';
   try {
-    const recent = path.slice(0, idx + 1).map(x => ({ role: x.role, content: String(x.content || '') }));
+    const _lab = (x) => {
+      const c = String((x && x.content) || '');
+      if (!_grp || !x || x.role === 'user') return c;
+      if (!x.speakerId) return '【旁白】' + c;
+      const mm = _mems.find(y => y.id === x.speakerId);
+      return '【' + String((mm && mm.name) || '？') + '】' + c;
+    };
+    const recent = path.slice(0, idx + 1).map(x => ({ role: x.role, content: _lab(x) }));
     text = String(await runPose({
       recent,
       userText: '',
       prev: prevText,
+      who: _grp ? _who : undefined,
       api: { apiKey: S.apiKey, baseUrl: S.baseUrl, model: S.model, provider: S.provider },
       signal: ctl.signal
     }) || '').trim();
@@ -14665,12 +14848,16 @@ async function poseRecalcAfter(msgId, inj, host) {
   if (!slot) return;
   const ids = poseSpanIdsAt(p2, i2);
   const byId = new Map(p2.map(x => [x.id, x]));
-  slot.poseAfter = text;
+  if (_grp) {
+    putPoseBy(slot, _mid, { text, prev: prevText ? poseHash(prevText) : '', edited: false, fail: false });
+  } else {
+    slot.poseAfter = text;
+    slot.posePrev = prevText ? poseHash(prevText) : '';
+    slot.poseEdited = false;
+    slot.poseFail = false;
+  }
   slot.poseAfterFrom = ids;
   slot.poseAfterHash = poseHash(ids.map(id => String((byId.get(id) || {}).content || '')).join('\n'));
-  slot.posePrev = prevText ? poseHash(prevText) : '';
-  slot.poseEdited = false;
-  slot.poseFail = false;
   await msgs.add(m);
   toast(tt('重算好了'));
   await showInj(inj, host && host.isConnected ? host : undefined, m);
@@ -14813,7 +15000,13 @@ window.addEventListener('mxj:rail-inj', async (/** @type {CustomEvent} */ e) => 
     d.host.innerHTML = '<p class="hint-text">' + esc(tt('这条已经不在了 —— 可能归档了，或者在另一条线上。')) + '</p>';
     return;
   }
-  await showInj(turnInjOf(mm), d.host, mm);
+  // v0.5.9.35（R56 §9）：第 2 条起只有 injRef 指针，要按它找这一轮的记录。
+  const _injR = turnInjOf(mm) || (mm.injRef ? await injByRef(mm) : null);
+  if (!_injR && mm.injRef) {
+    d.host.innerHTML = '<p class="hint-text">' + esc(tt('这一轮的记录已经不在了 —— 第 1 条可能被删了。')) + '</p>';
+    return;
+  }
+  await showInj(_injR, d.host, mm);
 });
 
 window.addEventListener('mxj:rail-ledger', async (/** @type {CustomEvent} */ e) => {
@@ -15729,8 +15922,12 @@ function splitBySpeaker(text, members, primary, allowNarr) {
     //    中间那行没标名字，老逻辑把【整句台词】当成了旁白 ——
     //    界面上一句台词躺在虚线框里，看着就是"她说了话但没有说话人"。
     //    解析器原来只认"有没有【】"，不认"这是不是台词"。
+    // v0.5.9.35（R56 §5）：新约定（引号里 = 说出口，引号外 = 叙述）↓
+    //   · narrOk 时：整行被括号包住（老格式兼容）→ 旁白；没引号 → 旁白；有引号 → 归上一个说话人
+    //   · narrOk=false（这个群关了旁白）：照旧，一律归上一个说话人
+    const hasQuote = /[“”「」『』"]/.test(s);
     const wrapped = narrOk && /^[（(][\s\S]*[）)]$/.test(s);
-    if (wrapped) {
+    if (wrapped || (narrOk && !hasQuote)) {
       if (!narrBuf) narrBuf = { text: s };
       else narrBuf.text += '\n' + s;
       continue;
@@ -15744,7 +15941,14 @@ function splitBySpeaker(text, members, primary, allowNarr) {
   }
   flushNarr();
   // ⚠️ 一个【】都没有 = 模型压根没按格式来 → 整段归主说话人（老行为），不拆也不丢
-  if (!sawTag) return fallback;
+  // v0.5.9.35（R56 §5）：新约定下，整段没有【名字】也可能是【纯旁白】——
+  // narrOk 且全文一个引号都没有 → 整段当旁白；带引号（或关了旁白）→ 仍走原兜底。
+  if (!sawTag) {
+    if (narrOk && !/[“”「」『』"]/.test(raw)) {
+      return [{ text: raw, speakerId: '', narration: true }];
+    }
+    return fallback;
+  }
   const kept = out.filter(x => x && String(x.text || '').trim());
   return kept.length ? kept : fallback;
 }
@@ -16285,6 +16489,7 @@ function bindGroupSettingsOnce() {
   $('g-maxtok').oninput = () => syncGroupParamUI();
   $('g-wb-open').onclick = () => { openGroupWorldbook(_gId); };
   $('g-mem-open').onclick = () => { openGroupMemory(_gId); };
+  if ($('g-cont-open')) $('g-cont-open').onclick = () => { openGroupContinueDialog(); };
   $('g-del').onclick = () => { deleteGroupConfirm(_gId); };
 }
 
@@ -16344,6 +16549,108 @@ async function saveGroupSettings(silent) {
   // （e2e-grouppages 就是这么抓出来的）。
   if ($('view-group') && $('view-group').classList.contains('active')) await renderGroupSettings();
   if (!silent) toast('群设置已保存');
+}
+
+/**
+ * v0.5.9.35（R56 §4a）：从单聊接续剧情 —— 选成员 / 条数 → 确认 → 复制。
+ * 只从本群成员里选源角色；会替换本群现有聊天记录（先 kv 备份 grpBackup:<gid>:<ts>，留 3 份）。
+ */
+async function openGroupContinueDialog() {
+  const g = allChars.find(x => x.id === _gId);
+  if (!isGroup(g)) return;
+  const mems = groupMembers(g);
+  if (!mems.length) { toast(tt('这个群还没有成员')); return; }
+  try { await saveGroupSettings(true); } catch { /* 存不上也接着走 */ }
+  const oldAll = await msgs.list(g.id, 0, true);
+  const nOld = oldAll.length;
+  const opts = mems.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name || '（无名）') + '</option>').join('');
+  const html = '<div class="field"><span>' + esc(tt('源角色（只从这个群的成员里选）')) + '</span>'
+    + '<select id="gc-src">' + opts + '</select></div>'
+    + '<div class="field"><span>' + esc(tt('接多少条')) + '</span><select id="gc-n">'
+    + '<option value="20">20 条</option><option value="40" selected>40 条</option>'
+    + '<option value="80">80 条</option><option value="all">全部</option></select></div>'
+    + '<p class="hint-text" id="gc-info">…</p>'
+    + '<p class="hint-text">将删掉本群 ' + nOld + ' 条（现有聊天记录，含默认开场白）。单聊那份不动。</p>';
+  const p = confirmBox(tt('从单聊接续剧情'), html, tt('下一步'));
+  const infoEl = $('gc-info');
+  const srcEl = $('gc-src');
+  const nEl = $('gc-n');
+  const upd = async () => {
+    if (!infoEl) return;
+    let path = [];
+    try { path = await curMsgs(srcEl ? srcEl.value : ''); } catch { path = []; }
+    const cnt = path.length;
+    const chars = path.reduce((a, x) => a + String(x.content || '').length, 0);
+    const pick = (nEl && nEl.value !== 'all') ? Math.min(cnt, Number(nEl.value) || 40) : cnt;
+    infoEl.textContent = '这个单聊共 ' + cnt + ' 条 / 约 ' + chars + ' 字；将接 ' + pick + ' 条。';
+  };
+  if (srcEl) srcEl.onchange = upd;
+  if (nEl) nEl.onchange = upd;
+  upd();
+  const ok = await p;
+  if (!ok) return;
+  const srcId = srcEl ? srcEl.value : '';
+  const src = allChars.find(x => x.id === srcId);
+  if (!src) return;
+  let path = [];
+  try { path = await curMsgs(srcId); } catch { path = []; }
+  const pickN = nEl ? nEl.value : '40';
+  const k = pickN === 'all' ? path.length : Math.min(path.length, Number(pickN) || 40);
+  if (!k) { toast(tt('这个单聊还没有聊天记录，接不了')); return; }
+  const chars = path.slice(-k).reduce((a, x) => a + String(x.content || '').length, 0);
+  const ok2 = await confirmBox(tt('从单聊接续剧情'),
+    '将删掉本群 ' + nOld + ' 条（现有聊天记录，含默认开场白）。<br>会把「' + esc(src.name || '') + '」单聊的最后 <b>' + k + '</b> 条（约 ' + chars + ' 字）接进本群。<br>单聊那份不动；旧群消息会先在本地留一份备份。',
+    tt('替换并接续'));
+  if (!ok2) return;
+  const res = await copyGroupContinuation(g.id, srcId, k);
+  if (!res) { toast(tt('没接成 —— 单聊可能是空的')); return; }
+  toast('接续好了：本群现在有 ' + res.count + ' 条', 3600);
+  await renderGroupSettings();
+}
+
+/** 把源单聊活动路径最后 count 条复制进群（新 id / parentId 链 / speakerId=源角色；不复制 dt / inj）。 */
+async function copyGroupContinuation(gid, srcId, count) {
+  const g = allChars.find(x => x.id === gid);
+  const src = allChars.find(x => x.id === srcId);
+  if (!isGroup(g) || !src) return null;
+  const all = await curMsgs(srcId);
+  const take = all.slice(-Math.max(1, Number(count) || 40));
+  if (!take.length) return null;
+  const now = Date.now();
+  try {
+    const oldAll = await msgs.list(gid, 0, true);
+    await kv.set('grpBackup:' + gid + ':' + now, { at: now, gid, srcId, count: oldAll.length, msgs: oldAll });
+    const ents = (await kv.entries()).filter(e => String(e.k || '').startsWith('grpBackup:' + gid + ':')).map(e => e.k);
+    ents.sort((a, b) => Number(String(a).split(':').pop()) - Number(String(b).split(':').pop()));
+    while (ents.length > 3) { try { await kv.del(ents.shift()); } catch { /* 多留一份不致命 */ } }
+  } catch (e) { console.warn('[grpcontinue] 备份没成：' + ((e && e.message) || e)); }
+  await msgs.clear(gid);
+  const out = [];
+  let prev = '';
+  for (let i = 0; i < take.length; i++) {
+    const x = take[i];
+    const nm = { id: uid(), charId: gid, role: x.role, content: String(x.content || ''), ts: now + i };
+    if (x.story && typeof x.story === 'object') nm.story = { ...x.story };
+    if (x.storyAfter && typeof x.storyAfter === 'object') nm.storyAfter = { ...x.storyAfter };
+    if (Array.isArray(x.images) && x.images.length) nm.images = x.images.slice();
+    if (Array.isArray(x.imageNotes) && x.imageNotes.length) nm.imageNotes = x.imageNotes.slice();
+    if (x.narration === true) nm.narration = true;
+    else if (x.role === 'assistant') nm.speakerId = srcId;
+    if (prev) nm.parentId = prev;
+    prev = nm.id;
+    out.push(nm);
+  }
+  await msgs.addMany(out);
+  try { await setLeaf(gid, out[out.length - 1].id); } catch { /* 不行就靠 pickLeaf 兜底 */ }
+  try {
+    const cl = await kv.get('clock:' + srcId, null);
+    if (cl) await kv.set('clock:' + gid, cl); else await kv.del('clock:' + gid);
+  } catch { /* 时间没带过来也不影响消息 */ }
+  try { await kv.set('greeted:' + gid, true); } catch { /* 下次最多再插一条开场白 */ }
+  if (curCharId === gid) { try { await loadClock(gid); } catch { /* 读时钟失败不致命 */ } }
+  try { await renderMessages(); } catch { /* 不在聊天页时没有可画的 */ }
+  try { renderClock(); } catch { /* 同上 */ }
+  return { count: out.length };
 }
 
 /** 「试一次」：概率不给预览，用户没法判断调得对不对 */
@@ -25133,7 +25440,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.5.9.34';
+const WEB_VERSION_FALLBACK = '0.5.9.35';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

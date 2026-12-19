@@ -5,6 +5,16 @@
 本地迭代用四段（`0.3.0` → `0.3.0.1` → …），**不上传**，只在本地并排留着对比；攒够了再打个三段版发出去。
 每一版对应的 versionCode 写在各节标题上；历史版本见发布页。
 
+### 0.5.9.35（versionCode 249）
+
+<!-- release-notes -->
+这一版把上一轮反馈的十件事一起修了。群聊里「角色此刻」现在按成员各记一份：芙兰的不会写成蕾米，一人换衣服也不动另一人；手改过的状态也会明说「以这一行为准」，不再被旧对话里的描写盖回去。群聊的写法约定改成和单聊一样：说出口的用引号，引号外是叙述，旁白单独一行；群里不会漏 emoji 了，跟随全局时按本轮说话成员自己的档位，0 档时历史里的 emoji 也剥掉。群聊续写的一轮里每条都挂同一个时间角标了。可以从某个成员的单聊把最后若干条剧情接进群当开头（会替换本群当前记录，先留备份），条数可选。群里的「这一轮用了什么」不再只有第一条有，每条长按都能看。长期记忆和世界书默认折叠了。「角色此刻」改和重算的按钮也补上了样式。本轮还留了 UI 的变量层和设计门文档，视觉上没有改版。
+<!-- /release-notes -->
+
+一句话：**群聊修了按成员状态、接续剧情、引号旁白、emoji、时间角标和「这一轮用了什么」，状态文案与界面小修一起做，另外留了 UI 的门。**
+
+> 回滚口径（R56 · 0.5.9.35）：§1 persona.js 状态主从句 + poseEdited 传参 / posecard ASK 松绑；§4b app.js 群聊 By 表（poseAfterBy / posePrevBy / poseEditedBy / poseFailBy，poseChainOf(path, memberId)，postPoseAfter 全体成员）＋只认 By 表；§5 persona 群聊引号段 + splitBySpeaker 新判据（narrOk）；§6 同轮每条 dt + _flowCtx 剔 CONT_NUDGE / 真名（apiMsgs 的非枚举 speakerId）；§8 把选 speaker 挪到 buildStablePrompt 前 + 群 emoji 按 speaker + 0 档剥历史 emoji；§9 am.injRef = added[0].id + injByRef；§2 / §3 / §7 CSS + showInj 折叠；§4a openGroupContinueDialog / copyGroupContinuation；§12 ui-tokens.css + R56-UI-设计门.md。
+
 ### 0.5.9.34（versionCode 248）
 
 <!-- release-notes -->

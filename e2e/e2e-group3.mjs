@@ -141,8 +141,11 @@ await send('开始吧');
 const sys1 = sysOf();
 t('本轮段走的是「这一幕怎么写」', sys1.some(s => s.includes('这一幕怎么写')), sys1.map(s => s.slice(0, 16)));
 t('明确要求换人说话另起一行、行首标【名字】', sys1.some(s => s.includes('行首用【名字】标出来')), '');
-t('说清了「场面描写整行用括号包起来」', sys1.some(s => s.includes('场面描写整行用括号包起来')), '');
-t('并且说明了没标名字、又没括号的会被算成上一个人说的', sys1.some(s => s.includes('系统会算成【上一个说话人】说的')), '');
+// b 类（v0.5.9.35 · R56 §5）：旧断言说的是「场面描写整行用括号包起来」——从 0.5.8.6 起单聊就是引号约定，
+// 群聊这一版才同步：说出口的用引号、引号外是叙述、旁白单独一行（不再用括号包场面）。新行为更对。
+t('说清了「说出口的台词用一对双引号包住」', sys1.some(s => s.includes('说出口的台词用一对双引号包住')), '');
+t('说清了「旁白 = 单独一行、不带【名字】、不写引号」', sys1.some(s => s.includes('旁白 = 单独一行、不带【名字】、不写引号')), '');
+t('说清了「没标名字+带引号→上一个说话人；没引号→旁白」', sys1.some(s => s.includes('没标名字、带引号的行，系统会算成【上一个说话人】说的') && s.includes('没标名字、也没引号的行，系统会算成旁白')), '');
 t('旁白只写大家都看得见的（不许拿旁白写某个人的动作）', sys1.some(s => s.includes('别丢给旁白')), '');
 t('旁白里不许出现不指名的代词', sys1.some(s => s.includes('不要出现不指名的代词')), '');
 // ⚠️ v0.4.1.6：这一场到场的【只是抽到的那几个人】（不再是把全群名单报一遍）——
@@ -176,8 +179,9 @@ console.log('=== 2b. 模型漏标名字的台词：归【上一个说话人】�
 // 前面是【甲】的一句（旁白），后面是【乙】的一句 —— 中间那行没标名字。
 // ⚠️ 第一行必须是【裸的】括号行 —— 带【甲】标记的行本来就归甲（那是她的动作），
 //    不是旁白（第一版把断言打在"有标记的行"上了）。
-replyText = '（她往前挪了半步）' + NL + '这句台词前面没有名字标记。'
-  + NL + '【乙】（锅盖响了）' + NL + '我去看看。';
+// v0.5.9.35（R56 §5）：新约定里台词要带引号（引号外是叙述）。无名字的带引号台词仍归上一个说话人。
+replyText = '（她往前挪了半步）' + NL + '“这句台词前面没有名字标记。”'
+  + NL + '【乙】（锅盖响了）' + NL + '“我去看看。”';
 await send('接着说');
 const r2b = await aiMsgs();
 const last3b = r2b.ai.slice(-4);
@@ -204,13 +208,21 @@ t('旁白那条带了 narr 类', dom.some(x => x.narr === true), dom);
 t('甲、乙那两条顶上有名字', dom.some(x => x.who === '甲') && dom.some(x => x.who === '乙'), dom);
 t('旁白那条没有名字', dom.filter(x => x.narr).every(x => !x.who), dom);
 
-console.log('=== 4. 兜底：模型完全不按格式来 → 整段归主说话人（不许丢内容）===');
+console.log('=== 4. 兜底：没有【】+ 没有引号 → 整段旁白；带引号 → 原兜底主说话人 ===');
+// b 类（v0.5.9.35 · R56 §5）：旧断言说的是「没有【】时整段归主说话人，而且没有标成旁白」——
+// 新约定下全文没引号才有可能是一段纯旁白；带引号的仍走原兜底（主说话人）。新行为更对。
 replyText = '嗯，那就这样吧。没有名字的一段话。';
 await send('嗯');
 r = await aiMsgs();
 const lastOne = r.ai[r.ai.length - 1];
-t('没有【】时不分段，整段归主说话人（丙）', !!lastOne && lastOne.s === 'gc' && lastOne.c.includes('没有名字的一段话'), lastOne);
-t('而且没有标成旁白', !!lastOne && lastOne.narr !== true, lastOne);
+t('没有【】也没有引号 → 整段旁白（不丢内容）', !!lastOne && lastOne.s === null && lastOne.narr === true && lastOne.c.includes('没有名字的一段话'), lastOne);
+replyText = '“嗯，那就这样吧。”没有名字的引号话。';
+await send('嗯');
+r = await aiMsgs();
+const lastOne2 = r.ai[r.ai.length - 1];
+const _stName = ((sysOf().find(x => x.includes('必须有「')) || '').match(/必须有「([^」]+)」/) || [])[1];
+const _stId = { '甲': 'ga', '乙': 'gb', '丙': 'gc' }[_stName] || '';
+t('没有【】但带引号 → 原兜底：整段归主说话人（不标旁白）', !!lastOne2 && !!_stId && lastOne2.s === _stId && lastOne2.narr !== true && lastOne2.c.includes('没有名字的引号话'), lastOne2);
 
 console.log('=== 5. 兜底：名字认不出来 → 当旁白，【不许猜】 ===');
 replyText = '【丁】我不是这个群的人。';

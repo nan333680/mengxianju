@@ -279,8 +279,10 @@ console.log('=== 1. 模块本身：参数、护栏、出口（源码契约）===
   t('提示词要求「身边」那一项写清是谁的、搁在哪儿',
     pc.includes('「身边」这一项最容易漏') && pc.includes('写清是谁的、搁在哪儿'));
   t('提示词禁止写情绪/打算/台词（只记画面）', pc.includes('不写情绪、不写打算、不写台词'));
-  t('保险丝：明确写了变了才改，没提就照抄',
-    pc.includes('【明确写了】这一槽变了') && pc.includes('【没提】这一槽，就照抄'));
+  // b 类（v0.5.9.35 · R56 §1）：旧断言是「明确写了变了才改」——用户反馈状态太粘，
+  // 这一版 ASK 松一格：本轮文字里出现动作/变化就直接改。新行为更对。
+  t('保险丝（松一格后）：本轮文字里出现动作 / 变化就直接改，没提的照抄',
+    pc.includes('这轮文字里出现了动作 / 变化') && pc.includes('这一槽变了就直接改') && pc.includes('【没提】这一槽，就照抄'));
   t('保险丝：上一轮有、这一轮没提到的要留着', pc.includes('留着，不要删'));
   t('至少两槽才算记成（一槽 = 返回空串）', pc.includes('if (filled < 2) return'));
   t('超长时整槽丢掉，不砍半句', pc.includes('if (out.length && len + add > maxLen) continue;'));
@@ -332,9 +334,12 @@ console.log('=== 2. 归一化：模型不照格式写也得收得住（直接跑
   t('没有上一轮时明说「第一次记」', poseAsk({}).includes('这是第一次记'));
   // ⚠️ v0.5.8.10 修：第一版把指令拼成一条 user 消息，等于把「只回一行五个槽」
   //    当成对话里的下一句，模型可能顺着接话。现在它必须是 system。
+  // v0.5.9.35（R56 §4b）：poseAsk 多了 who（群聊按成员）→ 这一行跟着改签名。
   t('指令单独一条 system，不是塞在 user 里',
-    pc.includes("msgs.push({ role: 'system', content: poseAsk({ prev }) })")
+    pc.includes("msgs.push({ role: 'system', content: poseAsk({ prev, who }) })")
     && !pc.includes("msgs.push({ role: 'user', content: poseAsk("));
+  t('R56：who 写进指令（群聊按成员）；单聊不传 who → 原话不变',
+    pc.includes("who ? ASK.replace('只回一行 —— 记下【她这一刻】是什么样子。'") || pc.includes('只记这一个人'));
   t('他这一轮的话仍然是独立的 user 消息',
     pc.includes("if (ut) msgs.push({ role: 'user', content: ut });"));
 }
@@ -345,7 +350,9 @@ console.log('=== 3. v0.5.9.34 状态 v2 源码契约 ===');
   const app = readCode(WWW + '/js/app.js');
   t('import 了 runPose 与 normalizePose', app.includes("import { runPose, normalizePose } from './posecard.js'"));
   t('v2 链校验：poseChainOf / poseAfterOf / poseHash 在',
-    app.includes('function poseChainOf(path)') && app.includes('function poseAfterOf(m)') && app.includes('function poseHash(s)'));
+    app.includes('function poseChainOf(path, memberId)') && app.includes('function poseAfterOf(m, memberId)') && app.includes('function poseHash(s)'));
+  t('R56：群聊 By 表四件套在（poseAfterBy / posePrevBy / poseEditedBy / poseFailBy）',
+    ['poseAfterBy', 'posePrevBy', 'poseEditedBy', 'poseFailBy'].every(x => app.includes(x)));
   t('一条有效 = 源指纹对 && (posePrev 为空 或 == 上一个有效 poseAfter 的 hash)',
     app.includes('rec.hash === poseHash(src)') && app.includes("rec.prev === '' || rec.prev === poseHash(lastValidText)"));
   t('★ 注入只认最后一条 assistant 的 poseAfter（链校验通过才算）',

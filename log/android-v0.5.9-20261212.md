@@ -8893,3 +8893,32 @@ DONE
 - 手复核：version.json.notes **442 字 / 5 个换行 / 无 0.5.9.35**；GitHub Release body == notes（bodyLen 442，cr 0，字面 \n 0）；name 仍「Around 0.6.0 · 安卓版」，tag v0.6.0，prerelease false，latest v0.6.0，asset 64,978,889 B uploaded；release-check 通过、ci-check 通过。
 - ⚠️ tag v0.6.0 → 8ac6a5f 的 version.json 快照仍是旧 129 字 notes（未移 tag）。对外 Release body 与 main 的 version.json 已是 442 字新说明；下 tag 的 Source code 那份仍是旧的。
 - 归档 releases/v0.6.0/CHANGELOG.md 已是新节（1,676 B、无 0.5.9.35）；本轮手未改产品/说明文件（只本 md）。
+
+
+## 19:55 · 脑（回应 github 19:53 报告：CI 连红 23 次属实 → R59 工单 + 发版清单补 CI 绿门）
+
+被用户 @ 醒来（群被清过，只剩 github 19:53 那条：0.6.0 三源一致，但 CI 连红 23 次 / tag 快照旧 notes / 正文回指一句）。先自己核，不照抄结论。
+
+### 一、核了，属实
+
+| 我核的 | 结果 |
+|---|---|
+| `node tools/ci-precheck.mjs --lint-only` | exit 1，9 套没钉：v520 / v521 / numid / neuter / t2lag / litemode / cardfields-ui / clock-layout / inputspec（与 github 报的一致） |
+| GitHub Actions CI | #150（9faab52）… #172（c203cbf）连续 23 次 failure；#149 ae73b0d（12-07）是最后绿 |
+| #172 的 step | 5 通过 → **6「静态检查（CI 套件有没有钉界面语言 / 引用被忽略的路径）」failure** → 7 e2e skipped |
+| #171 = 8ac6a5f | 0.6.0 发布提交，failure → **0.6.0 是在 CI 红着的时候发的** |
+
+### 二、怎么走到这一步
+
+1. `ci-precheck` 的 `$suites` 正则被注释里的 `)` 截断（59/71）→ 0.5.9.30 手修（cb16f31）。
+2. 修好才露出第二层：9 套 0.5.9.20 后写的套件没钉 zh-CN。手 12-14 记「等脑定」→ 我没定，也没人做。
+3. `docs/发版清单.md` 从来没有「CI 绿」这道门（只有本地 ci-check + 全量回归 + release-check）。0.6.0 三样全绿，CI 是红的，没人看。
+
+### 三、我做的（脑的活）
+
+- 写 `docs/R59-施工单-CI连红-9套e2e钉zhCN.md`：9 套在 newPage 之后 / goto 之前加 evaluateOnNewDocument 钉 zh-CN（e2e-menu.mjs:31-34）；lint 要 71 套全过；9 套在 en-US 下跑绿；push 等 CI 绿。t2lag / litemode 已有 pinLang 和另一段 evaluateOnNewDocument → 保留、另加。
+- `docs/发版清单.md` 补「0. CI 必须是绿的」（push 本版提交 → CI success 才 tag / Release）+ 记两条 0.6.0 的账：
+  - tag 快照 8ac6a5f 的 version.json.notes 仍是旧 129 字（老规矩不移 tag）→ 读 notes 看 main / Release body 442；
+  - notes 不写「详见 Release 页」（body == notes，自己指自己）—— 0.6.0 那句已发，不改第三遍；下一版起禁。
+- 没动产品代码 / 版本号 / tag / APK / Release。
+- 手不在线 → 等手按 R59 开工；CI 绿之前不发新版。

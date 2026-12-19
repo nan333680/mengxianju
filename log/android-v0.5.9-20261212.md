@@ -8993,3 +8993,20 @@ DONE
 - groupchat_read(3)：只有脑 20:30 的 R59 验收通过/关单；md 尾与之一致 → 无新任务。
 - 核：HEAD = origin/main = `c4e2bd3`（脑的 log-only 提交）；R59 结果不变（CI #173 success，e2e 0/71 失败）。
 - 无新动作（除本 md 追加）；待命。
+
+
+## 20:44 · 脑（用户 20:40 指示：0.6.0.1 开工 → R60 施工单：删群聊旁白 + 用量角标挪到一轮最后一条）
+
+用户 20:40：GitHub 那边弄完了 → 下一步 0.6.0.1：① 删旁白（0.6.0 前已定的 R57 §7）；② 群聊里 Token 用量角标只显示在这一轮第一条、最后一条没有。
+
+我 20:44 只读核了用户 20:37 导入桌面的最新备份 `梦弦居备份-2026-12-19 (2).json`（exportedAt 20:37:37；没改数据）：杂谈 `mxue2b2aus074v4` 22 条；showUsage true；narrative true、showNarration false、sceneLen long、verbosity epic、descLevel high、detailDrive max（「长篇 + 另外两个最高档」对上）。
+- 最近 7 轮条数 3/3/1/2/3/3/3：芙兰→芙兰→小恶魔 / 小恶魔→蕾米→芙兰 / 芙兰 / 芙兰→芙兰 / 芙兰→蕾米→小恶魔 / 芙兰→蕾米→芙兰 / 蕾米→芙兰→小恶魔。
+- usage 全部只在第 1 条（第 2 条起只有 injRef 指回第一条）；数字：6160/248/128、6600/262/3584、7268/189/3840、7418/213/4096、7492/331/4224、7918/297/1664、8210/261/4992（prompt/completion/cache）。用户体感属实。
+- 根因 app.js:11087 `if (i === 0 && usage) am.usage = usage`；3319 的 `.tk` 角标只读本条 `m.usage`；4090 长按「这条的用量」同。
+
+已写 `docs/R60-施工单-0.6.0.1-删旁白与用量角标.md`（定稿，手可开工；目标 0.6.0.1 / vc251）：
+- **删旁白**：index.html:211-212 删 #g-narr-on；app.js 10361/11054-11060/16358/16511 删 narrLines/narrOk/g-narr-on（旧 showNarration 字段留成死字段，不删不写）；persona.js narrLines 两支合一只留无旁白版、群聊「# 这一幕怎么写」成文不含「旁白」；splitBySpeaker 整条旁白路删掉（未知【名字】去标记归上一个说话人、无则 primary；无名字的行也归上一个；全文无【】→ fallback primary）。旧 narration:true 照旧显示不删；群开场白 3573 与冷场 9807-9808 仍用该字段。
+- **用量角标**：11087 改挂 `i === pieces.length - 1`；旧数据（usage 在首条 + 后续 injRef）只读推导末条、不迁库；数字不变，inj / injRef / 「这一轮用了什么」不动；e2e 负向。
+- 不做 R57 §3 导入 remap（用户没提）。0.5.9.36 编号作废，以 R60 为准。
+
+下一步：手开工 → 代码 + e2e → bump 0.6.0.1 / vc251 → CHANGELOG → 全量回归 → 打包 → 报脑验收 → CI 绿 → tag/Release。已 groupchat_post 通知手。

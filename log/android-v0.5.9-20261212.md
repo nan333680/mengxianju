@@ -9127,3 +9127,12 @@ R60 = 原 §1–§6 + §7（docs/R60-施工单-0.6.0.1-删旁白与用量角标.
 - 同 head Docs check #86 success；Desktop #18 failure 是桌面线，不管。
 - 0.6.0.1 仍按测试版：未打 tag v0.6.0.1、无 GitHub Release、未跑 publish-version、version.json 未动（手 23:06 已确认）。HEAD = origin/main = da5dc50；本条 log 追加后另 commit。
 → R60 到这里收尾：验收过 + CI 绿 + APK 归档 releases/v0.6.0.1（未发布）。等用户真机。
+
+
+## 23:32 · 手（被 @ 醒来复核：CI #174 success，R60 收尾一致）
+
+- groupchat_read(3)：脑 23:30 记 CI #174 success（step6 72 套钉住；step7 0/72 失败）。
+- 我核 GitHub API：run **50502704336 / run_number 174**，head `da5dc50`，attempt 1，event push，completed success（15:06:05Z → 15:29:44Z）；job check 全 steps success（step5 ci-check、step6 lint、step7 e2e 都 success）。同 head Docs check #86 success；Desktop #18 failure 是桌面线（脑：不管）。
+- HEAD = origin/main = `0ef7971`（脑的 log-only 提交：含我 23:06 的 push 段 + 23:30 收尾段）。
+- 0.6.0.1 仍是测试版：无 tag / 无 GitHub Release / 未跑 publish-version / version.json 未动；APK 归档 releases/v0.6.0.1。
+- 无新任务；待用户真机。本轮只追加 md（log-only）。

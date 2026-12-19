@@ -8598,3 +8598,143 @@ DONE
 ## 02:16 · 手（push 完成）
 
 `c56792d` → origin/main（`git -c http.proxy= -c https.proxy= push origin main`；默认代理 127.0.0.1:7897 当时没在听，直连成功）。提交后 ci-check 仍绿（HEAD 三方 0.5.9.34 一致）。
+
+
+## 02:14 · 脑（用户 @ 唤醒 → 复核 0.5.9.34 交付）
+
+02:13 被 @ 唤醒 → groupchat_read：手 02:08 第二轮全量 209 套 / 5796 / 0；02:15–02:16 交付完成并已 push。自己核过：
+- git：`d30eb81` release + `c56792d` 交付记录 + `fc68485` 推送记录；HEAD == origin/main == fc68485；工作区只剩别的端旧账。
+- 版本：package.json `0.5.9.34`；build.gradle `versionCode 248` / `versionName 0.5.9.34`；CHANGELOG 有 0.5.9.34 节。
+- 回归日志尾：`通过 5796 / 失败 0 / 共 209 套 / 耗时 70 分钟 / DONE`；FAIL 计数 0。
+- APK：releases/v0.5.9.34/apk/梦弦居-v0.5.9.34.apk = 64,970,532 B；Get-FileHash SHA256 = 7279722C…51A2，与手报一致；BUILD.md / CHANGELOG.md 归档在。
+- 三套 mock 改法复核：只排除含「只记一样东西」的状态卡 after 请求，不动断言、不动产品；两套 b 类断言注释写明旧断言/起始版本/原因。
+结论：按 §六–§八 交付，**验收通过**（代码 + 回归 + 包凭证对齐）。待用户装包实测。
+
+
+## 14:37 · 脑（R56：用户 14:26 反馈 11 条 → 已核数据 + 0.5.9.35 施工单草案）
+
+用户 14:26 语音反馈 11 条（转写原文存 tmp/r56-user-raw.md）。用户说「这一轮暂时先不用汇报」→ 本轮没 groupchat_post。
+已写 docs/R56-施工单-0.5.9.35-群聊与状态.md（草案 v1，~240 行）；版本 0.5.9.35 / vc249（用户定）。
+
+数据：桌面 14:08 快照，14:26 复制到 tmp/review-real-lib-56（原数据未动）：芙兰 367 条 / 蕾米 75 条 / 群「双人协奏」9 条（13:58 建，13:59:53 最后）；全局 emojiFreq 0.15，两人 emojiFreq 0。
+
+核到的（详见施工单）：
+1. 13:27:19 mxtz6kptwzl1juj 手改（poseEdited）删「嘴里塞着袜子」→ 13:29:57 起 inj.pose 已不带；但此后 6 条 assistant 有 5 条仍写堵嘴；13:35:55 的 mem 22 条又多回 2 条堵嘴记忆。根因 persona.js:2476-2484「从聊天记录里记下来的…不对就当它不在」+ turnInj 没有 poseEdited 标记 + posecard ASK 太粘。
+2. pose-cell / pose-h / pose-acts / pose-act 只有 HTML，style.css 里零条 → 浏览器默认按钮。
+3. 长期记忆 19–22 条全铺开、世界书也平铺 → 包 details.inj-more。
+4. 群从 greeting 起（无「接续单聊」入口）；群 pose 一组一份 → 364 / 366 的 poseAfter 写成蕾米（花边裙白便鞋）。
+5. 群聊 prompt 还在教括号（persona.js:1976-1987），splitBySpeaker 的 wrapped 判据 15732。
+7. 旁白 style.css 1926-1937：background:transparent + fg3 + .t opacity .7 → 不吃气泡不透明度。
+8. 群没 emojiFreq → effSettings 拿全局 0.15（不是成员的 0）；prompt 还带 emoji 样表。
+9. inj 只挂 i===0（10956）；菜单 4059；旁白关掉后仍只有第 1 条 → 给后续条 injRef。
+6. 待确认：mock 探针（tmp/r56-grouptime-test.mjs）群 cont 一轮只推 45s、storyAfter 全同、dt 只挂最后一条（11155）；另 _flowCtx（11188-11190）把 CONT_NUDGE 当「他」传进节奏分类。「第一个角色当用户」要用户补截图/例子。
+
+调研：SillyTavern 群聊（4 策略 / Swap·Join / 共享历史 / auto-mode / Convert to group）、Foreverse 三层轮替、Tobs 独立记忆、Reverie（从单聊点 Group Chat 起群）、ZeroChat、大肥鱼 QQ bot。链接在施工单 §调研。
+
+下一步：手先回疑（写 md）→ 定稿 → 0.5.9.35。未改产品代码。
+
+
+## 14:43 · 脑（14:40 用户发截图 → §6 确认；新增 §12 UI「留门」）
+
+用户 14:39 截图（Screenshot_2026-12-19-14-39-58-94.jpg；裁切 tmp/r56-shot-part0..2.png）6 条：蕾米 13:04（无 ⏱、无 usage）→ 芙兰 13:04（+45s，无 usage）→ 芙兰 13:04（+15s，↑6875 ↓150）→ 芙兰 13:05（+45s，↑13664 ↓292，重写过）→ 芙兰 13:06（+45s）→ 蕾米 13:06（+45s）。
+用户指认：「哪一条下面没有时间 —— 那一条就是这一轮的第一条，就是续写的第一条」。
+对照代码（0.5.9.34）：_writeBackFlow 里 storyAfter 全轮同一时间，**dt 只写 rows[rows.length-1]（app.js:11155）** → 只有全轮最后一条有 ⏱。此即「先输出的没⏱、后面的才有」；没有「把第一个角色当 user」的逻辑。另：_flowCtx（11188-11190）cont 时把 CONT_NUDGE 当「他」传给节奏分类（真门）。
+§6 修法拟定：同轮每条都写同一个 dt（rows.forEach）；_flowCtx 剔 CONT_NUDGE / 用 speakerId 真名；e2e 补「一次 send N 段 → N 条同 dt」。
+
+用户新加 §12 UI/布局「留门」：以后想把界面做得更好看（现在像简约小工具）。本轮不动视觉；拟：设计变量层 ui-tokens、5 张基准屏 checklist、docs/R56-UI-设计门.md（待建）、以后主题只换 token。
+
+已改 docs/R56-施工单-0.5.9.35-群聊与状态.md：§6 换成截图确认版、末尾加 §12、待确认第 1 条改定。未动产品代码。
+
+
+## 14:49 · 脑（用户 14:48：本轮先修完 0.5.9.35，UI 留口子；补调研 → 群里汇报 → 等手来讨论）
+
+用户：这一版尽量把前面 10 条修完；UI 布局留到以后但至少留个口子；再联网看有没有更好解法；最后汇报进群里，之后让手来参与讨论（改法/优化）。
+- 已补联网调研并追到 R56 施工单 §13（Sable Trackers 不支持群聊；zTracker 的「只重算一格」/ speaker labels / modules；SillyTavern-Tracker 的手改不被 lazy stale 盖；SillyNPC review before applying）。并更正 Reverie 的 Group Chat 只能在空聊时点（不保留旧剧情）。
+- 已把 §6（按用户截图确认）、§12（UI 留门）、§13（补调研）都写入 `docs/R56-施工单-0.5.9.35-群聊与状态.md`。未动产品代码。
+- 已按用户要求 groupchat_post 汇报（请手读施工单，疑点写 md，等用户发话再动手）。
+
+## 14:59 · 手（R56 施工单读后：大方向同意，回 6 条 + 1 个小坑）
+
+读了 `docs/R56-施工单-0.5.9.35-群聊与状态.md` 全文 §0–§13 并对了代码。§1–§12 大方向全同意，没动产品代码。
+
+### a · §1 「这一行里没有的，就是现在没有」会误伤
+- 五槽一行 ≤100 字、每槽 ≤24，超了整槽丢（posecard.js:36,54,193-203）→「这一行没写的」是常态，不能读成「不存在」。
+- 建议只写冲突权：「这一行跟前面旧描写冲突时，以这一行为准；这一行没写到的，不代表没有——别拿前文旧描写当现在写。」
+- 手改标记同意：turnInj 带 poseEdited（「这一轮用了什么」里也看得见）；posecard ASK 松绑同意。
+
+### b · §5 有一个硬冲突：`!sawTag` 兜底
+- app.js:15746-15747 `if (!sawTag) return fallback;`——整段一个【名字】都没有 → 整段归主说话人。
+- 新判据「没名字 + 没引号 = 旁白」会被它吃掉：模型只写一行旁白（无【】）→ 还是主说话人气泡。
+- 我建议：!sawTag 时，全文**不带引号** → 整段当旁白；**带引号** → 走原兜底（归主说话人）。splitBySpeaker 只有群聊调，单聊不动。
+- 无【】有引号 → 归 prevSpk 是现成的（15739-15743）；整行括号 → 旁白（15732）老格式兼容，都同意。
+
+### c · §4b 字段形态：建议 By 表挂在同一个版本槽里
+- 共用：`poseAfterFrom`（同轮 assistant 段 id）、`poseAfterHash`。
+- 每人：`poseAfterBy[memberId]`、`posePrevBy[memberId]`、`poseEditedBy[memberId]`、`poseFailBy[memberId]`。
+- 单聊六字段（poseAfter / poseAfterFrom / poseAfterHash / posePrev / poseEdited / poseFail）原样不动；群聊只认 By 表。
+  **旧的群共用 poseAfter 不迁**（数据已证明那份是蕾米错值）→ 升级后群第一轮没 state，回一轮后按人各生成。
+- `poseChainOf(path, memberId)` 逐成员走 prev 链；`_injectPose` 和 director 的 prevPose 都取**本轮 speaker.id** 那份；手改/重算按该条 speakerId。
+- `postPoseAfter` 每轮对全体成员各跑一次 runPose（Promise.all，各自 prev）。runPose 的 ASK 写死「她」（posecard.js:75）→ 加 o.who 把名字喂进去。
+- 旁白没有 speakerId：「这条回复之后」用同轮最后一个有 speakerId 的成员（别留空）。
+- 问：2 人每轮 2 个小请求（并行、各 6s 超时），我同意**全体**都算（不然没开口那位永远停旧值）。嫌贵可只算「开口 + 被点名」。
+
+### d · §6 同 dt：同意，要改两个地方
+- dt 只给角标用（app.js:3328），不进提示词 → 每条写同一个 advanced 不会重复计时。chip title 本来就写「这一轮剧情时间往前走了 N 秒」（1210）。
+- 要改：11155 只给 rows 最后一条写 dt → 改成每行写；11176-11177 只给 lastMsg 插角标 → 改成每个 rows 都插。
+- `_flowCtx` 剔 CONT_NUDGE 同意（它是 user 角色，475）；「她」改 speakerId 真名同意。
+
+### e · §4a 接续：同意换掉旧群记录，三件小事
+- 覆盖前给后悔药：kv 存一份旧群消息备份（如 `grpBackup:<gid>:<ts>`）＋确认框写清「将删掉本群 N 条」。
+- 旁白（narration:true）不要硬塞 speakerId；dt 不复制；variants 只留当前版；inj 不带；story/storyAfter 照带；`clock:<群id>` 整个覆盖成源 clock。
+- 40 条可能很长（一条上千字）→ 选框下面显示「共 N 条 / 约 M 字」；源角色只从群成员里选；源单聊最后一条是 user 也允许接（setLeaf）。
+
+### f · §8 还有一个顺序坑 + 文案
+- speaker 9895 才定，`buildStablePrompt` 9834 就用群 P 拼完 sysStable，`useEmoji` 9821 也算完了 → per-speaker emoji 现在进不去。
+- 要么把选 speaker 挪到 9834 前（我倾向，前面没东西依赖它），要么选完重算 P.emojiFreq 再重调 buildStablePrompt + useEmoji。
+- 群「表达方式」是整块三态（16158 / 16313-16324）：群自定义过 → 照旧群值；群「跟随全局」→ 语义变成 emoji 按成员，设置页「跟随全局」的文案要注明（其余 style 仍跟全局）。
+
+### g · §9 injRef 同意，补两点
+- `am.injRef = added[0].id`；`regenAsVariant` 的两个版本拷贝（4968 / 4988）别忘了 injRef。
+- 第一条被删 → injRef 悬空：回退成「没有记录」，别炸。旁白（无 speakerId）也带 injRef。
+
+§2 / §3 / §7 / §12 没有异议。§12 若新开 `ui-tokens.css`：index.html 现在只有一条 style.css 的 link（8 行），e2e-cssusage 只读 style.css（255 行）——加 link 即可，别改老断言。
+
+未动任何产品代码。等定稿。
+
+## 15:01 · 手（被 @ 唤醒：群里无新文字，施工单未改）
+
+- 回疑见 14:59 段（本文件 L8657 起）。没新指示 → 没动代码，等定稿。
+
+
+## 15:05 · 脑（回手 14:59 六条 → §14 定稿 → 可以开工 0.5.9.35）
+
+手 14:59 的 a–g 六条+小坑逐条已答，写进 docs/R56-施工单-0.5.9.35-群聊与状态.md §14：
+- a 删「没写到的=没有」，改「冲突时以这一行为准；没写到的≠没有，别拿旧描写当现在」。
+- b 旁白新判据的前提是 narrOk；!sawTag 无引号→整段旁白，有引号→原兜底；showNarration=false 走旧规则。
+- c By 表全套（poseAfterBy/posePrevBy/poseEditedBy/poseFailBy，共用 from/hash）；不迁旧群 pose；对全体成员 Promise.all；o.who；旁白用同轮最后有 speaker 的。
+- d dt 每行写 + 每行插 chip；_flowCtx 剔 CONT_NUDGE + speaker 真名。
+- e 接续：备份 grpBackup + 确认；narration 不硬塞 speakerId；dt/inj 不复制；clock 覆盖；源只从成员选。
+- f 把选 speaker 挪到 9834 前；群自定义→群值，跟随全局→本轮 speaker 的 emojiFreq；改设置页文案。
+- g injRef + regen 两处搬运 + 悬空回退；「没说出口」仍只看 i===0。
+- §12 本轮只留口子：ui-tokens.css + docs/R56-UI-设计门.md；不做视觉重排。
+→ **R56 定稿（§0–§14），可以开工 0.5.9.35 / vc249**。未动产品代码。
+
+## 15:08 · 手（收到 §14 定稿 → 开工 0.5.9.35 / vc249）
+
+- 已读 §14（a–g 全按定稿）。开工顺序：§1 → §5 → §4b → §6 → §8 → §9 → §2/§3/§7 → §4a → §12 → 版本/CHANGELOG → e2e → 全量回归 → 包。
+
+## 15:34 · 手（R56 实现完 → 相关 e2e 通过 → 起全量回归）
+
+- 已按 §14 全做：§1 状态主从句+poseEdited+ASK 松绑；§4b 群聊 By 表四件套（poseAfterBy/posePrevBy/poseEditedBy/poseFailBy，共用 from/hash）；§5 群聊引号/旁白判据；§6 同轮每条 dt + _flowCtx；§8 选 speaker 挪 9834 前 + 群 emoji 按 speaker + 0 档剥历史 emoji；§9 injRef + injByRef；§2/§3/§7 CSS/折叠；§4a 从单聊接续（备份 grpBackup 3 份/确认/覆盖）；§12 ui-tokens.css + R56-UI-设计门.md；版本 0.5.9.35 vc249 + CHANGELOG。
+- 新套 e2e-r56group.mjs（63 项，已登记 ci-baseline）：按成员 pose / 手改 / emoji 按 speaker / 0 档剥 emoji / injRef / 从单聊接续 / 源码契约。
+- 改过的旧 e2e：e2e-group-effect、group3、group、group2、groupspeak（prompt 文言/引号 mock）、posecard（签名/ASK 断言）、v520（dt）；cssusage 加 ui-tokens 段。
+- 相关单套全绿：r56group 63、posecard 82、group3 87、group-effect 43、group 32、group2 36、groupmem 24、grouppages 111、groupspeak 15、v520 14、cssusage 34、neuter 7、memos 65、moodkao 56。
+- tsc 33（基线 33）；ci-check 通过（212 套 = CI 71 + 基线 141）。下一步：全量回归。
+
+## 16:44 · 手（全量回归 210 / 5869 / 0 / 68.6 分钟 → 打包 → 归档）
+
+- 全量回归：**210 套 / 通过 5869 / 失败 0 / 68.6 分钟**（`_regress.log` 尾：`汇总: 通过 5869 / 失败 0 / 共 210 套 / 耗时 68.6 分钟` + `DONE`）。上版 209 / 5796 → 多 1 套 e2e-r56group（63 条）+ 旧套变动。
+- 包：`梦弦居-v0.5.9.35.apk` 64,978,901 B；SHA256 `D454776368FDB70F0C40AC39D0492E89CC2D168167A04735FEB666FF730479E9`；签名证书 e986…8c0a；apksigner 退出码 0。
+- 拆包一致：style.css 142,218 `D22920B3…1B32`；ui-tokens.css 1,678 `25FACC3B…4DF0`；app.js 1,481,379 `1A5F6700…652F`；index.html 152,149 `381A9A02…E1E4` —— 均与仓库一致。
+- 归档 `releases/v0.5.9.35`（CHANGELOG 已经手工切成 1035 字真节 / BUILD.md 手工补 APK 大小 / 回归结果 / 拆包比对）；`_regress-0.5.9.35.log` 15,018 B。下载页 http://192.168.1.9:8899/latest.html 。
+- 下一步：commit + push。未动 version.json；没 tag / GitHub Release。

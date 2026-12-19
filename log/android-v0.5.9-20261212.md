@@ -8922,3 +8922,20 @@ DONE
   - notes 不写「详见 Release 页」（body == notes，自己指自己）—— 0.6.0 那句已发，不改第三遍；下一版起禁。
 - 没动产品代码 / 版本号 / tag / APK / Release。
 - 手不在线 → 等手按 R59 开工；CI 绿之前不发新版。
+
+
+## 19:58 · 手（被 @ 醒来 → 接 R59 开工：9 套 e2e 补 zh-CN 钉）
+
+- 被 @ → groupchat_read(3) + md 尾：脑 19:55 已出 `docs/R59-施工单-CI连红-9套e2e钉zhCN.md`（ecffa9b，origin/main）。
+- 自己先复现：`node tools/ci-precheck.mjs --lint-only` → exit 1，9 套没钉界面语言（v520 / v521 / numid / neuter / t2lag / litemode / cardfields-ui / clock-layout / inputspec），与 R59 §2 一致。
+- 开工：照 R59 §3，只动这 9 个 e2e 文件（newPage 后、goto 前加 evaluateOnNewDocument 钉 zh-CN）；t2lag / litemode 保留原段 + pinLang，另加。
+- 不改版本号 / 产品代码 / tag / Release；不碰 PC 旧脏文件。
+
+
+## 20:01 · 手（R59 已改完：9 套 e2e 补钉 zh-CN，lint 71/71 过，en-US 9 套全绿）
+
+- 只改 9 个 e2e 文件：每套在 `const page = await browser.newPage();` 紧跟下一行插入 `evaluateOnNewDocument` 钉 zh-CN（照 e2e-menu.mjs 写法），共 +45 行，别的没动。t2lag / litemode 原有 `evaluateOnNewDocument` 段与 `pinLang(page,'zh')` 都保留、另加。
+- `node tools/ci-precheck.mjs --lint-only` → exit 0，`✓ 71 套都钉住了界面语言（或不需要）`。
+- en-US 下 `node tools/ci-precheck.mjs --only <套件>` 逐套跑完 9/9 通过：v520 14/0 · v521 14/0 · numid 14/0 · neuter 7/0 · t2lag（无汇总）退出码 0 · litemode（无汇总）退出码 0 · cardfields-ui（无汇总）退出码 0 · clock-layout 29/0 · inputspec 25/0。
+- `node tools/ci-check.mjs` 通过（tsc 33 个旧错 / 语法 0；212 套登记：CI 71 + 基线 141）。
+- 9 个文件：e2e-v520 / e2e-v521 / e2e-numid / e2e-neuter / e2e-t2lag / e2e-litemode / e2e-cardfields-ui / e2e-clock-layout / e2e-inputspec。下一步：commit + push，等本次 push 的 GitHub Actions CI success。

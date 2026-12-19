@@ -30,6 +30,11 @@ await new Promise(r => server.listen(0,'127.0.0.1',r));
 const port = server.address().port;
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox','--disable-gpu'] });
 const page = await browser.newPage();
+// CI 的 runner 是 en-US，界面语言默认「跟随系统」→ 钉成中文（R59）。
+await page.evaluateOnNewDocument(() => {
+  Object.defineProperty(navigator, 'language', { get: () => 'zh-CN', configurable: true });
+  Object.defineProperty(navigator, 'languages', { get: () => ['zh-CN', 'zh'], configurable: true });
+});
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.setViewport({ width: 400, height: 800, deviceScaleFactor: 1 });
 let pass = 0, fail = 0;

@@ -8871,3 +8871,18 @@ DONE
 - 本轮三提交：8ac6a5f release → cfc3dfe log 交付 → 本条 log 推送。
 - GitHub Release 489005156 / asset 905574959 已建并回验；latest = v0.6.0；Release name「Around 0.6.0 · 安卓版」。
 - 收工：工作区剩 PC 旧账，没动；无其它未提交安卓改动。
+
+
+## 19:24 · 脑（用户 19:20 令：检查 0.6.0 GitHub Release 说明 → 按 0.5.9 → 0.6.0 重写）
+
+已读群聊 + md 8830-8873（手 18:56 交付：0.6.0 / vc250；全量 210 套 / 5869 / 0；tag v0.6.0 = 8ac6a5f；Release 489005156「Around 0.6.0 · 安卓版」）。
+核 GitHub API：body 129 字 == notes，但写的是「这一版只把版本号升到 0.6.0…0.5.9.35 的…保持不变」→ **基线错了**：对外比的是上一个正式版 **0.5.9**，不是本地测试版 0.5.9.35；对外说明也不该出现测试版本号。
+已改（脑直接做，未动产品代码）：
+- CHANGELOG 0.6.0 节整节重写：release-notes **442 字**（6 行，纯文本，【群聊】/【剧情时间】/【界面与体验】/【同步】），按 0.5.9 → 0.6.0 的累积更新；加「自 0.5.9 以来的主要更新」分节全文 + 订正注；回滚口径改为回 0.5.9。
+- `version.json.notes` 换成同一段 442 字（其它字段没动）。
+- `docs/发版清单.md` 顶部加 §〇：对外说明基线 = 上一个正式版，不写本地测试版号；Release body 必须和 `version.json.notes` 同一段文本（`updater.js:112` 的 api 源把 body 当 notes，`pickBest` 不保证取哪个源）；纯文本规则照旧。
+- `releases/v0.6.0/CHANGELOG.md` 本地归档同步换新节（gitignored）。
+- ci-check 过：v0.6.0 块 442 字、纯文本；release-check 过（tag 8ac6a5f != HEAD c203cbf 属正常；包 www == tag www）。
+- commit `c203cbf`（3 files：CHANGELOG.md / version.json / docs/发版清单.md）→ push origin main ✓
+- PATCH GitHub Release 489005156：name 不变「Around 0.6.0 · 安卓版」，body 442 字 = notes（cr 0，5 个换行；GitHub 页面 5 个 `<br>`，无 0.5.9.35）。回读 raw version.json notes 442 ✓。
+- 没动 tag（不 force）、没动 app 名 / README；没动 PC 42 条旧账。

@@ -471,13 +471,25 @@ input[type=range]::-webkit-slider-thumb{
   background:var(--pri); cursor:pointer;
 }
 input[type=checkbox]{
-  width:24px; height:24px; accent-color:var(--pri); cursor:pointer; flex-shrink:0;
-  /* 0.5.9.29：上面那条降成 (0,1,1) 之后，本规则靠「同特异性 + 写在后面」赢；
-     但 width/height 赢不代表别的都赢 —— padding / border / background 这三项没人盖，
-     24px 的勾选框会被 11px 13px 内距撑成 46×70。必须显式清掉。
-     （border-radius 故意不写：原生 checkbox 不渲染它。） */
-  padding:0; border:none; background:none;
+  /* 0.6.0.1（R60 §7.1.3）：原生 checkbox 的 body 是浏览器白底 —— 全局改成主题自绘。
+     appearance:none 之后全靠下面这几条：未选 bg3 + line；选中 pri + 勾（btn-fg）。
+     尺寸仍 24×24；.look-switch 的 18×18 由它自己那条规则（同特异性、写在后面）盖。
+     ⚠️ 必须是主题变量：dark / light / sepia 自动跟。 */
+  width:24px; height:24px; cursor:pointer; flex-shrink:0;
+  appearance:none; -webkit-appearance:none; position:relative;
+  padding:0; border:1.5px solid var(--line); border-radius:7px; background:var(--bg3);
+  transition:background .12s, border-color .12s;
 }
+input[type=checkbox]:not(:disabled):hover{ border-color:var(--pri); }
+input[type=checkbox]:focus-visible{ outline:2px solid var(--pri); outline-offset:2px; }
+input[type=checkbox]:checked{ background:var(--pri); border-color:var(--pri); }
+input[type=checkbox]:checked::after{
+  content:''; position:absolute; left:50%; top:46%;
+  width:25%; height:52%;
+  border:solid var(--btn-fg); border-width:0 2px 2px 0;
+  transform:translate(-50%, -50%) rotate(45deg);
+}
+input[type=checkbox]:disabled{ opacity:.45; cursor:default; }
 /* file 在 0.5.9.25 之前是被排除式挡在外面的（用浏览器默认样式）；新规则只排除了 radio，
    所以它现在会吃到基础规则 → 必须自己写清楚，否则文件框会被套上 100% 宽 + 1px 边框 + 11px 13px 内距。
    全仓 10 处全是 `<input type=file … hidden>`，补这条是防御：以后谁加一个可见的文件框，
@@ -678,7 +690,7 @@ input[type=file]{ width:auto; padding:0; border:none; background:none; }
   font-size:13px; color:var(--fg2); cursor:pointer; user-select:none;
 }
 .look-switch input{
-  width:18px; height:18px; flex-shrink:0; accent-color:var(--pri); cursor:pointer;
+  width:18px; height:18px; flex-shrink:0; cursor:pointer;
 }
 /* 外貌框比「我的设定」矮，因为本来就只有二三十字 */
 .look-box{ min-height:78px; }

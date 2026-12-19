@@ -3228,13 +3228,41 @@ function fmtTime(ts) {
 }
 
 /**
+ * 0.6.0.1（R60 §3）：这一条该画哪一份用量。
+ *
+ * 新数据（0.6.0.1 起）usage 已经挂在【这一轮最后一条】上，原样画。
+ * 旧数据（0.6.0 及以前）usage 挂在第一条、第 2 条起有 injRef 指回第一条：
+ * 这里【只读】往后连扫 injRef === 第一条.id 的消息，把角标画到这一轮末条。
+ * 链一断就停；找不到就原位画，不猜。混合数据里后一条自己带 usage → 以它为准，
+ * 停；不双画（每份 usage 最多画一次）。
+ * 返回 Map<消息 id, usage>（没有的 = 不画）。不改任何消息。
+ */
+function usageBadgeMap(path) {
+  const map = new Map();
+  const arr = Array.isArray(path) ? path : [];
+  for (let i = 0; i < arr.length; i++) {
+    const m = arr[i];
+    if (!m || !m.usage) continue;
+    let last = m;
+    for (let j = i + 1; j < arr.length; j++) {
+      const n = arr[j];
+      if (!n || n.injRef !== m.id) break;
+      if (n.usage) break;   // 混合数据：后条自己带 usage → 以它为准，不双画
+      last = n;
+    }
+    map.set(last.id, m.usage);
+  }
+  return map;
+}
+
+/**
  * 一条消息 → 气泡 HTML。
  *
  * @param m     消息
  * @param depth 这条离最新那条有多远（0 = 最新）。酒馆正则的 minDepth / maxDepth 用它
  *              —— 必须在【渲染这一遍】算，不能存进消息里（存了就是动存档了）。
  */
-function msgHtml(m, depth = 0) {
+function msgHtml(m, depth = 0, usageMap = null) {
   const isMe = m.role === 'user';
   // 她那条的头像带 av-her 类 —— 长按它可以进她的编辑页（见 attachMsgActions）
   const av = isMe
@@ -3316,7 +3344,7 @@ function msgHtml(m, depth = 0) {
   // ⚠️ usage 有两个来源：导入的备份、以及【模型接口原样返回的】那个对象（api.js 直接透传）。
   //    所以这几个数字必须当成外来数据 —— 先 Number() 化再拼进 HTML（v1.21.52）。
   // 默认不显示（0.5.3.5）：只有【显式打开】才画那行角标。老设置里没这个键的按关算。
-    const u = S.showUsage === true ? m.usage : null;
+    const u = S.showUsage === true ? (usageMap ? usageMap.get(m.id) : m.usage) : null;
   const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
   const tok = u
     ? `<span class="tk" title="输入 ${num(u.prompt_tokens)} / 输出 ${num(u.completion_tokens)}">`
@@ -3516,6 +3544,7 @@ async function renderMessages(preloaded) {
   // 分支（v0.5.1.2）：只画【活动那一条线】。别的分支还在库里（备份照存），
   // 但屏幕上同一时刻只能有一条路，否则一段对话会同时出现两个版本的后续。
   const list = await activePath(curCharId, rawAll.filter(m => !m.archived));
+  const _usageBadge = usageBadgeMap(list);
   box.innerHTML = '';
 
   // 开场白只自动补一次。以前只要列表为空就补，导致删掉开场白后下一次
@@ -3620,7 +3649,7 @@ async function renderMessages(preloaded) {
       body += '<div class="chap"><span>' + (chapEn ? 'Day ' + d : '第 ' + d + ' 天') + '</span></div>';
     }
     if (d !== null) lastDay = d;
-    body += msgHtml(m, list.length - 1 - i);
+    body += msgHtml(m, list.length - 1 - i, _usageBadge);
   }
   box.innerHTML = archHtml + body;
   const tg = $('arch-toggle');
@@ -4087,8 +4116,9 @@ async function showMsgMenu(el) {
     if (!isMe && ttsAvailable()) acts.push({ k: 'tts', t: '朗读这条' });
     // 用量（0.5.3.5，方向文档 P0-5）：气泡右下角那一行默认不显示了 ——
     // 它是给调参时看的，平时挂在每条消息上是干扰。但「这一条花了多少」仍然要问得到。
-    if (m.usage && (Number(m.usage.prompt_tokens) || Number(m.usage.completion_tokens))) {
-      acts.push({ k: 'usage', t: '这条的用量' });
+    const _usageAt = usageBadgeMap(all).get(m.id) || null;
+    if (_usageAt && (Number(_usageAt.prompt_tokens) || Number(_usageAt.completion_tokens))) {
+      acts.push({ k: 'usage', t: '这一轮的用量' });
     }
     // v0.5.3.1：从这一条起写小说。★ 放在 del 之前 —— 「写小说」比「删除」常用，
     // 而且删除是最后一个位置（老手感），不该被新项挤动。
@@ -4358,11 +4388,11 @@ async function showMsgMenu(el) {
       // 想写哪一段全凭运气 —— 于是正文和想写的那段对不上，他以为是模型没读前情。
       await openSceneModal({ src: 'chat', from: m.id });
     } else if (k === 'usage') {
-      const u = m.usage || {};
+      const u = usageBadgeMap(all).get(m.id) || {};
       const pin = Number(u.prompt_tokens) || 0;
       const out = Number(u.completion_tokens) || 0;
       const hit = Number(u.prompt_cache_hit_tokens) || 0;
-      toast('这条：输入 ' + pin + ' / 输出 ' + out
+      toast('这一轮：输入 ' + pin + ' / 输出 ' + out
         + (hit ? '　缓存命中 ' + hit : ''), 3600);
     } else if (k === 'copy') {
       try { await navigator.clipboard.writeText(m.content || ''); toast('已复制'); }
@@ -10357,8 +10387,6 @@ let namedInText = false;
       //    "我明明开着小说式一幕，怎么隔一轮就不生效了"，也就是他记的「有延迟生效」。
       //    现在开关说了算：开着就一直按小说式那一套写，只是【这一轮点到名字的只有她】。
       narrative: !!(isGroup(myChar) && myChar.narrative !== false),
-      // 旁白开关（v0.4.1.6）：关掉时提示词不再要求场面描写，改成"每行都要有名字"
-      narrLines: !(isGroup(myChar) && myChar.showNarration === false),
       memberNames: sceneRoster.length
         ? sceneRoster.map(m => m.name)
         : (isGroup(myChar) ? groupMembers(myChar).map(m => m.name) : []),
@@ -11049,15 +11077,13 @@ let namedInText = false;
 
     // 4) 拆成要落库的几段
     //    群聊「小说式一幕」（v0.4.1）：按【名字】拆成几条消息，各自挂各自的说话人；
-    //    没有名字的段落当旁白，不挂人。
+    //    没标名字的句子归上一个说话人（没有就归本轮起头人）—— 0.6.0.1 起不再产旁白。
     //    单聊 / 关掉小说模式：还是老样子（由「分段发送」开关决定要不要拆）。
     const narr = !!(isGroup(myChar) && myChar.narrative !== false);
-    // 「带旁白」开关（v0.4.1.6）：关掉之后不用再生旁白条 —— 没标名字的行归上一个说话人
-    const narrOk = !(isGroup(myChar) && myChar.showNarration === false);
     const pieces = (narr && speaker)
-      ? splitBySpeaker(full, groupMembers(myChar), speaker, narrOk)
+      ? splitBySpeaker(full, groupMembers(myChar), speaker)
       : (P.splitMessages ? splitMessages(full, S.splitMax || 3) : [full])
-          .map(x => ({ text: x, speakerId: speaker ? speaker.id : '', narration: false }));
+          .map(x => ({ text: x, speakerId: speaker ? speaker.id : '' }));
 
     // 先把消息全部落库成功，再移除气泡——避免「气泡没了但回复也没出现」
     added = [];
@@ -11081,10 +11107,9 @@ let namedInText = false;
       const am = { id: uid(), charId: myCharId, role: 'assistant', content: piece.text, ...sceneSnap(myChar), story: storyStamp(), ts: tsBase - (pieces.length - 1 - i) };
       // 群聊：把说话的人记在这条消息上（v0.4.0）。
       // 不记的话，重开 App 之后所有气泡都没有名字 —— 一段多人对话读起来就是一锅粥。
-      // v0.4.1：小说式一幕里每一段有自己的说话人；没有名字的段落标成旁白。
+      // v0.4.1：小说式一幕里每一段有自己的说话人（0.6.0.1 起不再产旁白条）。
       if (piece.speakerId) am.speakerId = piece.speakerId;
-      else if (piece.narration) am.narration = true;
-      if (i === 0 && usage) am.usage = usage;   // 这轮的用量记在第一条上
+      if (i === pieces.length - 1 && usage) am.usage = usage;   // 这一轮的用量记在最后一条上（0.6.0.1 / R60 §3）
       // 这一轮注入了什么（v0.5.1.1）：也记在第一条上，菜单里按消息查
       if (i === 0 && turnInj) am.inj = turnInj;
       // v0.5.9.35（R56 §9）：第 2 条起不复制一份 inj（数据翻倍），挂一个指针指回第一条；
@@ -15869,14 +15894,17 @@ function pickSpeakerByText(c, text) {
  *    诊断文档 §6 那张表说得很清楚：让模型在正文里夹带归属，可靠性低
  *    （它会用昵称、把叙述段也带上名字、或者干脆不遵守）。所以三条规矩：
  *      · 认得出的名字 → 归那个人
- *      · 【旁白】/认不出的名字 / 没有【】的行 → 算旁白（不挂 speakerId）
+ *      · 认不出的【名字】→ 去掉【…】标记，归上一个说话人（没有就归本轮主说话人）
  *      · **整段一个名字都没认出来 → 整段归主说话人**，退化成老行为
  *    绝不允许"解析失败就丢内容"，也绝不允许"猜一个名字挂上去"。
+ *
+ * 0.6.0.1（R60 §2）：「带旁白」删掉 —— 不再产 narration:true 的旁白条。
+ *   没标名字的行 / 认不出的【名字】都归上一个说话人（没有就归本轮 primary）；
+ *   说出口的台词照旧用引号，描写照旧写在说话人那一段的引号外。
  */
-function splitBySpeaker(text, members, primary, allowNarr) {
-  const narrOk = (allowNarr !== false);   // 群里关掉旁白时传 false（见群设置的「带旁白」开关）
+function splitBySpeaker(text, members, primary) {
   const raw = String(text == null ? '' : text).trim();
-  const fallback = [{ text: raw, speakerId: primary ? primary.id : '', narration: false }];
+  const fallback = [{ text: raw, speakerId: primary ? primary.id : '' }];
   if (!raw) return fallback;
   const byName = new Map();
   for (const m of (members || [])) {
@@ -15885,70 +15913,36 @@ function splitBySpeaker(text, members, primary, allowNarr) {
   }
   const out = [];
   let sawTag = false;
-  // 连着几行都没有【】时并成【一段旁白】，不要一行一个气泡 —— 那读起来更碎
-  let narrBuf = null;
-  const flushNarr = () => {
-    if (narrBuf && narrBuf.text.trim()) out.push({ text: narrBuf.text.trim(), speakerId: '', narration: true });
-    narrBuf = null;
+  const prevSpeakerOf = () => {
+    for (let k = out.length - 1; k >= 0; k--) {
+      if (out[k] && out[k].speakerId) return out[k].speakerId;
+    }
+    return primary ? primary.id : '';
   };
   for (const line of raw.split(/\r?\n/)) {
     const s = line.trim();
     if (!s) continue;                    // 空行只当分隔，不进正文
     const m = /^【\s*([^】]{1,24})\s*】(.*)$/.exec(s);
     if (m) {
-      flushNarr();
       sawTag = true;
       const nm = m[1].trim();
       const who = byName.get(nm) || null;
       const rest = m[2].trim();
       if (who) {
-        out.push({ text: rest, speakerId: who.id, narration: false });
-      } else {
-        // ⚠️ 认不出的名字（模型用了昵称、或者写了个不在场的人）→【不猜】。
-        //    整行当旁白，而且【把【名字】原样留着】—— 这样用户看得见
-        //    "模型用了一个我不认识的名字"，而不是被悄悄抹掉。
-        out.push({ text: s, speakerId: '', narration: true });
+        out.push({ text: rest, speakerId: who.id });
+      } else if (rest) {
+        // 认不出的名字（含模型自己写的【旁白】）→ 去掉【…】标记，归上一个说话人
+        // （没有上一个就归本轮 primary）。不再造旁白条。rest 为空的行直接跳过，
+        // 不产空 piece；整轮全剥空则走下面的 fallback。
+        out.push({ text: rest, speakerId: prevSpeakerOf() });
       }
       continue;
     }
-    // ── 没有【】的行分两种（v0.4.1.6）──
-    //   · 【整行被括号包住】= 场面描写 → 旁白（老行为）
-    //   · 其它 = 模型省略了重复的名字标记，而它写的多半是台词 → 归【上一个说话人】
-    //     （认不出上一个就归这一轮的主说话人）
-    // ⚠️ 起因（用户实测 + 截图）：模型写成
-    //      【甲】（一段动作描写）
-    //      一句没有名字标记的台词。
-    //      【乙】（另一段动作描写）
-    //    中间那行没标名字，老逻辑把【整句台词】当成了旁白 ——
-    //    界面上一句台词躺在虚线框里，看着就是"她说了话但没有说话人"。
-    //    解析器原来只认"有没有【】"，不认"这是不是台词"。
-    // v0.5.9.35（R56 §5）：新约定（引号里 = 说出口，引号外 = 叙述）↓
-    //   · narrOk 时：整行被括号包住（老格式兼容）→ 旁白；没引号 → 旁白；有引号 → 归上一个说话人
-    //   · narrOk=false（这个群关了旁白）：照旧，一律归上一个说话人
-    const hasQuote = /[“”「」『』"]/.test(s);
-    const wrapped = narrOk && /^[（(][\s\S]*[）)]$/.test(s);
-    if (wrapped || (narrOk && !hasQuote)) {
-      if (!narrBuf) narrBuf = { text: s };
-      else narrBuf.text += '\n' + s;
-      continue;
-    }
-    flushNarr();
-    let prevSpk = '';
-    for (let k = out.length - 1; k >= 0; k--) {
-      if (out[k] && out[k].speakerId) { prevSpk = out[k].speakerId; break; }
-    }
-    out.push({ text: s, speakerId: prevSpk || (primary ? primary.id : ''), narration: false });
+    // 没有【】的行（有没有引号 / 括号一样）：归上一个说话的人，没有就归 primary。
+    out.push({ text: s, speakerId: prevSpeakerOf() });
   }
-  flushNarr();
   // ⚠️ 一个【】都没有 = 模型压根没按格式来 → 整段归主说话人（老行为），不拆也不丢
-  // v0.5.9.35（R56 §5）：新约定下，整段没有【名字】也可能是【纯旁白】——
-  // narrOk 且全文一个引号都没有 → 整段当旁白；带引号（或关了旁白）→ 仍走原兜底。
-  if (!sawTag) {
-    if (narrOk && !/[“”「」『』"]/.test(raw)) {
-      return [{ text: raw, speakerId: '', narration: true }];
-    }
-    return fallback;
-  }
+  if (!sawTag) return fallback;
   const kept = out.filter(x => x && String(x.text || '').trim());
   return kept.length ? kept : fallback;
 }
@@ -16354,8 +16348,6 @@ async function renderGroupSettings() {
   $('g-auto').value = String(autoN);
   $('g-v-auto').textContent = String(autoN);
   $('g-narr').checked = g.narrative !== false;
-  // 旁白开关（v0.4.1.6）：不勾 = 不出旁白条，没标名字的行算成上一个说话的人
-  $('g-narr-on').checked = g.showNarration !== false;
   $('g-len').value = g.sceneLen || 'mid';
   if ($('g-scenemix')) $('g-scenemix').value = g.sceneMix || 'auto';
   // 表达方式（v0.4.1.6）：这一块和角色页是同一套参数，作用范围换成这个群
@@ -16508,7 +16500,6 @@ async function saveGroupSettings(silent) {
   g.allowSilence = !!$('g-silence').checked;
   g.autoScene = Math.max(0, Math.min(5, Number($('g-auto').value) || 0));
   g.narrative = !!$('g-narr').checked;
-  g.showNarration = !!$('g-narr-on').checked;
   g.sceneLen = $('g-len').value || 'mid';
   // 三态：'auto'（抽签，默认）不写进记录 —— 和表达方式那一块同一个道理，
   // 写死一个快照以后就再也跟不上默认值的变化了。
@@ -25440,7 +25431,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.6.0';
+const WEB_VERSION_FALLBACK = '0.6.0.1';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

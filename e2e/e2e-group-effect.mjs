@@ -7,9 +7,8 @@
 // 它查的是【发出去的那一份请求】和【落库的那几条消息】：
 //   · 小说式一幕（narrative）→ 提示词里有没有「# 这一幕怎么写」
 //   · 篇幅档位（sceneLen）  → 提示词里写的是不是那一档的字数
-//   · 旁白开关（showNarration）→ ①提示词里是"要求括号旁白"还是"每行都要名字"
-//                                ②【解析结果】：没标名字又被括号包住的那一行，
-//                                  是变成一条旁白（.narr），还是挂在上一个说话人头上
+//   · 群聊「带旁白」（0.6.0.1 已删）→ 旧 showNarration:true 的群也照新规则：不产 .narr，
+//                                      没标名字的行归上一个说话人
 //   · 叙事视角（povStyle）  → 稳定前缀里是哪一档（还是整段不注入）
 //   · 自动续一幕（autoScene）→ 这一轮完了之后有没有真的自己再接一轮
 //   · 允许冷场（allowSilence）→ 会不会插那条「（没人接话）」
@@ -49,7 +48,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // 模型这一轮的回复刻意写成两行：
 //   第 1 行有名字 → 归甲
-//   第 2 行没名字、又被括号包住 → 【旁白开关就决定它属于谁】
+//   第 2 行没名字、又被括号包住 → 0.6.0.1 起归上一个说话人（不再有旁白条）
 const REPLY = '【甲】嗯，我知道了。' + NL + '（窗外风停了，屋里安静下来。）';
 const reqs = [];
 // 活人感 v2：一轮并发 3 条候选 —— 用「messages 签名 + 3 秒窗口」把同一轮并成一条。
@@ -93,7 +92,6 @@ async function groupSave(patch) {
     const $ = (x) => document.getElementById(x);
     if (p.ownStyle !== undefined) { const c = $('g-ownstyle'); if (!!c.checked !== !!p.ownStyle) { c.checked = !!p.ownStyle; c.dispatchEvent(new Event('change', { bubbles: true })); } }
     if (p.narr !== undefined) $('g-narr').checked = !!p.narr;
-    if (p.narrOn !== undefined) $('g-narr-on').checked = !!p.narrOn;
     if (p.silence !== undefined) $('g-silence').checked = !!p.silence;
     if (p.len !== undefined) $('g-len').value = p.len;
     if (p.auto !== undefined) $('g-auto').value = String(p.auto);
@@ -172,33 +170,32 @@ console.log('=== 1. 小说式一幕 = 开（默认）：同一轮就有「# 这�
   // b 类（v0.5.9.35 · R56 §5）：旧断言说的是「场面描写整行用括号包起来」——从 0.5.8.6 起单聊就是引号约定，
   // 群聊这一版才同步：说出口的用引号、引号外是叙述、旁白单独一行（不再用括号包场面）。新行为更对。
   t('提示词要求「说出口的台词用一对双引号包住」', !!b && turnOf(b).includes('说出口的台词用一对双引号包住'));
-  t('提示词说清了「旁白 = 单独一行、不带【名字】、不写引号」', !!b && turnOf(b).includes('旁白 = 单独一行、不带【名字】、不写引号'));
+  // b 类（0.6.0.1 · R60 §2）：旧断言是「带旁白」那一档的提示词；群聊不再有旁白条。
+  t('提示词说清了「每一行都必须以说话人的名字开头」', !!b && turnOf(b).includes('每一行都必须以说话人的名字开头'));
+  t('提示词不再提「旁白」那一套', !!b && !turnOf(b).includes('旁白 = 单独一行、不带【名字】、不写引号') && !turnOf(b).includes('这个群关掉了旁白'));
   t('不再要求「场面描写整行用括号包起来」', !!b && !turnOf(b).includes('场面描写整行用括号包起来'));
   t('落库 3 条（他一句 + 拆出来的两条）', r.added === 3, r.added);
-  t('最后一条是旁白（.narr），没有说话人', r.msgs[2] && r.msgs[2].narr === true && r.msgs[2].who === '', r.msgs);
+  // b 类（0.6.0.1 · R60 §2）：旧断言说最后一条是旁白 —— 带旁白删掉后，那句描写归上一个说话人甲。
+  t('最后一条归上一个说话人甲（不再是 .narr）', r.msgs[2] && r.msgs[2].narr !== true && r.msgs[2].who === '甲' && r.msgs[2].text.includes('窗外风停了'), r.msgs);
 }
 
 console.log('');
-console.log('=== 2. 旁白开关 关 → 同一轮就改判：那一行归上一个说话人 ===');
+console.log('=== 2. 带旁白开关已删：旧 showNarration:true 的群也照新规则（同一轮） ===');
 {
-  await groupSave({ narrOn: false });
+  await click('chat-titletxt');
+  await sleep(700);
+  const hasNarrOn = await page.evaluate(() => !!document.getElementById('g-narr-on'));
+  t('群设置里「带旁白」开关已消失（0.6.0.1 / R60 §2）', hasNarrOn === false, hasNarrOn);
+  await click('btn-group-back');
+  await sleep(500);
   const g = await gGet();
-  t('库里的 showNarration 已经是 false', g.showNarration === false, g.showNarration);
+  t('旧 showNarration:true 字段还在、没被改写', g.showNarration === true, g.showNarration);
   const r = await send('在吗');
   const b = r.newReqs[0];
-  t('本轮段改口成「这个群关掉了旁白」', !!b && turnOf(b).includes('这个群关掉了旁白'), b ? turnOf(b).slice(0, 60) : null);
-  t('不再要求「场面描写整行用括号包起来」', !!b && !turnOf(b).includes('场面描写整行用括号包起来'));
-  t('关掉旁白那一档仍说「说出口的台词用一对双引号包住」', !!b && turnOf(b).includes('说出口的台词用一对双引号包住'));
+  t('本轮段不再说「这个群关掉了旁白」', !!b && !turnOf(b).includes('这个群关掉了旁白'), b ? turnOf(b).slice(0, 60) : null);
+  t('仍说「说出口的台词用一对双引号包住」', !!b && turnOf(b).includes('说出口的台词用一对双引号包住'));
   t('这一轮没有任何 .narr', r.added === 3 && !r.msgs.some(m => m.narr), r.msgs);
   t('那一行挂到了上一个说话人（甲）名下', r.msgs.some(m => m.who === '甲' && m.text.includes('窗外风停了')), r.msgs);
-}
-
-console.log('');
-console.log('=== 3. 旁白开关 开回来 → 同一轮就恢复旁白 ===');
-{
-  await groupSave({ narrOn: true });
-  const r = await send('在吗');
-  t('又出现 .narr 旁白条', r.msgs.some(m => m.narr && m.text.includes('窗外风停了')), r.msgs);
 }
 
 console.log('');
@@ -307,7 +304,7 @@ console.log('=== 13. 「这一幕几个人开口」三档（Math.random 钉死�
   // Math.random()=0 → 起头的人固定是甲（概率模式下第一圈就减到负数）；
   // 抽人数时 r=0 → auto/solo 都是 1 人，duo 一定是 2 人。
   // ⚠️ 第 5 节把小说式一幕关掉了，这里必须先开回来 —— 否则测的是"关掉那一套"
-  await groupSave({ narr: true, narrOn: true, mix: 'auto' });
+  await groupSave({ narr: true, mix: 'auto' });
   const r1 = await send('在吗', { random: 0 });
   t('auto：抽到 1 人时提示词写「只有一个人开口」', !!r1.newReqs[0] && turnOf(r1.newReqs[0]).includes('只有「甲」一个人开口'), r1.newReqs[0] ? turnOf(r1.newReqs[0]).slice(0, 90) : null);
   t('auto：1 人时【仍然】是小说式那一套（有「# 这一幕怎么写」）', !!r1.newReqs[0] && turnOf(r1.newReqs[0]).includes('# 这一幕怎么写'));

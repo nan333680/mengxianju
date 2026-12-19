@@ -2,11 +2,11 @@
 //
 // 用户要的效果：群聊读起来像小说，而不是"一个人一句台词"。
 // 做法是放开"这一轮只写你自己"，改成"把这一幕写下来"：换人说话另起一段、段首标【名字】，
-// 不带【】的段落算旁白。前端按标记把一条回复拆成几条消息，各自挂各自的说话人。
+// 0.6.0.1（R60 §2）：群聊「带旁白」删掉 —— 没标名字的段归上一个说话人（没有就归起头人）。
 //
 // ⚠️ 这一套的重点不是"模型会不会照做"，而是**解析和兜底**：
 //    诊断文档 §6 那张表说得很清楚 —— 让模型在正文里夹带归属可靠性低。
-//    所以三种情况都要钉死：认得出人 / 认不出人（当旁白，不猜）/ 一个都没认出来（整段归主说话人）。
+//    所以三种情况都要钉死：认得出人 / 认不出人（去标记归上一个说话人）/ 一个都没认出来（整段归主说话人）。
 import puppeteer from 'puppeteer-core';
 import {seedChars } from './e2e-helper.mjs';
 import http from 'http'; import fs from 'fs'; import path from 'path';
@@ -144,9 +144,21 @@ t('明确要求换人说话另起一行、行首标【名字】', sys1.some(s =>
 // b 类（v0.5.9.35 · R56 §5）：旧断言说的是「场面描写整行用括号包起来」——从 0.5.8.6 起单聊就是引号约定，
 // 群聊这一版才同步：说出口的用引号、引号外是叙述、旁白单独一行（不再用括号包场面）。新行为更对。
 t('说清了「说出口的台词用一对双引号包住」', sys1.some(s => s.includes('说出口的台词用一对双引号包住')), '');
-t('说清了「旁白 = 单独一行、不带【名字】、不写引号」', sys1.some(s => s.includes('旁白 = 单独一行、不带【名字】、不写引号')), '');
-t('说清了「没标名字+带引号→上一个说话人；没引号→旁白」', sys1.some(s => s.includes('没标名字、带引号的行，系统会算成【上一个说话人】说的') && s.includes('没标名字、也没引号的行，系统会算成旁白')), '');
-t('旁白只写大家都看得见的（不许拿旁白写某个人的动作）', sys1.some(s => s.includes('别丢给旁白')), '');
+// b 类（0.6.0.1 · R60 §2）：旧断言钉的是「带旁白」那一档的提示词（旁白=单独一行、不写引号 /
+//    没标名字+没引号→旁白）—— 从 0.6.0.1 起这个功能删掉了，群聊不再有旁白条。
+//    新行为更对：每一行都要带名字，没标名字的行归上一个说话人。
+t('说清了「每一行都必须以说话人的名字开头」', sys1.some(s => s.includes('每一行都必须以说话人的名字开头')), '');
+t('说清了「没标名字的行会被算成上一个说话的人说的」', sys1.some(s => s.includes('没标名字的行会被算成上一个说话的人说的')), '');
+t('「这一幕怎么写」整段不再提「旁白」', (() => {
+  const b = sys1.find(s => s.includes('# 这一幕怎么写')) || '';
+  const i0 = b.indexOf('# 这一幕怎么写');
+  const tail = b.slice(i0 + 1);
+  const i1 = tail.indexOf('\n# ');
+  return !(i1 < 0 ? tail : tail.slice(0, i1)).includes('旁白');
+})(), '');
+t('合并两支后仍保留「所有人在场都能看见的」', sys1.some(s => s.includes('所有人在场都能看见的')), '');
+t('合并两支后仍保留「不要出现不指名的代词」', sys1.some(s => s.includes('不要出现不指名的代词')), '');
+t('合并两支后仍保留「* 心里话 *」', sys1.some(s => s.includes('心里那一层用一对 * 包住')), '');
 t('旁白里不许出现不指名的代词', sys1.some(s => s.includes('不要出现不指名的代词')), '');
 // ⚠️ v0.4.1.6：这一场到场的【只是抽到的那几个人】（不再是把全群名单报一遍）——
 //    断言改成"列出来的名字是一部分、而且都在成员里"，顺便钉住"这一幕只有 2 个人"。
@@ -169,9 +181,9 @@ console.log('   ' + JSON.stringify(r.ai));
 const scene = r.ai.slice(-3);
 t('拆成了三条消息', scene.length === 3 && scene[0].c.includes('我先说'), scene.map(x => x.c));
 t('第一条归甲', scene[0] && scene[0].s === 'ga' && scene[0].c.includes('我先说'), scene[0]);
-t('第二条是旁白（没有 speakerId，带 narration 标记）', scene[1] && scene[1].s === null && scene[1].narr === true, scene[1]);
+t('第二条不是旁白 → 归上一个说话人甲（0.6.0.1 删掉带旁白）', !!scene[1] && scene[1].s === 'ga' && scene[1].narr !== true, scene[1]);
 t('第三条归乙', scene[2] && scene[2].s === 'gb' && scene[2].c.includes('那我接着说'), scene[2]);
-t('旁白那条的正文里没有【】残留', scene[1] && !scene[1].c.includes('【'), scene[1]);
+t('第二条的正文里没有【】残留', scene[1] && !scene[1].c.includes('【'), scene[1]);
 t('轮次从【最后开口的那个人】往后推（乙 → 丙）', r.turnIndex === 2, r.turnIndex);
 
 console.log('=== 2b. 模型漏标名字的台词：归【上一个说话人】，不再变成旁白 ===');
@@ -195,7 +207,9 @@ const starterId = starterName ? NAME2ID[starterName[1]] : '';
 t('没标名字的台词归【这一轮的起头人】', last3b[1] && !!starterId && last3b[1].s === starterId && last3b[1].c.indexOf('没有名字标记') >= 0,
   { got: last3b[1], starter: starterName && starterName[1], starterId: starterId });
 t('它【不再】是旁白', last3b[1] && last3b[1].narr !== true, last3b[1]);
-t('括号包住的那行仍然是旁白', last3b[0] && last3b[0].s === null && last3b[0].narr === true, last3b[0]);
+// b 类（0.6.0.1 · R60 §2）：旧断言说「括号包住的那行是旁白」—— 带旁白删掉后，
+//    没有【】的行（有没有括号都一样）归上一个说话人；本轮这行前面没人 → 归起头人。
+t('括号包住的那行也归本轮起头人（不再是旁白）', last3b[0] && last3b[0].s === starterId && last3b[0].narr !== true && last3b[0].c.includes('她往前挪了半步'), last3b[0]);
 t('换了名字之后归到乙', last3b[3] && last3b[3].s === 'gb' && last3b[3].c.indexOf('我去看看') >= 0, last3b[3]);
 
 console.log('=== 3. 界面上旁白和"谁说的"看得出来 ===');
@@ -204,9 +218,12 @@ const dom = await page.evaluate(() => {
   return els.map(e => ({ narr: e.classList.contains('narr'), who: (e.querySelector('.who') || {}).textContent || '' }));
 });
 console.log('   ' + JSON.stringify(dom));
-t('旁白那条带了 narr 类', dom.some(x => x.narr === true), dom);
+// b 类（0.6.0.1 · R60 §2）：旧断言要找新生成的 .narr 旁白条 —— 旁白功能删了，不再有。
+//    第 1 条是群开场白（旧 narration:true，按 R60 §2.1-5 照旧显示），不算「新产生」。
+t('开场白仍是旧的 narration 旁白条（旧数据照旧显示）', dom[0] && dom[0].narr === true && dom[0].who === '', dom[0]);
+t('新产生的消息里没有 .narr 旁白条', !dom.slice(1).some(x => x.narr === true), dom);
 t('甲、乙那两条顶上有名字', dom.some(x => x.who === '甲') && dom.some(x => x.who === '乙'), dom);
-t('旁白那条没有名字', dom.filter(x => x.narr).every(x => !x.who), dom);
+t('新产生的每条消息顶上都有说话人名字', dom.slice(1).every(x => !!x.who), dom);
 
 console.log('=== 4. 兜底：没有【】+ 没有引号 → 整段旁白；带引号 → 原兜底主说话人 ===');
 // b 类（v0.5.9.35 · R56 §5）：旧断言说的是「没有【】时整段归主说话人，而且没有标成旁白」——
@@ -215,7 +232,11 @@ replyText = '嗯，那就这样吧。没有名字的一段话。';
 await send('嗯');
 r = await aiMsgs();
 const lastOne = r.ai[r.ai.length - 1];
-t('没有【】也没有引号 → 整段旁白（不丢内容）', !!lastOne && lastOne.s === null && lastOne.narr === true && lastOne.c.includes('没有名字的一段话'), lastOne);
+// b 类（0.6.0.1 · R60 §2）：旧断言说「没有【】也没引号 → 整段旁白」—— 删旁白后走原 fallback：
+//    整段归主说话人（不拆、不丢内容）。
+const _stName4 = ((sysOf().find(x => x.includes('必须有「')) || '').match(/必须有「([^」]+)」/) || [])[1];
+const _stId4 = { '甲': 'ga', '乙': 'gb', '丙': 'gc' }[_stName4] || '';
+t('没有【】也没有引号 → fallback：整段归主说话人（不丢内容、不再产旁白）', !!lastOne && !!_stId4 && lastOne.s === _stId4 && lastOne.narr !== true && lastOne.c.includes('没有名字的一段话'), lastOne);
 replyText = '“嗯，那就这样吧。”没有名字的引号话。';
 await send('嗯');
 r = await aiMsgs();
@@ -229,9 +250,12 @@ replyText = '【丁】我不是这个群的人。';
 await send('咦');
 r = await aiMsgs();
 const unknown = r.ai[r.ai.length - 1];
-t('认不出的名字不硬挂给在场的人', !!unknown && unknown.s === null, unknown);
-t('按旁白处理，而且把【名字】原样留着（看得见"模型用了个不认识的名字"）',
-  !!unknown && unknown.narr === true && unknown.c.includes('【丁】'), unknown);
+// b 类（0.6.0.1 · R60 §2）：旧断言说「认不出的名字当旁白、原样留着【名字】」——
+//    现在去掉【…】标记、归上一个说话人（这一轮没有上一个 → 归本轮起头人），不产旁白。
+const _stName5 = ((sysOf().find(x => x.includes('必须有「')) || '').match(/必须有「([^」]+)」/) || [])[1];
+const _stId5 = { '甲': 'ga', '乙': 'gb', '丙': 'gc' }[_stName5] || '';
+t('认不出的名字不硬挂给在场的人 → 归本轮起头人', !!unknown && !!_stId5 && unknown.s === _stId5, unknown);
+t('去掉【名字】标记、不留旁白标记（正文不丢）', !!unknown && unknown.narr !== true && unknown.c.includes('我不是这个群的人') && !unknown.c.includes('【丁】'), unknown);
 
 console.log('=== 5b. 被点名的人必须接话（提示词里直接说）===');
 replyText = '【乙】来了。';
@@ -254,10 +278,12 @@ const fields = await page.evaluate(() => ({
   note: !!document.getElementById('g-note'),
   narr: !!document.getElementById('g-narr'),
   narrChecked: (document.getElementById('g-narr') || {}).checked,
+  narrOn: !!document.getElementById('g-narr-on'),
 }));
 console.log('   ' + JSON.stringify(fields));
 t('「这个群是怎么回事」有输入框了', fields.note === true, fields);
 t('「小说式一幕」有开关了，而且默认开着', fields.narr === true && fields.narrChecked === true, fields);
+t('「带旁白」开关已删（0.6.0.1 / R60 §2）', fields.narrOn === false, fields);
 await page.evaluate(() => { document.getElementById('g-note').value = '每周六下午在她家喝茶。'; });
 await page.evaluate(() => document.getElementById('btn-group-save').click());   // v0.4.1.4：整页的保存键
 await sleep(1400);

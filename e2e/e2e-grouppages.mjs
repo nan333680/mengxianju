@@ -155,14 +155,16 @@ t('视角说明跟着当前档位走', String(await page.evaluate(() => document
 await page.evaluate(() => {
   document.getElementById('g-verbosity').value = 'short';
   document.getElementById('g-pov').dataset.v = 'L2';
-  document.getElementById('g-narr-on').checked = false;
 });
+const narrOn16 = await page.evaluate(() => !!document.getElementById('g-narr-on'));
 await click('btn-group-save');
 await sleep(900);
 // ⚠️ 变量名别再用 st —— 下面第 2 节才 `let st`，在这里赋值会撞 TDZ
 const st16 = await gGet();
 t('表达方式写进了群记录', st16.g.verbosity === 'short' && st16.g.povStyle === 'L2', { v: st16.g.verbosity, p: st16.g.povStyle });
-t('旁白开关也存下来了', st16.g.showNarration === false, st16.g.showNarration);
+// b 类（0.6.0.1 · R60 §2）：旧断言说「旁白开关也存下来了」—— 「带旁白」已删（开关不在），
+//    旧 showNarration 字段也不读不写（这个群本来没这个字段 → 保存后仍是 undefined）。
+t('「带旁白」开关已删；旧 showNarration 字段没被保存写出来', narrOn16 === false && st16.g.showNarration === undefined, st16.g.showNarration);
 t('小字变成「本群自定义」', (await txt('g-style-brief')) === '本群自定义', await txt('g-style-brief'));
 t('她的角色卡没被改', !st16.a || st16.a.verbosity !== 'short', st16.a && st16.a.verbosity);
 

@@ -237,7 +237,9 @@ t('★ 手改后的值进了下一轮 prompt', p4.includes(NEW3));
 t('★ 手改标记进 prompt：「这一行是他刚手动改过的」', p4.includes('这一行是他刚手动改过的'));
 mm = await allMsgs();
 const tail4 = mm.slice(-3).map(x => ({ id: x.id, c: x.content, s: x.speakerId || null, n: x.narration === true, inj: !!x.inj, ref: x.injRef }));
-t('§9 一轮出了 3 条（甲 / 旁白 / 甲）', tail4.length === 3 && tail4[0].s === 'ga' && tail4[1].n === true && tail4[2].s === 'ga', tail4);
+// b 类（0.6.0.1 · R60 §2）：旧断言说中间那条「（窗外的雨大了。）」是旁白 —— 带旁白删掉后，
+//    没标名字的行归上一个说话人（甲），三条都是甲、全是 narration:false / 没有 narration:true。
+t('§9 一轮出了 3 条（甲 / 甲 / 甲，无旁白）', tail4.length === 3 && tail4[0].s === 'ga' && tail4[1].s === 'ga' && tail4[2].s === 'ga' && !tail4.some(x => x.n), tail4);
 t('§9 第 1 条有 inj 快照，第 2、3 条 -> injRef 指向第 1 条', !!(tail4[0].inj && tail4[1].ref === tail4[0].id && tail4[2].ref === tail4[0].id && !tail4[1].inj && !tail4[2].inj), tail4);
 const m4last = mm[mm.length - 1];
 const m4p = await waitPoseBy(m4last.id, 2);

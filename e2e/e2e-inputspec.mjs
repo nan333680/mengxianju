@@ -59,7 +59,13 @@ t('Q3 三处都不带 !important（加了就是新的债）',
 // 浏览器默认 13×13）。所以这里断的是「排除式还在」，不是「有没有补规则」。
 t('radio 在排除式里（不需要自己的规则）', /input:not\(\[type=radio\]\)/.test(css));
 t('file 有补规则', /input\[type=file\]\{/.test(css));
-t('checkbox 显式清了 padding/border/background', (() => { const m = css.match(/input\[type=checkbox\]\{[^}]*\}/)?.[0] || ''; return /padding:0/.test(m) && /border:none/.test(m) && /background:none/.test(m); })());
+// b 类（0.6.0.1 · R60 §7.1.3）：旧断言说「checkbox 显式清了 padding/border/background」——
+//    那是 0.5.9.29 为防 11px 13px 内距把 24px 勾选框撑成 46×70 写的。0.6.0.1 起
+//    checkbox 主题化自绘：appearance:none + 用主题变量的底色/边框（不再是 border:none /
+//    background:none —— 不然白底又回来了）；padding:0 仍要留着（否则尺寸又会被撑大）。
+t('checkbox 自绘（appearance:none + 主题变量底/边），padding:0 仍留着', (() => { const m = css.match(/input\[type=checkbox\]\{[^}]*\}/)?.[0] || ''; return /appearance:\s*none/.test(m) && /background:\s*var\(--bg3\)/.test(m) && /border:[^;]*var\(--line\)/.test(m) && /padding:\s*0/.test(m); })());
+t('checkbox 选中底=var(--pri)、勾=var(--btn-fg)（CSS 源码）', /input\[type=checkbox\]:checked\{[^}]*background:\s*var\(--pri\)/.test(css) && /input\[type=checkbox\]:checked::after\{[^}]*border:solid var\(--btn-fg\)/.test(css));
+t('checkbox 没有写死 #fff / #000', (() => { const i = css.indexOf('input[type=checkbox]'); const seg = css.slice(i, i + 1800); return i >= 0 && !/#fff|#000/i.test(seg); })());
 
 // ---- 2. 计算样式：11 条局部规则逐条钉 ----
 await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil: 'load' });
@@ -125,6 +131,47 @@ t('range 高度 4px', m['range'].pad === '0px' && m['range'].h === 4, m['range']
 t('普通 input 仍走默认（100% 宽 / 11px 13px）',
   m['plain'].cssW === '320px' && m['plain'].pad === '11px 13px',
   m['plain'].cssW + ' / ' + m['plain'].pad);
+
+console.log('');
+console.log('=== 4. checkbox 主题化（0.6.0.1 / R60 §7.1.3）===');
+{
+  const cbBefore = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  const cbTheme = await page.evaluate(() => {
+    const stage = document.createElement('div');
+    stage.style.cssText = 'position:fixed;left:0;top:0;width:320px;visibility:hidden;';
+    document.body.appendChild(stage);
+    const probe = document.createElement('span');
+    probe.style.background = 'var(--bg3)';
+    const probePri = document.createElement('span');
+    probePri.style.background = 'var(--pri)';
+    stage.appendChild(probe); stage.appendChild(probePri);
+    stage.insertAdjacentHTML('beforeend', '<input type="checkbox" id="__cb"><label class="look-switch"><input type="checkbox" id="__cb2"></label>');
+    const el = stage.querySelector('#__cb');
+    const el2 = stage.querySelector('#__cb2');
+    el.style.transition = 'none';   // 量状态切换后的目标色；有 .12s transition 时当场读会读到起始色
+    const out = {};
+    out.uncheckedBg = getComputedStyle(el).backgroundColor;
+    out.bg3 = getComputedStyle(probe).backgroundColor;
+    el.checked = true;
+    out.checkedBg = getComputedStyle(el).backgroundColor;
+    out.pri = getComputedStyle(probePri).backgroundColor;
+    out.w = getComputedStyle(el).width; out.h = getComputedStyle(el).height;
+    out.lookW = getComputedStyle(el2).width; out.lookH = getComputedStyle(el2).height;
+    out.appearance = getComputedStyle(el).appearance;
+    document.documentElement.setAttribute('data-theme', 'light');
+    el.checked = false;
+    out.lightBg = getComputedStyle(el).backgroundColor;
+    out.lightBg3 = getComputedStyle(probe).backgroundColor;
+    stage.remove();
+    return out;
+  });
+  await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', v); else document.documentElement.removeAttribute('data-theme'); }, cbBefore);
+  t('checkbox 未选中的底色 = var(--bg3)，不是纯白', cbTheme.uncheckedBg === cbTheme.bg3 && cbTheme.uncheckedBg !== 'rgb(255, 255, 255)', cbTheme);
+  t('checkbox 选中底色 = var(--pri)', cbTheme.checkedBg === cbTheme.pri, cbTheme);
+  t('checkbox 自绘（appearance:none）', cbTheme.appearance === 'none', cbTheme.appearance);
+  t('checkbox 24×24、look-switch 18×18', cbTheme.w === '24px' && cbTheme.h === '24px' && cbTheme.lookW === '18px' && cbTheme.lookH === '18px', cbTheme);
+  t('浅色主题的未选中底也跟着变(--bg3)', cbTheme.lightBg === cbTheme.lightBg3 && cbTheme.lightBg !== cbTheme.bg3, cbTheme);
+}
 
 console.log('');
 if (errs.length) { fail++; console.log('  FAIL 页面报错: ' + errs.slice(0,3).join(' | ')); }

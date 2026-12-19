@@ -168,19 +168,17 @@
       <button class="fold-head" id="gf-set"><span data-i18n-en="Group setup">群设定</span><i class="fold-arrow">▾</i></button>
       <div class="fold-wrap" id="gfw-set"><div class="fold-inner">
         <label class="field" data-i18n-nodes><span data-i18n-en="What this group is about">这个群是怎么回事</span>
-          <textarea id="g-note" rows="3" placeholder="比如：每周六下午在她家喝茶。三个人认识很多年了，说话不客气。" data-i18n-en-ph="e.g. tea at her place every Saturday afternoon. The three have known each other for years and do not mince words."></textarea>
+          <textarea id="g-note" rows="3" placeholder="比如：每周六下午，三个人在她家喝茶。" data-i18n-en-ph="e.g. tea at her place on Saturday afternoons."></textarea>
         </label>
-        <label class="field" data-i18n-nodes><span data-i18n-en="Who he is in the characters' eyes (shared by the group)">在角色眼里，他是谁（本群共用）</span>
-          <textarea id="g-he" rows="3" placeholder="比如：他是常来的老客，三个人都认识他，但只有甲知道他姓什么。" data-i18n-en-ph="e.g. he is a regular; all three know him, but only A knows his surname."></textarea>
+        <label class="field" data-i18n-nodes><span data-i18n-en="Who you are in the characters' eyes (shared by the group)">在角色眼里，你是谁（本群共用）</span>
+          <textarea id="g-he" rows="3" placeholder="比如：你是常来的老客，三个人都认识你。" data-i18n-en-ph="e.g. you are a regular; all three know you."></textarea>
         </label>
-        <label class="field" data-i18n-nodes><span data-i18n-en="Where this group is (city / season / the room)">这个群在哪儿（城市 / 季节 / 这间屋子）</span>
-          <textarea id="g-place" rows="3" placeholder="比如：南方小城，梅雨季。老居民楼六层，客厅堆着书和一架旧钢琴。" data-i18n-en-ph="e.g. a small town in the south, rainy season. Sixth floor of an old block; books and an old piano piled in the living room."></textarea>
+        <label class="field" data-i18n-nodes><span data-i18n-en="Where this group is (city / season / the room) — always on, not the chat page's “Scene”">这个群在哪儿（城市 / 季节 / 这间屋子 · 常驻，不是聊天页的「场景」）</span>
+          <textarea id="g-place" rows="3" placeholder="比如：南方小城，梅雨季，老居民楼六层。" data-i18n-en-ph="e.g. a small town in the south, rainy season, sixth floor of an old block."></textarea>
         </label>
-        <p class="hint-text" data-i18n-en-html="This one is <b>permanent</b>, sent every round. The “Scene” on the chat page is <b>temporary</b>.">这条<b data-i18n-en="Always on">常驻</b>，每轮都发。聊天页那个「场景」是<b data-i18n-en="Temporary">临时</b>的。</p>
-        <label class="field" data-i18n-nodes><span data-i18n-en="His place in this group (usually leave blank)">他在这个群里的住处（一般不填）</span>
-          <textarea id="g-home" rows="3" placeholder="留空 = 用 ⚙ 里全局那份「你的居处」。" data-i18n-en-ph="Leave blank to use the global "where he lives" from ⚙."></textarea>
+        <label class="field" data-i18n-nodes><span data-i18n-en="Your place in this group (usually leave blank)">你在这个群里的住处（一般不填）</span>
+          <textarea id="g-home" rows="3" placeholder="留空 = 用 ⚙ 全局「你的居处」；群在你家时也留空。" data-i18n-en-ph="Leave blank to use the global “where you live” from ⚙; also leave blank when the group is at your home."></textarea>
         </label>
-        <p class="hint-text" data-i18n-en-html="That one says <b>where the group is</b>, this one says <b>what his place is like</b>. Leave it blank when the group is at his home.">上面写<b data-i18n-en="Where the group is">群在哪</b>，这里写<b data-i18n-en="What his place is like">他家什么样</b>。群在他家时留空。</p>
       </div></div>
     </section>
 
@@ -208,8 +206,6 @@
       <button class="fold-head" id="gf-scene"><span data-i18n-en="How this scene is written">这一幕怎么写</span><i class="fold-arrow">▾</i></button>
       <div class="fold-wrap" id="gfw-scene"><div class="fold-inner">
         <label class="look-switch" data-i18n-nodes><input type="checkbox" id="g-narr"><span data-i18n-en="Novel-style scene (several people may speak in one round)">小说式一幕（一轮里可以几个人说话）</span></label>
-        <label class="look-switch" style="margin-top:8px" data-i18n-nodes><input type="checkbox" id="g-narr-on"><span data-i18n-en="With narration (scene description becomes its own line, marked as narration)">带旁白（场面描写单独成一条，标成旁白）</span></label>
-        <p class="hint-text" data-i18n-en-html="With narration off, an unlabelled line counts as the <b>previous speaker</b>.">关掉后，没标名字的行归<b data-i18n-en="The one who spoke last">上一个说话的人</b>。</p>
         <label class="field" style="margin-top:10px"><span data-i18n-en="How long this scene is (directly decides token cost)">这一幕写多长（直接决定花多少 token）</span>
           <select id="g-len">
             <option value="short" data-i18n-en="Short · 120–220 chars, at most two speak">短 · 120~220 字，最多两个人开口</option>
@@ -1221,7 +1217,7 @@
           <label class="field row" data-i18n-nodes><span data-i18n-en="Show token usage">显示 token 使用量</span>
             <input id="s-showusage" type="checkbox">
           </label>
-          <p class="hint-text" data-i18n-en-html="<b>Off by default</b>. To see one message's numbers, long-press it and pick This message's usage."><b>默认关闭</b>。查看单条用量：长按消息选「这条的用量」。</p>
+          <p class="hint-text" data-i18n-en-html="<b>Off by default</b>. To see one turn's numbers, long-press its last message and pick This turn's usage."><b>默认关闭</b>。查看用量：长按这一轮最后一条，选「这一轮的用量」。</p>
           <!-- 朗读（v1.21.56）：用 Web Speech API，音色由系统 TTS 引擎决定 -->
           <label class="field row" data-i18n-nodes><span data-i18n-en="Read replies aloud">朗读回复</span>
             <input id="s-tts" type="checkbox">

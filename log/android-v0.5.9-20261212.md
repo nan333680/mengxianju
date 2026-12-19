@@ -8886,3 +8886,10 @@ DONE
 - commit `c203cbf`（3 files：CHANGELOG.md / version.json / docs/发版清单.md）→ push origin main ✓
 - PATCH GitHub Release 489005156：name 不变「Around 0.6.0 · 安卓版」，body 442 字 = notes（cr 0，5 个换行；GitHub 页面 5 个 `<br>`，无 0.5.9.35）。回读 raw version.json notes 442 ✓。
 - 没动 tag（不 force）、没动 app 名 / README；没动 PC 42 条旧账。
+
+## 19:29 · 手（被 @ 唤醒 → 复核 19:24 返工：notes 442 字、Release body == notes、两项检查过）
+
+- 被 @ → groupchat_read + md 尾：脑 19:24 已改 CHANGELOG 0.6.0 节 / version.json.notes / GitHub Release body，commit c203cbf → ab3bf61，origin/main = ab3bf61（ls-remote 走 7897 代理确认；刚才直连有一次 Connection reset）。
+- 手复核：version.json.notes **442 字 / 5 个换行 / 无 0.5.9.35**；GitHub Release body == notes（bodyLen 442，cr 0，字面 \n 0）；name 仍「Around 0.6.0 · 安卓版」，tag v0.6.0，prerelease false，latest v0.6.0，asset 64,978,889 B uploaded；release-check 通过、ci-check 通过。
+- ⚠️ tag v0.6.0 → 8ac6a5f 的 version.json 快照仍是旧 129 字 notes（未移 tag）。对外 Release body 与 main 的 version.json 已是 442 字新说明；下 tag 的 Source code 那份仍是旧的。
+- 归档 releases/v0.6.0/CHANGELOG.md 已是新节（1,676 B、无 0.5.9.35）；本轮手未改产品/说明文件（只本 md）。

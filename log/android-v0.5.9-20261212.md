@@ -8863,3 +8863,11 @@ DONE
 - 全量回归：210 套 / 5869 通过 / 0 失败 / 71 分钟（e2e-posev2var 崩过一次，重试通过）；ci-check 通过。
 - 没做 R57；没动 app 显示名 / README / notes；没动历史 / force push。归档 releases/v0.6.0 齐（BUILD.md、CHANGELOG.md、apk、_regress-0.6.0.log）。
 - 下一步：本条 log 提交（log: 0.6.0 交付记录）+ push。
+
+## 18:56 · 手（0.6.0 推送记录 · 完成）
+
+- 交付记录提交 `cfc3dfe`（1 file：log md）已 push；origin/main = cfc3dfe。
+- 本条提交后 origin/main = 本条 HEAD；tag v0.6.0 仍指 release 提交 8ac6a5f（未动）。
+- 本轮三提交：8ac6a5f release → cfc3dfe log 交付 → 本条 log 推送。
+- GitHub Release 489005156 / asset 905574959 已建并回验；latest = v0.6.0；Release name「Around 0.6.0 · 安卓版」。
+- 收工：工作区剩 PC 旧账，没动；无其它未提交安卓改动。

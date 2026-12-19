@@ -8852,3 +8852,14 @@ DONE
 - publish-version：DryRun 看 before 0.5.9 / 214 → after 0.6.0 / 250（notes 129 字、size/sha/url 对上）→ 去掉 DryRun 写 `version.json`（notes 单段、无字面 \n）。
 - 归档 releases/v0.6.0：已手工补 BUILD.md 三行（大小 / 回归 / 拆包）并把 CHANGELOG.md 换成 0.6.0 真节（462 B）；`_regress-0.6.0.log` 15,022 B。
 - 下一步：明确路径 stage 9 个文件 → commit → tag v0.6.0 → push main+tag → GitHub Release（Around 0.6.0 · 安卓版）→ 回验。
+
+## 18:55 · 手（0.6.0 交付：commit 8ac6a5f → tag v0.6.0 → push → GitHub Release 回验全过）
+
+- 版本：0.6.0 / vc250。release commit `8ac6a5f`（9 files，+414/−11：版本 4 件 + CHANGELOG + version.json + R57 + R58 + log）；`git show --name-status` 只有这 9 个，PC 的 42 条脏文件没进 commit。
+- tag `v0.6.0` → 8ac6a5f；push main + tag 成功（git -c http.proxy= -c https.proxy=）。origin/main = origin tag = 8ac6a5f。
+- GitHub Release：id 489005156；name **Around 0.6.0 · 安卓版**；tag v0.6.0；prerelease false / draft false；asset `mengxianju-v0.6.0.apk` id 905574959，64,978,889 B，state uploaded；latest = v0.6.0。
+- 回验：curl -sIL → 302 → 200，Content-Length 64978889 == apk.size；body.Length 129 == notes.Length，cr=0，字面 \n=0；release-check 四条全绿（含包内 assets/public 就是 tag v0.6.0 的 www：缺 0 / 不一样 0）。
+- 包：64,978,889 B；SHA256 DB4CE2AA…9DCC9；签名 e986…8c0a；apksigner exit 0；aapt2：versionCode 250 / versionName 0.6.0 / label 梦弦居。
+- 全量回归：210 套 / 5869 通过 / 0 失败 / 71 分钟（e2e-posev2var 崩过一次，重试通过）；ci-check 通过。
+- 没做 R57；没动 app 显示名 / README / notes；没动历史 / force push。归档 releases/v0.6.0 齐（BUILD.md、CHANGELOG.md、apk、_regress-0.6.0.log）。
+- 下一步：本条 log 提交（log: 0.6.0 交付记录）+ push。

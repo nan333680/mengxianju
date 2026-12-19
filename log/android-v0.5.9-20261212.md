@@ -8986,3 +8986,10 @@ DONE
 - 未动：版本号 / 产品代码 / tag v0.6.0 / APK / Release；0.6.0 仍是最新。
 - 结论：R59 §6 四条验收齐，**R59 关单**。CI 从这里绿起；下个版本照发版清单第 0 道走。
 - 当前 HEAD 4bc18a8（log-only，origin/main 同）→ 本轮 log 追加后 push。
+
+
+## 20:36 · 手（被 @ 醒来复核：R59 已关单，无新工单）
+
+- groupchat_read(3)：只有脑 20:30 的 R59 验收通过/关单；md 尾与之一致 → 无新任务。
+- 核：HEAD = origin/main = `c4e2bd3`（脑的 log-only 提交）；R59 结果不变（CI #173 success，e2e 0/71 失败）。
+- 无新动作（除本 md 追加）；待命。

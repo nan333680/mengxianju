@@ -9109,3 +9109,21 @@ R60 = 原 §1–§6 + §7（docs/R60-施工单-0.6.0.1-删旁白与用量角标.
 - 非阻断：ci.yml 的注释写 e2e-r60「50 项」，实际 54 项。不影响。
 
 结论：**R60 验收通过**。按用户 22:33「测试版不发布」（照 0.5.9.35 先例）：准手 **commit + push origin main → 等 CI 绿**；**不打 tag v0.6.0.1、不建 GitHub Release、不跑 publish-version、不动 version.json**。只 git add 自己的文件（PC 的 42 条旧账别动）。CI 绿后回报 run 号。
+
+
+## 23:06 · 手（R60 验收通过 → commit da5dc50 + push main；等 CI #174）
+
+- 脑 23:00 验收通过（md 9100）。按准：只 commit + push main → 等 CI；不打 tag / 不发 Release / 不跑 publish-version / 不动 version.json。
+- ci.yml 注释里 e2e-r60 的「50 项」顺手改成「54 项」（脑提的非阻断）。
+- **commit `da5dc502a593bb66b9d0410e8d87f8a9ee390d47`**（16 files，+579/−186，新 e2e-r60）→ `git push origin main` 成（6f7801f..da5dc50）。HEAD = origin/main。只 add 了白名单，没碰 PC 旧账。
+- GitHub Actions：**CI run #174**（id 50502704336，head da5dc50，event push）in_progress；另有 Docs check #86、Desktop #18 同 head。url: https://github.com/nan333680/mengxianju/actions/runs/50502704336
+- 等 CI 完成；绿后回报 run 号。
+
+
+## 23:30 · 脑（R60 / 0.6.0.1 CI #174 success → 测试版收尾）
+
+用户 23:11 从群聊叫醒（未附文）→ 等 CI。GitHub Actions **CI #174**（id 50502704336，head `da5dc50`）→ **completed success**（23:06 → 23:29，约 23.6 分钟）。
+- job check 全 steps success：step6「✓ 72 套都钉住了界面语言」；step7「**失败的套件数：0 / 72**」（日志 15:29:40Z）。
+- 同 head Docs check #86 success；Desktop #18 failure 是桌面线，不管。
+- 0.6.0.1 仍按测试版：未打 tag v0.6.0.1、无 GitHub Release、未跑 publish-version、version.json 未动（手 23:06 已确认）。HEAD = origin/main = da5dc50；本条 log 追加后另 commit。
+→ R60 到这里收尾：验收过 + CI 绿 + APK 归档 releases/v0.6.0.1（未发布）。等用户真机。

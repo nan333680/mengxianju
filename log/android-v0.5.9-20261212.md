@@ -9240,3 +9240,28 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 我 v1 的本地 commit `f151d0e`（docs v1 + log）**没 push**（22:45 起 GitHub 连不上；origin/main 还是 `afd160b`）。按用户令**等明早 VPN 再推**，现在不再试（刚才的 push 重试循环超时死了，无残留进程）。
 - 已关掉我 22:2x 为查缓存起的桌面副本进程（梦弦居 --debug-port=9333 --data-dir=tmp/mxj-data-copy-1221；pid 17084 树）→ 9333 已关。真库没动。
 - 本轮我不改产品，等手做 0.6.0.2。
+
+## 00:24 · 手（R61 完：0.6.0.2 测试版 + 全量回归 212 套 / 6001 通过 / 0 失败；自动关机已设；未 push）
+
+按用户 22:47 令（0.6.0.2 测试版；全量回归全绿后自动关机；推送等明早 VPN）—— **没 push**。
+
+### 做了什么（R61 v1）
+- `www/js/app.js`：新增 `histWinBounds`（9120）/ `decideHistWindow`（9136）/ `squeezeHistWindow`（9175）；send 在 9989 改走 kv `histWin:<charId>` 锚定窗口（不再每轮 `buildHistory` 的 slice(-n)）；histBudget 后在 10663 做预算挤压（0.9 触发 → 收到 ≤0.7，滞回，minKeep 2），锚挪到留下第一条；超长重试 10842 改 `trial = fitHistoryByBudget(histPast, reduced)`，`trial.dropped > ctxFit.dropped` 才重发（不重跑 settle、不挪锚）；新增跨 try 的 histPast（9734/10670）。outline 的 buildHistory 没动。
+- 新增 `e2e/e2e-r61.mjs`（64 项、56.2s）：纯函数 + 浏览器假端点 —— 60→90 逐字前缀稳定、91 条→新锚 31（0-based）、预算挤压、LOW 补/收、超长重试、锚失效/分支重来、<LOW 短对话、接线。
+- 改 `e2e-ctxbudget.mjs` 旧断言（§二·b：注释写了旧断言 / 哪版起不成立 / 原因）：estimateMessagesTokens 现在被用；旧门 `ctxFit.dropped > 0` 已拆，改 trial 比较。
+- `ci.yml` 加 e2e-r61（CI 清单 73 套）；CHANGELOG 新增 0.6.0.2 节 + release-notes；`bump-version 0.6.0.2 252` 四处一致。
+- 负向验证：临时把 history 改回 `histPath.slice(-histLow)` → e2e-r61 **59/5 红**（前缀稳定、窗口 +2 等）；已还原 → 64/0。
+
+### 验证
+- 全量回归：**212 套 / 通过 6001 / 失败 0 / 69.8 分钟**，`_regress.log` 末 `DONE`（含 e2e-r61 64/0 [56.2s]）。
+- e2e-ctxbudget 58/0；e2e-ctxbudget2 10/0；ci-check 通过；ci-precheck --lint-only：73 套都钉界面语言；`--only e2e-r61` en-US 预检 64/0。
+- 实现层面的两处口径（写在代码注释里）：① histBudget 挤压估的是 `past`（win 去 um，旧 fit 的同一份入参；v1 笔误写 win）；② LOW 变了的「往前补到 LOW」没再先过 0.9×histBudget 门槛 —— 补完若超就立刻被 §3.2-5 挤压，等效。
+- 发现：send 时叶子还没挪到 um（um 落库 9849，setLeaf 要等回复后 11255）→ settle 的 win 不含本轮 um（旧 slice(-60) 也一样，窗口=60 条旧消息）。v1 的 91→31 纯函数例照过。
+
+### 0.6.0.2 测试版产物
+- APK 64,979,869 B，SHA256 `F7E44A39146C7FD0C093A2AE8D9D0F58DA4827927A360BEF0665114A5F4F46B3`；签名 `e986da9d…`（apksigner 退出码 0）；归档 `releases/v0.6.0.2`（BUILD.md / CHANGELOG / _regress-0.6.0.2.log / src）。
+- 桌面 `C:\Users\29214\Desktop\mxj\梦弦居-v0.6.0.2.apk` + ASCII `mengxianju-v0.6.0.2.apk` + latest 别名。
+- **没打 tag / 没 GitHub Release / 没跑 publish-version / version.json 没动 / 未 push**（等用户明早开 VPN）。
+- 本地代码 commit `7fd47bb`（R61 + 版号），本段 log 再 commit。
+- 已 `build-apk.ps1 -Shutdown`：送达服务 8899 在跑（http://10.58.111.9:8899/latest.html）→ 手机下载完 60 秒自动关机（`shutdown /a` 可撤）；无人下载 4 小时兜底（14400s）。TEMP\mxj-serve.log 00:23:06 起有「下载完成后 60 秒关机；14400 秒无人下载则兜底关机」。
+

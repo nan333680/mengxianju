@@ -1,5 +1,5 @@
 import { kv, chars, msgs, mem, wb, scenes, uid, wipeAll, dbAdmin, DB_VERSION } from './db.js';
-import { streamChat, onceChat, needsVision, fileToDataUrl, compressImage, fetchBalance, testConnection, webSearch, formatSearch, providerSpec, providerList, estimateTokens, estimateMsgTokens, isContextOverflow, fitHistoryByBudget, SEARCH_BACKENDS, addUsage, setUsageSink } from './api.js';
+import { streamChat, onceChat, needsVision, fileToDataUrl, compressImage, fetchBalance, testConnection, webSearch, formatSearch, providerSpec, providerList, estimateTokens, estimateMsgTokens, estimateMessagesTokens, isContextOverflow, fitHistoryByBudget, SEARCH_BACKENDS, addUsage, setUsageSink } from './api.js';
 import { buildStablePrompt, buildTurnNote, askHits, decideKaomoji, decideEmoji, stripKaomoji, splitMessages, FREQ_PRESETS, detectKaomoji, dayLabel, DAYS_PER_YEAR, userSideLines, POV_STYLE_PRESETS } from './persona.js';
 import { assembleSceneContext, cleanExample, cutAtSentence } from './scenectx.js';
 import { PRESETS, getPreset, PARAM_DEFAULTS } from './presets.js';
@@ -9113,6 +9113,75 @@ async function buildHistory(charId = curCharId, rounds = S.contextRounds) {
 }
 
 /**
+ * R61（0.6.0.2）：历史窗口的边界。LOW = 2×轮数（仍是旧窗口的大小）；
+ * BATCH = ⌊LOW/2⌋；HIGH = LOW + BATCH。窗口平时在 LOW…HIGH 之间随新消息长，
+ * 越过 HIGH 才收一次（v1 §3.1）。
+ */
+function histWinBounds(rounds) {
+  const LOW = Math.max(2, (Number(rounds) || 20) * 2);
+  return { LOW, HIGH: LOW + Math.floor(LOW / 2) };
+}
+
+/**
+ * R61（0.6.0.2）：「窗口起点钉住 + 批式收窗」的判决（纯函数，不碰 kv）。
+ *
+ * 旧行为：buildHistory 每轮 path.slice(-2×轮数) —— 满窗后每来一条，起点后移一条，
+ * 上一轮 [sysStable + 历史] 的前缀从第一条历史就作废（DeepSeek 前缀缓存只剩 sysStable）。
+ * 现在把「窗口第一条」的消息 id 存 kv（histWin:<charId>）：
+ *   · 无锚 / 锚不在活动 path → 旧规则起头（末尾 LOW 条），并写回（dirty=true）
+ *   · LOW 变了（轮数滑条 / epic 抬 30）→ 只在这一次补/收一次（只补到 LOW；不每轮回补）
+ *   · 窗口条数 > HIGH → 一次收到末尾 LOW 条（v1 §3.2-4）
+ * 预算挤压另算（squeezeHistWindow —— 要等 histBudget 算出来）。
+ */
+function decideHistWindow(path, st, LOW, HIGH) {
+  const n = path.length;
+  if (!n) return { win: [], anchorId: '', low: LOW, dirty: false, cut: 0 };
+  let anchorId = st && typeof st.id === 'string' ? st.id : '';
+  let start = anchorId ? path.findIndex(m => m && m.id === anchorId) : -1;
+  let dirty = false, cut = 0;
+  if (start < 0) {
+    // §3.2-1 首次 / 分支重来 / 删除 / 清空 / 换角：旧规则窗口起点，立刻写回。
+    start = Math.max(0, n - LOW);
+    anchorId = path[start].id;
+    dirty = true;
+  } else if (Number(st.low) !== LOW) {
+    // §3.2-3 LOW 变了 —— 只在这时候补/收一次。
+    dirty = true;
+    const winLen = n - start;
+    if (winLen > HIGH) {
+      cut = winLen - LOW;
+      start = n - LOW;                  // 收到末尾 LOW
+      anchorId = path[start].id;
+    } else if (winLen < LOW && n >= LOW) {
+      start = n - LOW;                  // 往前补到 LOW（补不动就原样不动）
+      anchorId = path[start].id;
+    }
+  }
+  if (n - start > HIGH) {               // §3.2-4 条数上限：一次切一批，留末尾 LOW
+    cut += (n - start) - LOW;
+    start = n - LOW;
+    anchorId = path[start].id;
+    dirty = true;
+  }
+  return { win: path.slice(start), anchorId, low: LOW, dirty, cut };
+}
+
+/**
+ * R61（0.6.0.2）§3.2-5 / §4-4：预算挤压（滞回：>0.9 才触发，收到 ≤0.7）。
+ * past 是这一轮要送的历史段（已去掉本轮 um，和旧 fitHistoryByBudget 的入参同一份）。
+ * 返回要丢的条数 k（0=没动）：从最旧整条丢，至少留 2 条（minKeep 照旧）。
+ * 调用方负责 past/pastRaw 的 slice、锚的移动和写回。
+ */
+function squeezeHistWindow(past, histBudget) {
+  const arr = Array.isArray(past) ? past : [];
+  let tok = estimateMessagesTokens(arr);
+  if (!(tok > 0.9 * histBudget)) return 0;
+  let k = 0;
+  while (arr.length - k > 2 && tok > 0.7 * histBudget) { tok -= estimateMsgTokens(arr[k]); k++; }
+  return k;
+}
+
+/**
  * 当前这条分支上的消息（v0.5.1.2）。
  *
  * 「当前对话」这个语义在 app.js 里有几十处 —— 但只有一部分该按分支算：
@@ -9661,6 +9730,8 @@ let namedInText = false;
   // 上下文预算（v1.21.54）：这几个同理 —— 撞超长后的重发发生在 try #2 里，
   // 而它们是在 try #1 里算出来的，块级作用域跨不过去（上面那段教训的又一例）。
   let ctxBudget = 0, histBudget = 0, ctxFit = null, ctxRetried = false, composeApiMsgs = null;
+  // R61（0.6.0.2）：这一轮最终送去 compose 的历史段。跨 try 边界 —— 超长重试的 trial 要拿它算。
+  let histPast = null;
   // 这一轮服务端给的收尾原因（v1.21.54）。'length' = 撞到 max_tokens 被截断 ——
   // 以前没人读它，半句话当完整回复落库，用户只看到"她话说一半停了"。
   let finishReason = '';
@@ -9905,7 +9976,19 @@ let namedInText = false;
     if (epicMode) P.contextRounds = Math.max(Number(P.contextRounds) || 20, 30);
     // 长篇自动串联：只有长篇档才认这个值；别的档位上它一律按 0 算
     epicChainN = epicMode ? Math.max(0, Math.min(4, Number(P.epicChain) || 0)) : 0;
-    const history = await buildHistory(myCharId, P.contextRounds);
+    // R61（0.6.0.2）：窗口起点钉住（历史段不再每轮 slice(-n)）。
+    //   LOW=2×轮数、BATCH=⌊LOW/2⌋、HIGH=LOW+BATCH；锚在 kv 的 histWin:<charId>。
+    //   这里先按条数 / 轮数变决定窗口（不涉及预算）；等 histBudget 算出来之后
+    //   再做一次预算挤压（squeezeHistWindow）。
+    const histBounds = histWinBounds(P.contextRounds);
+    const histLow = histBounds.LOW, histHigh = histBounds.HIGH;
+    const histKey = 'histWin:' + myCharId;
+    let histSt = null;
+    try { histSt = await kv.get(histKey, null); } catch { histSt = null; }
+    const histPath = await activePath(myCharId, await msgs.list(myCharId));
+    const histDec = decideHistWindow(histPath, histSt, histLow, histHigh);
+    if (histDec.dirty) await kv.set(histKey, { id: histDec.anchorId, low: histLow });
+    const history = histDec.win;
     // ⚠️ 撞触发词要用【没标时间】的原内容：标记里带着「下午」「晚上」这类词，
     // 会把只该被剧情文本命中的世界书条目误触发（比如天气/时段类条目）。
     // ⚠️ um 可能不存在（v1.21.50 修）：续写这一轮【不落用户消息】，um 一直是 undefined，
@@ -10572,6 +10655,19 @@ let namedInText = false;
       return wbDepth.length ? withDepthSystems(apiMsgs, wbDepth, fit.kept.length) : apiMsgs;
     };
     histBudget = Math.max(0, ctxBudget - fixedTokens);
+    // —— R61 §3.2-5 预算挤压 ——
+    // histBudget 这会儿才算出来（固定段吃完剩下的）：历史段 > 0.9×histBudget 就
+    // 从最旧整条丢到 ≤0.7×histBudget（滞回），至少留 2 条；锚跟着挪到留下第一条。
+    // 挤压后不回补：靠新消息自然长回（>HIGH 或 >0.9 再收）。
+    {
+      const _hcut = squeezeHistWindow(past, histBudget);
+      if (_hcut > 0) {
+        past = past.slice(_hcut);
+        pastRaw = pastRaw.slice(Math.min(_hcut, pastRaw.length));
+        await kv.set(histKey, { id: past[0].id, low: histLow });
+      }
+    }
+    histPast = past;   // 预算挤压之后的那一份；超长重试只 fit 它、不重新 settle
     apiMsgs = composeApiMsgs(histBudget);
     // 给设置页「上一轮 ≈ 多少」留个数（含固定段）
     lastPromptTokens = fixedTokens + (ctxFit ? ctxFit.tokens : 0);
@@ -10738,28 +10834,27 @@ let namedInText = false;
         // 上下文超长（v1.21.54）：砍掉一截历史重拼重发，而不是把这个错甩给用户。
         // 只降一次 —— 降完还超，说明是单条内容本身太长，那时把原错误报出来；
         // 无限重试只会让用户干等着看转圈。
-        if (!ctxRetried && ctxFit && ctxFit.dropped > 0 && isContextOverflow(err)) {
-          ctxRetried = true;
-          const before = ctxFit.dropped;
-          histBudget = Math.max(0, Math.floor(histBudget * 0.6));
-          apiMsgs = composeApiMsgs(histBudget);
-          const droppedNow = ctxFit ? ctxFit.dropped : before;
-
-          // ⚠️ 只有【真的少带了历史】才重发（v1.21.54，审计发现）。
-          //    固定段自己就吃满预算时 histBudget 本来就是 0，乘 0.6 还是 0 ——
-          //    重拼出来的请求与上一次逐字节相同：白花一次调用（服务端"连上不吐数据"时
-          //    还要再等满 60 秒看门狗），而提示却写着"已少带一段历史重发"。
-          //    没有可再丢的，就把原错误如实报出去。
-          if (droppedNow > before) {
+        if (!ctxRetried && ctxFit && isContextOverflow(err)) {
+          // R61（0.6.0.2）：预算收窗后首轮 ctxFit.dropped 通常 = 0（历史全装得下）。
+          // 旧门 `ctxFit.dropped > 0` 会让「估少了 → 服务端说超长」永远不重试。
+          // 现在先试算：把额度降到 0.6 后【真的多丢了历史】才重发 —— settle 不重跑、锚不动。
+          const reduced = Math.max(0, Math.floor(histBudget * 0.6));
+          const trial = fitHistoryByBudget(histPast, reduced);
+          if (trial.dropped > ctxFit.dropped) {
+            const hadDropped = ctxFit.dropped;
+            ctxRetried = true;
+            histBudget = reduced;
+            apiMsgs = composeApiMsgs(histBudget);
             full = '';
             usage = null;
             thinkBuf = '';   // 上一次的思考内容不能再当兜底素材（见下面重试分支的同一条）
             finishReason = '';
             if (bubble) { bubble.textContent = ''; bubble.classList.add('dots'); }
-            console.warn('[ctx] 上下文超长，历史额度降到 ' + histBudget + '，多丢 ' + (droppedNow - before) + ' 条');
+            console.warn('[ctx] 上下文超长，历史额度降到 ' + histBudget + '，多丢 ' + (trial.dropped - hadDropped) + ' 条');
             toast('这轮超了模型窗口，已少带一段历史重发', 3400);
             continue;
           }
+          // 没有可再丢的：重拼出来会和上一次逐字节相同（白花一次调用），原样报错。
           console.warn('[ctx] 上下文超长，但已经没有可再丢的历史了（额度 ' + histBudget + '）—— 不重发，直接报错');
           throw err;
         }
@@ -25431,7 +25526,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.6.0.1';
+const WEB_VERSION_FALLBACK = '0.6.0.2';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

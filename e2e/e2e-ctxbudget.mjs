@@ -107,19 +107,30 @@ t('api.js 导出了四个估算/判定函数',
   !!apiJs && ['estimateTokens', 'estimateMsgTokens', 'estimateMessagesTokens', 'isContextOverflow']
     .every(n => apiJs.includes('export function ' + n)));
 t('app.js 把用得到的都引了进来',
-  !!appJs && ['estimateTokens', 'estimateMsgTokens', 'isContextOverflow', 'fitHistoryByBudget']
+  !!appJs && ['estimateTokens', 'estimateMsgTokens', 'estimateMessagesTokens', 'isContextOverflow', 'fitHistoryByBudget']
     .every(n => appJs.includes(n)));
 t('★ 本轮用户消息按【消息】算额度（图片不会被漏掉）',
   !!appJs && appJs.includes("const turnTokens = estimateMsgTokens({ content: cont ? CONT_NUDGE : (noUser ? '' : visibleText), images, imageNotes });"));
-t('没有留下用不到的 import', !!appJs && !appJs.includes('estimateMessagesTokens'));
+// v0.6.0.2（R61）：estimateMessagesTokens 现在被用到了（窗口预算挤压的估数）。
+// 旧断言（v1.21.54–0.6.0.1）：「没有留下用不到的 import」= app.js 不许出现它。
+t('R61 起 estimateMessagesTokens 被用到了（窗口预算挤压的估数）', !!appJs && appJs.includes('estimateMessagesTokens'));
 t('★ app.js 里没有第二份 fitHistoryByBudget（搬走后不能留副本）', !!appJs && !appJs.includes('function fitHistoryByBudget'));
 t('默认预算 48000', !!appJs && appJs.includes('contextBudget: 48000'));
 t('发送前先算了固定段的占用', !!appJs && appJs.includes('const fixedTokens = estimateTokens(sysStable)'));
 t('★ 固定段吃满时历史额度可以是 0', !!appJs && appJs.includes('histBudget = Math.max(0, ctxBudget - fixedTokens)'));
 t('★ 重试循环里认得出超长', !!appJs && appJs.includes('isContextOverflow(err)'));
-t('★ 超长时重拼请求体', !!appJs && appJs.includes('apiMsgs = composeApiMsgs(histBudget)'));
-t('★ 没有可丢的历史时【不】重试（不然是空转）',
-  !!appJs && appJs.includes('if (!ctxRetried && ctxFit && ctxFit.dropped > 0 && isContextOverflow(err))'));
+// v0.6.0.2（R61）：超长重试从「ctxFit.dropped > 0 才重拼」改成
+//   trial = fitHistoryByBudget(past, reduced) → trial.dropped > ctxFit.dropped 才重发。
+//   旧断言（v1.21.54–0.6.0.1）写的是旧门 `if (!ctxRetried && ctxFit && ctxFit.dropped > 0 && isContextOverflow(err))`；
+//   为什么不再成立：R61 预算收窗后首轮 ctxFit.dropped 常为 0（历史全装得下），
+//   旧门会让「估少了 → 服务端说超长」永远不重试。
+t('★ 超长重试先用 trial fit 试算、真的多丢历史才重发',
+  !!appJs && appJs.includes('const trial = fitHistoryByBudget(histPast, reduced);')
+  && appJs.includes('if (trial.dropped > ctxFit.dropped) {'));
+t('★ 重试把历史额度降到 0.6', !!appJs && appJs.includes('const reduced = Math.max(0, Math.floor(histBudget * 0.6));'));
+t('★ 旧门 ctxFit.dropped > 0 已拆掉（R61 起）',
+  !!appJs && !appJs.includes('ctxFit && ctxFit.dropped > 0 && isContextOverflow(err)'));
+t('★ 超长时重拼请求体（只有 trial 真的多丢才重拼）', !!appJs && appJs.includes('apiMsgs = composeApiMsgs(histBudget);'));
 t('★ 只降一次', !!appJs && appJs.includes('ctxRetried = true'));
 t('★ 跨 try 边界的变量都在函数顶部声明',
   !!appJs && appJs.includes('let ctxBudget = 0, histBudget = 0, ctxFit = null, ctxRetried = false, composeApiMsgs = null;'));

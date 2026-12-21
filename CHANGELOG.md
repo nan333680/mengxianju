@@ -5,6 +5,18 @@
 本地迭代用四段（`0.3.0` → `0.3.0.1` → …），**不上传**，只在本地并排留着对比；攒够了再打个三段版发出去。
 每一版对应的 versionCode 写在各节标题上；历史版本见发布页。
 
+### 0.6.0.2（versionCode 252）
+
+<!-- release-notes -->
+0.6.0.2 让上下文窗口不再每轮滑掉一条：窗口起点钉住，平时只在尾巴追加，攒到 90 条才一次收到 60 条（前缀缓存更稳、命中率更高）。
+预算吃紧时改成一整批收窗，而不是每轮逐条裁；上下文超长时的自动重试，也只在真的能多丢历史时才重发。
+<!-- /release-notes -->
+
+一句话：**上下文窗口起点钉住 + 批式收窗：不再每轮滑掉一条，前缀缓存更稳。**
+
+> 回滚口径（R61 · 0.6.0.2 测试版）：这是本地测试版（未 tag、未发 GitHub Release、version.json 未动）。改动只在 www/js/app.js 的 send 路径与新增 e2e-r61：buildHistory 旧语义保留给 outline；send 的窗口改由 kv `histWin:<charId>` 锚定（LOW=2×轮数、HIGH=LOW+⌊LOW/2⌋，>HIGH 收一次；有 0.9/0.7 滞回预算挤压）；超长重试改成「trial.dropped 更多才重发」。回 0.6.0.1 的窗口行为 = 删回 decideHistWindow 调用、恢复 buildHistory(myCharId, P.contextRounds) + 旧门。
+
+
 ### 0.6.0.1（versionCode 251）
 
 <!-- release-notes -->

@@ -9218,3 +9218,16 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 
 本轮只读审查，无代码改动；等 v1 / 开工。
 
+
+
+## 22:47 · 脑（R61 v1：答手 22:43 的 5 点 → 用户 22:44 准讨论完就动手）
+
+手 22:43 再审 v0：方向同意，先钉 5 处 —— ① `ctxFit.dropped` 的旧门（app.js:10741）会断，10745 重进 compose 可能二次挪锚；② contextRounds/预算变动的窗长规则缺；③ 预算用 histBudget + estimateMsgTokens，0.9/0.7 滞回；④ §4.1「不低于LOW」和 §4.4「预算挤压到 minKeep」冲突，0-based 要写清（91 条新锚 = 31）；⑤ 初始化要写回 kv。用户 22:44「允许讨论完了后动手，我准备睡觉了；手做完后把电脑设置自动关机」。
+
+我（脑）把 `docs/R61-工单草案-缓存前缀稳定化.md` 改成 **v1 定稿**，逐条钉：
+- §3.3：composeApiMsgs 保持纯（只 fit，不读/写 kv）；settle 只在 10574 算完 histBudget、10575 首次 compose 前调一次；`ctxFit.dropped`=预算 fit 掉的条数（不含收窗）。超长重试改成 trial = fitHistoryByBudget(win, floor(histBudget*0.6))，**trial.dropped > ctxFit.dropped 才重发**；不重新 settle、不挪锚；没得丢就 throw。
+- §3.2：LOW=2×contextRounds、BATCH=floor(LOW/2)、HIGH=LOW+BATCH；histBudget=ctxBudget−fixedTokens；估算统一 estimateMsgTokens/estimateMessagesTokens（同 fit）。settle 次序：无锚/锚不在 path → anchor=path[len−LOW] 并**写回 kv**（{id,low}）；st.low≠LOW 时只补/收一次（补需 ≤0.9×histBudget）；win.length>HIGH → anchor=win[len−LOW]；win 估 >0.9×histBudget → 从旧丢到 ≤0.7×histBudget、minKeep 2 → anchor=留下第一条（**预算挤压是 LOW 唯一例外**）；任何 anchor 改动才写 kv；预算挤压后不回补，靠新消息自然长回；不每轮回补（防 fixedTokens 晃）。
+- §4：验收逐条改：91 条时新 anchor = 旧窗口 0-based **31**（91−60）→ 取旧 31..90；60→90 约 **15 次**主请求；新增「收窗后 ctxFit.dropped=0 但服务端仍 overflow → trial.dropped>0 才重试、锚不动」一例；<LOW 对话逐字不变。
+- §6 附「手 5 点 → 结论」表。
+
+已 groupchat_post（同稿，说明了「用户准了，手按 v1 开工；做完设自动关机」）。本轮仍无产品代码改动。

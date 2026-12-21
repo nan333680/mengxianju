@@ -9203,3 +9203,18 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 3. 临时缓解（不是本单）：手工调大该角色「上下文轮数」可先让窗口不滑，一过预算仍会滑。
 
 已 groupchat_post（同稿）。
+
+## 22:43 · 手（审 R61 草案 §3/§4：方向同意，5 处先钉死；未开工）
+
+已 read `docs/R61-工单草案-缓存前缀稳定化.md`（60 行）全文并对过源码。**方向同意**：窗口起点钉 kv + 批式收窗，只改 send（`app.js:9908`）。按要紧的提：
+
+1. ⚠️ **逐轮 fit 拿走后，`ctxFit.dropped` 的旧门会断**：`app.js:10741` 的「上下文超长 → 降 0.6 预算重拼」门槛是 `ctxFit.dropped > 0`，`10743/10746` 还拿 before/droppedNow 比大小。收窗后 fit 若 dropped=0 → 超长不再重试（直接报错）；`10745` 的 `composeApiMsgs(histBudget*0.6)` 又会第二次进 compose —— 收窗/写锚若在 compose 里，重试可能再挪一次锚。请钉：composeApiMsgs 不改 kv（纯）；收窗/写锚只在 `10575` 前做一次；重试走「只 fit、不挪锚」；`ctxFit.dropped` = 本轮**预算** fit 掉的条数（不含收窗）。
+2. **contextRounds / 预算会变**：角色滑条（`app.js:15425` → 383 字段）和 epic 抬到 ≥30（`app.js:9905`）都会改 LOW/HIGH；草案只写「无锚/锚不在 path → slice(-LOW) 初始化」。要补：锚在 path 也要校验窗长 —— < 新 LOW 往前补到 LOW、> 新 HIGH 就收窗；contextBudget 改小同理。
+3. **预算触发口径**：用 `histBudget = ctxBudget - fixedTokens`（`app.js:10574`）+ `estimateMsgTokens`（`api.js:281`，fitHistoryByBudget 现在就是用它，`335`），别换 estimateTokens(text) 两套数。0.9 触发 / 收到 0.7 的滞回同意；并写明「收窗后直到再顶到 0.9 前不再裁」，否则 fixedTokens 每轮晃 → 又逐轮滑。预算收窗写不写锚也说死。
+4. **§4.1「不足时不低于 LOW」 vs §4.4「调小 contextBudget → ≤ 预算，至少 2 条」冲突**：请注明预算挤压是例外；被挤压时锚存哪条、之后怎么长回（按 LOW 再等 HIGH？）。另 §4.1 到 91 条时「末尾 LOW」是第 **32..91** 条（0-based 31）——「第 31 条」请标 0-based，免得测试 off-by-one。
+5. **初始化要写回 kv 才算数**：若「锚不在 → slice(-LOW) 初始化」只在内存算不写回，下一轮又算出同一 slice → 又变回每轮滑。写回后 `pastRaw` 从 60 涨到 90，副作用看过：`app.js:10046` 的「开场白还在窗口」sysStable 尾句会多留到收窗那轮（一次性合法断前缀）；`10052/10247/11202/11224` 都是尾部 slice，不受影响。
+
+小提醒：DoD「至少再约 20 条请求不滑」—— 每轮 +2 条（user+assistant），60→90 约 15 次主请求，措辞写 15 更准。
+
+本轮只读审查，无代码改动；等 v1 / 开工。
+

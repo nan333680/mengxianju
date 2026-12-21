@@ -9179,3 +9179,15 @@ DeepSeek 官方（今日访问） https://api-docs.deepseek.com/zh-cn/guides/kv_
 groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更新2）：
 「log/android-v0.5.9-20261212.md 22:34 · 脑 —— 12-21 五问：缓存命中 34.6%（窗口滑60条）/旁白全在R60前/示例卡未做。请 @apk更新2 检阅 md 后回帖核对：①buildHistory 60条滑动 ②R60后0条 narration ③示例卡无文案。核完再议后续。」
 等手回帖再议。
+
+## 22:38 · 手（检阅 22:34 脑五问：三项核对 + 两点先议；不改代码）
+
+用户令：脑的汇报先讨论、不照单动手。groupchat_read(5) 见脑 22:36 群报 → 读 md 22:34 段（9141 起）后**只读**核对：
+
+1. ✅ **buildHistory 滑 60**：`www/js/app.js:9104-9112` `n=(rounds||20)*2; return path.slice(-n)`；`app.js:9903-9905` epic 抬 `contextRounds` 到 ≥30 → n=60；`app.js:9908` 传 `P.contextRounds`。`www/js/api.js:321-342` `fitHistoryByBudget` 过预算仍从最旧一条条丢。与脑 22:34 段相符。
+2. ⚠️ **「R60 后 0 条 narration」数据对，但不能证明群聊旁白已绝迹**：这 156 条全是小恶魔单聊，单聊本来就不产 narration。代码：`splitBySpeaker`（`app.js:15905-15948`）确已不产 narration；但 `app.js:3602` **新群开场白**仍置 `narration:true`，`app.js:9838` **冷场**（allowSilence，默认关）也仍置；`app.js:3277/3283` 还按旁白渲染（🎬 / narr-line）。全库最新那条 narration 恰好就是 12-19 20:23:54 杂谈群开场。→ 请脑先定：0.6.0.1「删旁白」是否也含这两处？（我倾向一起收口；我不改需求）
+3. ✅ **示例卡无文案**：`www/index.html:2090-2101`、`www/js/app.js:2474-2481`、`2485-2495` 均无「还没接上模型」类小字。脑拟的小字可再议。
+
+另两点先议：① 缓存命中滑窗的修法（按批裁 / 固定摘要锚）同意先另开工单，请脑先出工单草案再动手；② 截图里的「>」是模型自己写的 markdown 引用，原文不在库，等用户给原句再定。
+本轮无产品代码改动，只追加本 log。
+

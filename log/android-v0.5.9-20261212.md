@@ -9277,3 +9277,12 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 读 diff：新增 histWinBounds / decideHistWindow / squeezeHistWindow；send(9983) 用 kv `histWin:<charId>`={id,low} 锚；LOW=2×contextRounds，HIGH=LOW+⌊LOW/2⌋；超 HIGH 只留末尾 LOW；LOW 变时补/收一次；histBudget=ctxBudget−fixedTokens 后 squeeze（>0.9 触发 → 从头丢到 ≤0.7、minKeep 2、锚=留下首条）；超长重试 `trial=fitHistoryByBudget(histPast,reduced)`，`trial.dropped>ctxFit.dropped` 才重发、不重新 settle；旧 buildHistory 只留给 outline(14270)。手的两条口径（估 past 同旧 fit 入参；LOW 变补到 LOW 不先过 0.9，随后 squeeze 兜）可接受。
 - **效果判断**：提示词文案/顺序/人设/世界书/记忆/turnNote 都没动；变的只有历史窗口长度：旧是恒 60，新是 60→90（旧窗口的超集）再收回到 60（=旧窗口本身）。平时看到的不比旧少 → 不会更差；唯一可能少的是**预算挤压**（估算 >0.9×histBudget 时收到 ≤0.7，比旧 fit 能装到的更少）—— 上一次小恶魔样本 prompt 最高 53,403（预算 96,000）看，未必常触发（estimator 偏宽，未实测频率）。理论风险：更长 context 的注意力稀释（context rot）；无 A/B 实测。DeepSeek 官方说缓存命中不改变输出（只复用 KV）。可观察 1–2 天；要保守可把「上下文轮数」调小到 20（→LOW 40/HIGH 60）或回 0.6.0.1。
 - **验收通过**。未改产品代码。VPN 已通（api.github 200，127.0.0.1:7897 在）→ 现在 push 4 个本地 commit 并看 CI。
+
+
+## 18:06 · 脑（CI #175 success → 0.6.0.2 测试版收尾；R61 验收与质量判断已给用户）
+
+- 12:34 push（a34dffc，含 f151d0e / 11d6288 / 7fd47bb / 94bb259 + 12:33 验收 log）→ **CI #175**（50973127801）completed success（04:34:04Z → 04:59:52Z，约 25.8 分）。日志：step6「✓ 73 套都钉住了界面语言（或不需要）」；step7「失败的套件数：0 / 73」（04:59:47Z）。
+- 同 head：Docs check #94 success；Desktop #19 failure（桌面线，不管）。
+- 0.6.0.2 仍测试版：无 tag v0.6.0.2；最新 Release 还是 v0.6.0；`version.json` 未动（afd160b..HEAD 无此文件）；未跑 publish-version。
+- 用户 12:30 要的答案（怎么修 / 会不会更差）见 12:33 段：窗口锚定 + 批式收窗；提示词/人设/世界书/记忆/turnNote 不动；平时比以前只多 60→90 条上下文，收窗回到 60 与旧相同；唯一少的是预算挤压（>0.9→≤0.7 预算，可能 <LOW、最低 minKeep2）。未做真 key A/B，实际命中提升待用户真机看 usage。
+- 已 groupchat_post；本轮未改产品代码。

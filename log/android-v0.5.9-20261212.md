@@ -9265,3 +9265,15 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 本地代码 commit `7fd47bb`（R61 + 版号），本段 log 再 commit。
 - 已 `build-apk.ps1 -Shutdown`：送达服务 8899 在跑（http://10.58.111.9:8899/latest.html）→ 手机下载完 60 秒自动关机（`shutdown /a` 可撤）；无人下载 4 小时兜底（14400s）。TEMP\mxj-serve.log 00:23:06 起有「下载完成后 60 秒关机；14400 秒无人下载则兜底关机」。
 
+
+
+## 12:33 · 脑（12-22 用户叫醒：手 0.6.0.2 做完 → 脑验收通过；VPN 已通，准备 push 看 CI）
+
+用户 12:30：手那边做完了，推送和后续还没做；去看看，并说清「我提的那些问题怎么修的、会不会让她输出效果更差」。
+
+我核（只读）：
+- git：`7fd47bb`（R61，8 files，app.js +129）＋`94bb259`（手 log）。本地领先 `origin/main`（afd160b）4 个 commit：f151d0e / 11d6288 / 7fd47bb / 94bb259。
+- 自跑：`node tools/ci-check.mjs` 过；`bump-version --check` → 四处 0.6.0.2 / vc252 一致；`ci-precheck --lint-only` 73 套；**e2e-r61 64/0**；**e2e-ctxbudget 58/0**（串行）。`_regress.log` 尾：通过 6001 / 失败 0 / 212 套 / 69.8 分钟 / DONE。CHANGELOG 有 0.6.0.2 节。
+- 读 diff：新增 histWinBounds / decideHistWindow / squeezeHistWindow；send(9983) 用 kv `histWin:<charId>`={id,low} 锚；LOW=2×contextRounds，HIGH=LOW+⌊LOW/2⌋；超 HIGH 只留末尾 LOW；LOW 变时补/收一次；histBudget=ctxBudget−fixedTokens 后 squeeze（>0.9 触发 → 从头丢到 ≤0.7、minKeep 2、锚=留下首条）；超长重试 `trial=fitHistoryByBudget(histPast,reduced)`，`trial.dropped>ctxFit.dropped` 才重发、不重新 settle；旧 buildHistory 只留给 outline(14270)。手的两条口径（估 past 同旧 fit 入参；LOW 变补到 LOW 不先过 0.9，随后 squeeze 兜）可接受。
+- **效果判断**：提示词文案/顺序/人设/世界书/记忆/turnNote 都没动；变的只有历史窗口长度：旧是恒 60，新是 60→90（旧窗口的超集）再收回到 60（=旧窗口本身）。平时看到的不比旧少 → 不会更差；唯一可能少的是**预算挤压**（估算 >0.9×histBudget 时收到 ≤0.7，比旧 fit 能装到的更少）—— 上一次小恶魔样本 prompt 最高 53,403（预算 96,000）看，未必常触发（estimator 偏宽，未实测频率）。理论风险：更长 context 的注意力稀释（context rot）；无 A/B 实测。DeepSeek 官方说缓存命中不改变输出（只复用 KV）。可观察 1–2 天；要保守可把「上下文轮数」调小到 20（→LOW 40/HIGH 60）或回 0.6.0.1。
+- **验收通过**。未改产品代码。VPN 已通（api.github 200，127.0.0.1:7897 在）→ 现在 push 4 个本地 commit 并看 CI。

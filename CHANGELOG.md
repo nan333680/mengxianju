@@ -5,6 +5,19 @@
 本地迭代用四段（`0.3.0` → `0.3.0.1` → …），**不上传**，只在本地并排留着对比；攒够了再打个三段版发出去。
 每一版对应的 versionCode 写在各节标题上；历史版本见发布页。
 
+### 0.6.0.3（versionCode 253）
+
+<!-- release-notes -->
+0.6.0.3 把分支做成平行宇宙：从某条消息分叉以后，世界书、长期记忆、剧情时间、心态、伏笔、剧情卡这些跟她有关的状态各自继承当时那一份，之后两条线互不影响；世界书的读、开、关、改也只在当前这条支上生效。
+「换一个版本」不再把文本塞进同一条消息：它会生成一条同父的兄弟回复，旧版本留在旧线上；旧数据的「‹1/3›」切换只读保留。
+长期记忆分「已启用 / 非启用」两组折叠；非启用的「已删除」可以再彻底删一次（不可恢复）。
+长期记忆只调相关：钉住的与少量未完成的常驻，其余要撞到触发词或相关分过门才进；「突然想起来」先停。
+<!-- /release-notes -->
+
+一句话：**分支＝平行宇宙（世界书/记忆/时钟都跟线）＋换版本＝兄弟支＋长期记忆只调相关、两组折叠、可彻底删。**
+
+> 回滚口径（R62 · 0.6.0.3 测试版）：本地测试版（未 tag、未发 Release、version.json 未动）。改动：新增 www/js/linestate.js（线级状态快照 lsRec:<cid>:<anchor>：base + 条目级 diff，跟线 kv / memories / scenes + wbSnap）；app.js 接 send 记快照、gotoBranch / rewind / regenAsVariant 恢复；世界书读走 wbSnap，solo 编辑读写快照；mempick.js 加相关门（MEM_GATE_SEM=0.02、MEM_GATE_OPEN_MAX=3；pinned / open / keys / sem；轻链接只同 key 且过门；突然想起来停）；memory.js 加 keys；长期记忆 UI 两组折叠 + 彻底删除；换版本=同父兄弟支（旧 variants 只读）；i18n/CSS 新文案；e2e-r62。
+
 ### 0.6.0.2（versionCode 252）
 
 <!-- release-notes -->

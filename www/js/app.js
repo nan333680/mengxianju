@@ -98,7 +98,7 @@ import { BACKUP_KV_PREFIXES, isBackupKey, keepAvatar } from './kvscope.js';
 // api.js 不 import 业务模块，这里把记账函数注入进去（见 api.js 的 setUsageSink）。
 import { beginCall, endCall, setAttempts, readUsage, aggregateUsage, flushUsage, usageDayKey, USAGE_KINDS, USAGE_KEEP_DAYS, USAGE_UNKNOWN, USAGE_PREFIX } from './usage.js';
 // v0.6.0.3 线级状态快照（平行宇宙）：跟线的 kv / memories / scenes 按消息锚点记 diff。
-import { lsRecordAt, lsRecordLeaf, lsRestoreIfAny, lsBaselineIfMissing, lsLoad } from './linestate.js';
+import { lsRecordAt, lsRecordLeaf, lsRestoreIfAny, lsBaselineIfMissing, lsLoad, setLineStateWorldbookProvider } from './linestate.js';
 
 // 语义复读判定线（0.5.3.6）：bge-small 余弦 >= 0.92 基本等于「同一件事又说一遍」。
 // 和 prose.js 里按字数重合的 REPEAT_WARN 是两套阈值，两个角标可以同时出现在一条消息上。
@@ -6277,6 +6277,55 @@ function wbEffectiveIds(charId) {
   return [charId].concat(groupMembers(c).map(m => m.id));
 }
 
+// v0.6.0.3（R62）· 世界书「支内生效快照」
+//   fork 时把该角色当时的生效条目集（组内 + 单独）冻结成 wbSnap:<charId> = [{title, entries}]；
+//   之后世界书读 / 改 / 开关都只改这份快照，不回写 wbGroups / wbSolo（原组书在支内是只读基底）。
+//   没有快照 → 老数据/老行为（读 wbGroups / wbSolo）。
+async function wbSnapBuild(charId) {
+  const out = [];
+  const ids = wbEffectiveIds(charId);
+  try {
+    const groups = await wb.groups();
+    for (const g of groups) {
+      if (ids.some(id => (g.members || []).includes(id))) {
+        out.push({ title: g.name || '角色组', entries: (g.entries || []).slice() });
+      }
+    }
+  } catch (e) { /* 读不到就当没有 */ }
+  for (const id of ids) {
+    try {
+      const solo = await wb.solo(id);
+      if (solo) out.push({ title: '单独设定', entries: (solo.entries || []).slice() });
+    } catch (e) { /* 同上 */ }
+  }
+  return out;
+}
+
+/** 取支内快照（没有 → null）。 */
+async function wbSnapGet(charId) {
+  try {
+    const s = await kv.get('wbSnap:' + charId, null);
+    return Array.isArray(s) ? s : null;
+  } catch { return null; }
+}
+
+/** 没有就按当下生效条目建一份（0.6.0.3 第一轮 / 旧支第一次继续）。 */
+async function wbSnapEnsure(charId) {
+  if (!charId) return null;
+  try {
+    const cur = await kv.get('wbSnap:' + charId, null);
+    if (Array.isArray(cur)) return cur;
+  } catch { /* 继续建 */ }
+  try {
+    const snap = await wbSnapBuild(charId);
+    await kv.set('wbSnap:' + charId, snap);
+    return snap;
+  } catch { return null; }
+}
+
+// 线级快照每一次 lineStateNow 都确保 wbSnap 在（没有就建）→ 进 base/diff。
+setLineStateWorldbookProvider(wbSnapEnsure);
+
 async function worldbookHits(charId, recentText) {
   if (S.worldbookOn === false) {
     // ⚠️ 关掉总开关时要【清空滞回缓存】（v1.21.24 修）：
@@ -6337,20 +6386,27 @@ async function worldbookHits(charId, recentText) {
       }
     }
   };
-  const ids = wbEffectiveIds(charId);
-  // 1) 角色组：只要它在组里，该组的条目就生效；不在任何组则不参与
-  try {
-    const groups = await wb.groups();
-    for (const g of groups) {
-      if (ids.some(id => (g.members || []).includes(id))) push(g.entries, g.name || '角色组');
-    }
-  } catch (e) { /* 读不到就当没有，别让聊天崩 */ }
-  // 2) 单独角色：和全局平行，互不影响（群聊时是"每个成员各来一份"）
-  for (const id of ids) {
+  // v0.6.0.3：先看支内生效快照（wbSnap:<cid>，fork 时冻结）。有 → 只读快照；
+  // 没有 → 老路（读 wbGroups / wbSolo）。两路 push 语义一样。
+  const _wbSnap = await wbSnapGet(charId);
+  if (_wbSnap) {
+    for (const _s of _wbSnap) push(_s.entries, _s.title);
+  } else {
+    const ids = wbEffectiveIds(charId);
+    // 1) 角色组：只要它在组里，该组的条目就生效；不在任何组则不参与
     try {
-      const solo = await wb.solo(id);
-      if (solo) push(solo.entries, '单独设定');
-    } catch (e) { /* 同上 */ }
+      const groups = await wb.groups();
+      for (const g of groups) {
+        if (ids.some(id => (g.members || []).includes(id))) push(g.entries, g.name || '角色组');
+      }
+    } catch (e) { /* 读不到就当没有，别让聊天崩 */ }
+    // 2) 单独角色：和全局平行，互不影响（群聊时是"每个成员各来一份"）
+    for (const id of ids) {
+      try {
+        const solo = await wb.solo(id);
+        if (solo) push(solo.entries, '单独设定');
+      } catch (e) { /* 同上 */ }
+    }
   }
   // —— 滞回（v1.20.20）：本轮命中的续期，上一轮留下还没过期的接着带上 ——
   // 没有它时，用户说 6 个字还是 20 个字就能让边界条目进进出出，
@@ -6436,18 +6492,23 @@ async function worldbookConst(charId) {
   };
   // 顺序必须稳定（组顺序 → 组内顺序 → 单独角色），否则前缀每轮都在变。
   // 群聊同理：群在前、成员按 memberIds 顺序在后（见 wbEffectiveIds）。
-  const ids = wbEffectiveIds(charId);
-  try {
-    const groups = await wb.groups();
-    for (const g of groups) {
-      if (ids.some(id => (g.members || []).includes(id))) take(g.entries, g.name || '角色组');
-    }
-  } catch (e) { /* 读不到就当没有，别让聊天崩 */ }
-  for (const id of ids) {
+  const _wbSnap = await wbSnapGet(charId);
+  if (_wbSnap) {
+    for (const _s of _wbSnap) take(_s.entries, _s.title);
+  } else {
+    const ids = wbEffectiveIds(charId);
     try {
-      const solo = await wb.solo(id);
-      if (solo) take(solo.entries, '单独设定');
-    } catch (e) { /* 同上 */ }
+      const groups = await wb.groups();
+      for (const g of groups) {
+        if (ids.some(id => (g.members || []).includes(id))) take(g.entries, g.name || '角色组');
+      }
+    } catch (e) { /* 读不到就当没有，别让聊天崩 */ }
+    for (const id of ids) {
+      try {
+        const solo = await wb.solo(id);
+        if (solo) take(solo.entries, '单独设定');
+      } catch (e) { /* 同上 */ }
+    }
   }
   return out;
 }
@@ -6487,13 +6548,18 @@ async function worldbookSceneHits(charId, text) {
       out.push({ title: e.title || title, content: e.content, key });
     }
   };
-  const ids = wbEffectiveIds(charId);
-  try {
-    const groups = await wb.groups();
-    for (const g of groups) if (ids.some(id => (g.members || []).includes(id))) scan(g.entries, g.name || '角色组');
-  } catch (e) { /* 读不到就当没有 */ }
-  for (const id of ids) {
-    try { const solo = await wb.solo(id); if (solo) scan(solo.entries, '单独设定'); } catch (e) { /* 同上 */ }
+  const _wbSnap = await wbSnapGet(charId);
+  if (_wbSnap) {
+    for (const _s of _wbSnap) scan(_s.entries, _s.title);
+  } else {
+    const ids = wbEffectiveIds(charId);
+    try {
+      const groups = await wb.groups();
+      for (const g of groups) if (ids.some(id => (g.members || []).includes(id))) scan(g.entries, g.name || '角色组');
+    } catch (e) { /* 读不到就当没有 */ }
+    for (const id of ids) {
+      try { const solo = await wb.solo(id); if (solo) scan(solo.entries, '单独设定'); } catch (e) { /* 同上 */ }
+    }
   }
   return out;
 }
@@ -7476,6 +7542,9 @@ async function wbLoadEntries(ctx) {
     const g = await wb.group(ctx.id);
     return g ? (g.entries || []) : [];
   }
+  // v0.6.0.3：solo 的读走支内生效快照（wbSnap:<cid>，fork 后各支独立）。
+  const snap = await wbSnapGet(ctx.id);
+  if (snap) return snap.flatMap(s => (s.entries || []));
   const s = await wb.solo(ctx.id);
   return s ? (s.entries || []) : [];
 }
@@ -7486,6 +7555,12 @@ async function wbSaveEntries(ctx, entries) {
     if (!g) return;
     await wb.putGroup({ ...g, entries });
   } else {
+    // v0.6.0.3：改的只是【这一支】的生效快照，不回写 wbSolo。
+    const snap = await wbSnapGet(ctx.id);
+    if (snap) {
+      await kv.set('wbSnap:' + ctx.id, [{ title: '本支世界书', entries }]);
+      return;
+    }
     const s = await wb.solo(ctx.id);
     await wb.putSolo({ id: s ? s.id : uid(), charId: ctx.id, entries });
   }
@@ -8028,9 +8103,7 @@ function bindPresetActions(data, box) {
     if (!curCharId || !curChar) { toast('先在角色列表里选一个角色'); return; }
     const content = String(q.content == null ? '' : q.content).trim();
     if (!content) { toast('这一段是空的'); return; }
-    const s = await wb.solo(curCharId);
-    const cur = s ? (s.entries || []) : [];
-    await wb.putSolo({ id: s ? s.id : uid(), charId: curCharId, entries: cur.concat([{
+    const newEntry = {
       id: uid(),
       title: String(q.name || q.identifier || '预设片段').slice(0, 120),
       keys: [],
@@ -8039,7 +8112,17 @@ function bindPresetActions(data, box) {
       pos: 'always',
       on: true,
       content: content.slice(0, 20000),
-    }]) });
+    };
+    const snap = await wbSnapGet(curCharId);
+    if (snap) {
+      // v0.6.0.3：有支内快照 → 只往这份快照加，不回写 wbSolo。
+      const flat = snap.flatMap(b => (b.entries || []));
+      await kv.set('wbSnap:' + curCharId, [{ title: '本支世界书', entries: flat.concat([newEntry]) }]);
+    } else {
+      const s = await wb.solo(curCharId);
+      const cur = s ? (s.entries || []) : [];
+      await wb.putSolo({ id: s ? s.id : uid(), charId: curCharId, entries: cur.concat([newEntry]) });
+    }
     if (_wbCtx && _wbCtx.kind === 'solo' && _wbCtx.id === curCharId) await renderWbEntries();
     await refreshWbSubs().catch(() => {});
     toast('已加成「' + (curChar.name || '她') + '」的世界书条目（一直生效）。在「世界书 → 单独角色」里能看到', 5200);
@@ -25550,7 +25633,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.6.0.2';
+const WEB_VERSION_FALLBACK = '0.6.0.3';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

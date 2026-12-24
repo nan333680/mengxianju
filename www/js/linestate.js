@@ -12,7 +12,7 @@
 //    memories / scenes 按 id 条目级 set/del。
 import { kv, mem, msgs, scenes } from './db.js';
 
-const LINE_KV_PREFIXES = ['threads:', 'arc:', 'reflect:', 'histWin:', 'greeted:', 'hard:', 'proactive:',
+const LINE_KV_PREFIXES = ['threads:', 'arc:', 'reflect:', 'histWin:', 'greeted:', 'hard:', 'proactive:', 'wbSnap:',
   'memRolling:', 'memSummed:', 'memSumAt:', 'memDedupeAt:', 'memNeedTidy:', 'memDeleted:',
   'memArchiveAt:', 'memArchiveLastAt:', 'memTidyBackup:', 'memZeroRetry:', 'memDedupeTooFew:', 'memDedupeTooDraft:'];
 
@@ -27,8 +27,14 @@ export function isLineKvKey(k, cid) {
 
 const recKey = (cid, anchor) => 'lsRec:' + cid + ':' + anchor;
 
+// v0.6.0.3：世界书支内快照（wbSnap:<cid>）由 app.js 提供；每次 lineStateNow 先确保它在。
+let _wbProvider = null;
+export function setLineStateWorldbookProvider(fn) { _wbProvider = fn; }
+
 /** 现在的线级状态（完整 LS）。 */
 export async function lineStateNow(cid) {
+  // 先确保 wbSnap 在（没有就按当下生效条目建一份）——否则 LS 里没有它、切支也没得恢复。
+  if (_wbProvider) { try { await _wbProvider(cid); } catch { /* 建不出 → 老路 */ } }
   const kvv = {};
   try { for (const e of await kv.entries()) if (e && isLineKvKey(e.k, cid)) kvv[e.k] = e.v; } catch { /* 空 */ }
   const memm = {};

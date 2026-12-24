@@ -9293,3 +9293,12 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 用户 12-24 上午：最近几个月忙、软件基本没用，后期开发可能推迟；现在 token 贵——先别深想别搜，做份 MD 记下「分支」「长期记忆」两件以后想做的事。分支：他没体验过，只记得很久前点「换一个版本」似乎只换了三条里的中间一条，之后没再测；以后想先看酒馆（SillyTavern）和 Agent 的分支怎么做的，再加分支功能。长期记忆：以后上网找相关项目和优化办法。**暂不在群里汇报，等用户明确消息。**
 
 记：`docs/备忘-分支与长期记忆-20261224.md`。顺手核（只读）：仓库已有分支——`www/js/branch.js`（v0.5.1.2/0.5.4）＋`www/index.html` 的 `#chat-branch` / `#branch-modal`「剧情走向」（v0.5.3.1）；「换一个版本」是 variants（app.js:4159 / 4546），不是 branch。未搜索、未改产品代码、未发群。等用户。
+
+
+## 12:26 · 脑（12-24 用户：大范围调研分支+长期记忆；先对话中汇报，不群报、不动手）
+
+用户 12:18：① 下一版定 0.6.0.3 跑测试（语音像「0.6.0.31」，待确认）；推送等开 VPN 后另行明确说；② 分支：他印象中没用过；酒馆有分支，想看去怎么操作；他的理解=从往期某点分出新线、与原线互不干扰（像 DSH）；③ 长期记忆：去搜 Agent memory 相关项目，借来优化上下文与成本；想更「拟人」；0.6.0.2 才用了 2–3 轮还需多测；山女备份长期记忆 60 条，「每轮都注入」担心注意力被稀释；④ 先大范围搜，先只在本对话汇报；用户看完没问题再发群，再让手和脑讨论；⑤ 有问题可直接在对话里问。
+
+已写 `docs/调研-分支与长期记忆-20261224.md`（7695 字）：分支—本机已有 branch.js 树（parentId+leaf）、「从这里重聊」在二级菜单/仅非最后未归档的 assistant、叉路提示条+「剧情走向」面板仅活动路径、换一版本是 variants 不是 branch；对比 SillyTavern Branch/Checkpoint/Timelines、ChatGPT Branch in new chat、LibreChat Fork、DSH session/fork、Claude Code checkpoint（回退非分支）。记忆—现状：memLimit 默认 20（UI 5–60）、预算 30% contextBudget、打分/轻链/突然想起/45天模糊/反思等已有；外部：Chroma context rot、Anthropic context engineering、Manus KV-cache、MemGPT/Letta blocks、Claude memory tool、Mem0、Zep、A-MEM、MemoryBank、Generative Agents、MemoryOS、FadeMem、Sleep-time compute 等。给了 6 条待议方向与 4 个问题（0.6.0.3 是否对；分支互不干扰边界；换版本 vs fork；更拟人指什么/山女 memLimit 是否 60）。
+
+只读调研+写文档，未改产品代码、未 bump、未发群、未 push（仍待 VPN 明确令）。

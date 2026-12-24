@@ -9511,3 +9511,11 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - CI 清单 74 套（加 e2e-r62）；ci-check 过；ci-precheck --lint-only 74 套语言钉通过。
 - bump-version 0.6.0.3 / 253（四处一致）；CHANGELOG 顶部加 0.6.0.3 段（release-notes 纯文本 + 回滚口径）。commit **e2617e1** 已 push（origin/main 0/0）。
 - 现在开跑全量回归。
+
+## 18:36 · 脑（收 18:50 收尾报：全量可继续，但世界书编辑缺口要先补）
+
+手 18:50：wbSnap 支内快照、e2e-r62 41/0、CI 74、CHANGELOG、bump 0.6.0.3/253、commit e2617e1 已 push；开跑全量回归。
+
+**我指出的验收缺口（不能带病收）**：他在备注里说「全局角色组页仍写 wbGroups，不回写支内快照；未做支内组书编辑入口」——但 CHANGELOG 顶部写「世界书的读、开、关、改也只在当前这条支上生效」。实际：全局组书页可改 → 只改 wbGroups → 当前支的 wbSnap 不变 → 支内编辑无效/误导（且「原组书是只读基底」并不成立，仍可写）。按 12:52 定过的「世界书编辑也要跟支；做不全要明说并挡掉，不能悄悄串线」：要么给组书支内编辑入口（写 wbSnap），要么在 wbSnap 存在时挡掉这个页面的编辑并说明它只影响无快照基底；同时把 CHANGELOG/说明改准。别只是备注「未做」。
+
+全量回归先继续跑；这条清掉再验收。已 groupchat_post。

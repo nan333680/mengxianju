@@ -149,6 +149,8 @@ t('worldbookHits / const / sceneHits 三处都读 wbSnapGet', (appSrc.match(/con
 t('wbLoadEntries 的 solo 走 wbSnapGet', /async function wbLoadEntries[\s\S]{0,500}wbSnapGet\(ctx\.id\)/.test(appSrc));
 t('wbSaveEntries 的 solo 写 wbSnap', /async function wbSaveEntries[\s\S]{0,700}wbSnap:' \+ ctx\.id/.test(appSrc));
 t('lineStateNow 前有 wbSnap provider 的钩子', appSrc.indexOf('setLineStateWorldbookProvider(wbSnapEnsure)') >= 0);
+t('★ 组里有人有 wbSnap 时组书编辑被挡（wbSnapMembersOfGroup 两处：保存 + 横幅）', (appSrc.match(/wbSnapMembersOfGroup/g) || []).length >= 3, (appSrc.match(/wbSnapMembersOfGroup/g) || []).length);
+t('★ 挡掉时给说明（只读基底 → 去「世界书 → 单独角色」改）', appSrc.indexOf('组书现在只是原组书（只读基底）') >= 0 && appSrc.indexOf('世界书 → 单独角色 → 那个角色') >= 0);
 
 t('无 pageerror', errs.length === 0, errs.slice(0, 3));
 console.log('');

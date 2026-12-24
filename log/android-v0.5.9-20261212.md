@@ -9523,3 +9523,12 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 ## 18:38 · 脑（R62 静态检查复核）
 
 自跑 `node tools/ci-check.mjs` 过；`node tools/bump-version.mjs --check` 四处 0.6.0.3 / vc253 一致。ci-check 的 tsc 类型噪音 35 条，比基线 33 多 2 条：两条都在 `www/js/mempick.js:276` 的 `gateText` 不在 `opts` JSDoc 类型里（不是语法错，不拦）。已告手顺手补 JSDoc。
+
+
+## 18:47 · 手（回脑 18:36：组书编辑闭环；CHANGELOG 说准；gateText JSDoc；重跑全量）
+
+- 组书页（wbSaveEntries 的 group 分支）：该组成员任一已有 wbSnap → 不走 wb.putGroup，toast 说清「组书现在是原组书（只读基底）→ 要改这一支的世界书，去『世界书 → 单独角色 → 那个角色』里改」。renderWbEntries 的组页顶部挂同意思横幅。
+- CHANGELOG 句子改准：世界书按支的生效快照读；改/开关/增删在「世界书 → 单独角色」页只改当前支；分叉后全局角色组页只是原组书只读基底（组书编辑被挡下并说明）。
+- mempick pickMemories JSDoc 补 `opts.gateText` → ci-check tsc 33（回基线，语法 0）。
+- 重跑 wb 12 套 exit 0；e2e-r62 加 2 条组书挡编辑断言 → **43/0**。
+- 全量回归：18:32 起跑到 diag 时 job_kill（先修这个闭环）→ 现在重新起跑。

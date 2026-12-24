@@ -182,6 +182,7 @@ function recency(m) {
  * @param {(t: string) => number} [opts.estimate] 自定义 token 估算
  * @param {string} [opts.userText] 他这一轮说的原话（记忆经历化，打分要用：
  *   不传就只有情绪/未完成/新近/关系四项，等于回到"固定顺序 + 情绪"的旧行为）
+ * @param {string} [opts.gateText] 相关门撞触发词用的文本（默认 = opts.userText）
  * @param {boolean} [opts.forScene] 这次是给【小说】挑（v0.5.2.5）：
  *   scope='scene' 的记忆只有它自己那一场才进；kind 顺序也换成场景那套。
  * @param {string} [opts.sceneId] 当前这一场的 id（配 forScene 用）

@@ -6323,6 +6323,15 @@ async function wbSnapEnsure(charId) {
   } catch { return null; }
 }
 
+// 组内哪些成员已经有支内快照（wbSnap）。组书页据此判断「原组书是只读基底」→ 挡掉组书编辑并说明。
+async function wbSnapMembersOfGroup(g) {
+  const out = [];
+  for (const id of ((g && g.members) || [])) {
+    if (await wbSnapGet(id)) out.push(id);
+  }
+  return out;
+}
+
 // 线级快照每一次 lineStateNow 都确保 wbSnap 在（没有就建）→ 进 base/diff。
 setLineStateWorldbookProvider(wbSnapEnsure);
 
@@ -7553,6 +7562,14 @@ async function wbSaveEntries(ctx, entries) {
   if (ctx.kind === 'group') {
     const g = await wb.group(ctx.id);
     if (!g) return;
+    // v0.6.0.3：组书是「原组书」只读基底。组里只要有人已经有支内快照（wbSnap），
+    // 从这里改 wbGroups 不会影响那支的读 → 挡掉并说清去哪儿改。
+    const blocked = await wbSnapMembersOfGroup(g);
+    if (blocked.length) {
+      const nm = blocked.map(id => (allChars.find(x => x.id === id) || {}).name || '某角色').slice(0, 3).join('、');
+      toast('这个组里有角色已经分了支（' + nm + '）。组书现在只是原组书（只读基底）—— 要改这一支的世界书，请去「世界书 → 单独角色 → 那个角色」里改。', 5200);
+      return;
+    }
     await wb.putGroup({ ...g, entries });
   } else {
     // v0.6.0.3：改的只是【这一支】的生效快照，不回写 wbSolo。
@@ -8234,7 +8251,19 @@ async function renderWbEntries(ctx) {
     ? '<div class="wb-review-bar">有 <b>' + nReview + '</b> 条从酒馆导入的条目<b>还没确认，现在不生效</b>。'
       + '<br>逐条处理：能看懂触发条件的点进卡片改；本来就不看触发词的点「一直生效」；用不上的点「丢弃」。</div>'
     : '';
-  target.innerHTML = bar + entries.map((e, i) => {
+  // v0.6.0.3：组里有人已分叉 → 这页只是原组书（只读基底）；组书编辑会被挡掉并给出提示。
+  let _grpBanner = '';
+  if (C.kind === 'group') {
+    try {
+      const _g = await wb.group(C.id);
+      const _bl = await wbSnapMembersOfGroup(_g);
+      if (_bl.length) {
+        _grpBanner = '<div class="hint-text">这个组里有角色已经分了支（' + esc(_bl.slice(0, 3).map(id => (allChars.find(x => x.id === id) || {}).name || '某角色').join('、'))
+          + '）。组书现在是原组书（只读基底），这里的改 / 开关 / 增删不会生效 —— 改这条支的世界书请去「世界书 → 单独角色 → 那个角色」。</div>';
+      }
+    } catch { /* 读不到就不挂横幅 */ }
+  }
+  target.innerHTML = _grpBanner + bar + entries.map((e, i) => {
     const keys = (e.keys || []).map(k => '<span class="wi-key">' + esc(k) + '</span>').join('');
     const rev = e.needsReview === true;
     // data-wb-id 是给「从搜索结果跳过来」定位用的（v0.5.6.3）：

@@ -5117,7 +5117,10 @@ async function regenAsVariant(m, keepPrefix) {
   await renderMessages();
   renderClock();
   toast('另开一条线' + timeBack + '…旧版本还在，长按可以切回去', 3600);
-  send({ noUserMsg: true });
+  // keepPrefix 是「从这段起重写」传进来的保留段：仍走同一入口（0.6.0.3 换版本=兄弟支）。
+  // 群聊：换版本仍然由刚才说话的那个人说（同 v0.4.0 的 sameSpeaker 口径）。
+  const sameSpk = isGroup(curChar) ? await lastSpeakerCharId(curCharId) : '';
+  send({ noUserMsg: true, keepPrefix: keepPrefix || '', sameSpeaker: sameSpk });
 }
 
 /** 正在选段的那一条（v0.5.4.6）。null = 不在分段模式。 */
@@ -11861,6 +11864,8 @@ function parseMemJson(s) {
       text: String(x.text).trim(),
       kind,
       key,
+      // v0.6.0.3：模型给的触发词也要过这一关（原先漏了 → keys 永远落不了库）。
+      keys: memoryKeys(x.keys),
       subject,
       scope,
       quote,

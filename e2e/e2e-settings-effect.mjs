@@ -101,12 +101,12 @@ await page.evaluate(async (id) => {
     appearance: '', appearanceOn: true, splitMessages: false, hesitation: true, longMemory: true,
     kaomojiFreq: 0.15, kaomojiStyle: 'jp-soft', emojiFreq: 0.1, contextRounds: 20 });
   // 一条记忆：用来验 longMemory 开关
-  await put('memories', { id: 'm1', charId: id, text: '他喜欢喝咖啡', ts: Date.now() });
+  await put('memories', { id: 'm1', charId: id, text: '他喜欢喝咖啡', ts: Date.now(), keys: ['在吗'] });
   // v0.5.7.8：「没说出口的」是另一类 —— 注入时要单独一截。
   // 这句特意跟提示词里那个例子（「（没说）我知道你其实不想走…」）零重叠：
   // 用一句处处唯一的文本断言「剥干净了」，红了就能直接指认是这条记忆；
   // 换成一个到处都有的短语，失败信息就分不清是剥离没生效、还是别处也带着它。
-  await put('memories', { id: 'm2', charId: id, text: '（没说）那晚我其实一直在等你先开口', ts: Date.now() });
+  await put('memories', { id: 'm2', charId: id, text: '（没说）那晚我其实一直在等你先开口', ts: Date.now(), keys: ['在吗'] });
   db.close();
 }, CHAR_ID);
 await enterChat();

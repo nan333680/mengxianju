@@ -9532,3 +9532,16 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - mempick pickMemories JSDoc 补 `opts.gateText` → ci-check tsc 33（回基线，语法 0）。
 - 重跑 wb 12 套 exit 0；e2e-r62 加 2 条组书挡编辑断言 → **43/0**。
 - 全量回归：18:32 起跑到 diag 时 job_kill（先修这个闭环）→ 现在重新起跑。
+
+
+## 20:09 · 手（全量 6014/22：6 套红 → 逐条查证修完，复跑全绿；再起全量）
+
+全量：通过 6014 / 失败 22 / 213 套 / 71.3 分。6 套红 + 根因：
+- e2e-group2 3：4b 还是旧 variants 断言；且群聊换版本后 speaker 由 gb 变 gc —— regenAsVariant 没带 sameSpeaker。→ 代码补 `sameSpeaker: lastSpeakerCharId()`；测试 4b 改兄弟支断言。
+- e2e-groupmem 8：keys 没落库 —— parseMemJson 的返回对象白名单没有 keys（memRecFromItem 等了也白等）。→ parseMemJson 加 `keys: memoryKeys(x.keys)`；seed 的 MEM_JSON 两条加 keys:['说']、gsolo1 ['在吗']、old1 ['说']。
+- e2e-posev2var：旧 variants 断言 → 重写成兄弟支的 poseAfter 验收（22/0）。
+- e2e-segrewrite 5：换版本函数改写后把 keepPrefix 丢了。→ send 带 keepPrefix；尾断言改兄弟支。
+- e2e-settings-effect 4：两条 seed 记忆加 keys:['在吗']。
+- e2e-stworldbook 1：快照后全局组书页被挡 → 第 3 节改走「世界书→单独角色→阿紫」的支内快照编辑（它验的『一直生效』效果不变）。
+复跑：group2 36/0、groupmem 24/0、posev2var 22/0、segrewrite 15/0、settings-effect 52/0、stworldbook 45/0。
+接下来：再跑一遍全量（上次全量之后又改了代码）。

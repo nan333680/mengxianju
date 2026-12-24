@@ -120,43 +120,57 @@ const P1 = m1 && m1.poseAfter;
 t('第 1 版有 poseAfter', !!P1, P1);
 t('第 1 版 poseAfterHash 对', !!(m1 && m1.poseAfterHash === pHash(m1.content)), m1 && m1.poseAfterHash);
 
-console.log('=== 2. 长按 → 换一个版本 → 合并成 2 版 ===');
+console.log('=== 2. 长按 → 换一个版本 → 同父兄弟支（第 2 版） ===');
 await page.evaluate(() => { const el = [...document.querySelectorAll('#messages .msg.ai')].pop(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
 await sleep(500);
 const menu = await page.evaluate(() => [...document.querySelectorAll('.msg-menu button')].map(b => b.textContent.trim()));
 t('菜单里有「换一个版本」', menu.includes('换一个版本'), menu);
 await page.evaluate(() => { const b = [...document.querySelectorAll('.msg-menu button')].find(x => x.textContent.trim() === '换一个版本'); b.click(); });
 await waitDone();
-let m2 = await waitAi(m => (m.variants || []).length === 2);
-t('现在有 2 个版本', !!(m2 && m2.variants && m2.variants.length === 2), m2 && (m2.variants || []).length);
-t('旧版 text 还在', m2 && m2.variants[0].text === '第1版回复。', m2 && m2.variants.map(v => v.text));
-t('新版 text 是第 2 版', m2 && m2.variants[1].text === '第2版回复。', m2 && m2.variants.map(v => v.text));
-// 新版 post-state 是按正文 hash 找到 slot 的（merge 时 vIdx 已从 0 变 1）
-let m3 = await waitAi(m => m.variants && m.variants.length === 2 && m.variants[1].poseAfter);
-t('★ 新版 post-state 按正文 hash 找到 slot（variants[1].poseAfter 非空）', !!(m3 && m3.variants[1].poseAfter), m3 && JSON.stringify(m3.variants.map(v => v.poseAfter ? 'yes' : 'no')));
-t('新版 poseAfterHash = 新版正文的 hash', !!(m3 && m3.variants[1].poseAfterHash === pHash('第2版回复。')), m3 && m3.variants[1].poseAfterHash);
-t('★ 旧版 poseAfter 保持原值，没被新版覆盖', !!(m3 && m3.variants[0].poseAfter === P1), m3 && m3.variants[0].poseAfter);
-t('★ 旧版 poseAfterFrom 的 id 改到合并后的 message id（不假 stale）',
-  !!(m3 && Array.isArray(m3.variants[0].poseAfterFrom) && m3.variants[0].poseAfterFrom.length === 1 && m3.variants[0].poseAfterFrom[0] === m3.id),
-  m3 && JSON.stringify(m3.variants[0].poseAfterFrom));
-t('旧版 poseAfterHash 仍是旧正文的 hash', !!(m3 && m3.variants[0].poseAfterHash === pHash('第1版回复。')));
-t('新版 / 旧版 poseAfterFrom 都是这个 message id',
-  JSON.stringify(m3.variants[1].poseAfterFrom) === JSON.stringify([m3.id]));
+let m2 = await waitAi(m => m.id !== id1 && m.parentId === m1.parentId);
+t('★ 新回复是另一条 message（同父兄弟）', !!m2 && m2.id !== id1, m2 && m2.id);
+t('★ 新回复与旧版同父（同一父消息）', !!m2 && m2.parentId === m1.parentId, m2 && m2.parentId);
+t('旧版 text 还在（旧线没删）', (await getMsg(id1)).content === '第1版回复。', (await getMsg(id1)).content);
+t('新版 text 是第 2 版', !!m2 && m2.content === '第2版回复。', m2 && m2.content);
+t('★ 不写 variants', !(m2 && Array.isArray(m2.variants) && m2.variants.length), m2 && m2.variants);
+let m3 = await waitAi(m => m.id === m2.id && m.poseAfter);
+t('★ 新版 post-state：自己的 poseAfter 非空', !!(m3 && m3.poseAfter), m3 && m3.poseAfter);
+t('新版 poseAfterHash = 新版正文的 hash', !!(m3 && m3.poseAfterHash === pHash('第2版回复。')), m3 && m3.poseAfterHash);
+t('★ 旧版 poseAfter 保持原值，没被新版覆盖', (await getMsg(id1)).poseAfter === P1, (await getMsg(id1)).poseAfter);
+t('旧版 poseAfterHash 仍是旧正文的 hash', (await getMsg(id1)).poseAfterHash === pHash('第1版回复。'));
+t('新版 poseAfterFrom 是它自己（[id]）', JSON.stringify(m3.poseAfterFrom) === JSON.stringify([m3.id]), m3 && m3.poseAfterFrom);
+t('旧版 poseAfterFrom 仍是它自己（[id1]）', JSON.stringify((await getMsg(id1)).poseAfterFrom) === JSON.stringify([id1]), (await getMsg(id1)).poseAfterFrom);
 
-console.log('=== 3. 切回第 1 版：用它这版的 poseAfter（不是 stale） ===');
-await page.evaluate(() => { const el = [...document.querySelectorAll('#messages .msg.ai')].pop(); el.querySelector('.swipe [data-sw="-1"]').click(); });
-await sleep(1200);
-let m4 = await lastAi();
-t('切回第 1 版', m4 && m4.content === '第1版回复。' && m4.vIdx === 0, m4 && m4.content);
+const leaf = async () => page.evaluate(async () => {
+  const o = indexedDB.open('ai-companion');
+  const db = await new Promise(r => { o.onsuccess = () => r(o.result); });
+  const v = await new Promise(r => { const q = db.transaction('kv').objectStore('kv').get('branch:vv2'); q.onsuccess = () => r(q.result && q.result.v); });
+  db.close(); return v;
+});
+const switchViaMenu = async (label) => {
+  await page.evaluate(() => { const el = [...document.querySelectorAll('#messages .msg.ai')].pop(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+  await sleep(500);
+  const ok = await page.evaluate((lb) => { const b = [...document.querySelectorAll('.msg-menu button')].find(x => x.textContent.includes(lb)); if (b) { b.click(); return true; } return false; }, label);
+  await sleep(1200);
+  return ok;
+};
+
+console.log('=== 3. 切回第 1 版：用它自己的 poseAfter（不是 stale） ===');
+t('现在活动叶子是第 2 版的兄弟', (await leaf()) === m2.id, await leaf());
+await switchViaMenu('切到另一个走向');
+t('切回第 1 版', (await leaf()) === id1, await leaf());
+let m4 = await getMsg(id1);
+t('第 1 版 content 对', m4 && m4.content === '第1版回复。', m4 && m4.content);
 const pv0 = await openInjById(m4.id);
 t('★ 旧版面板显示它的 poseAfter，不显示「已过期」', pv0.includes(P1) && !pv0.includes('已过期'), pv0.slice(0,240));
+
 console.log('=== 4. 切到第 2 版：用它这版的 poseAfter ===');
-await page.evaluate(() => { const el = [...document.querySelectorAll('#messages .msg.ai')].pop(); el.querySelector('.swipe [data-sw="1"]').click(); });
-await sleep(1200);
-let m5 = await lastAi();
-t('切到第 2 版', m5 && m5.content === '第2版回复。' && m5.vIdx === 1, m5 && m5.content);
+await switchViaMenu('切到另一个走向');
+t('切到第 2 版', (await leaf()) === m2.id, await leaf());
+let m5 = await getMsg(m2.id);
+t('第 2 版 content 对', m5 && m5.content === '第2版回复。', m5 && m5.content);
 const pv1 = await openInjById(m5.id);
-t('★ 第 2 版面板显示它的 poseAfter，不显示「已过期」', pv1.includes(m3.variants[1].poseAfter) && !pv1.includes('已过期'), pv1.slice(0,240));
+t('★ 第 2 版面板显示它的 poseAfter，不显示「已过期」', pv1.includes(m3.poseAfter) && !pv1.includes('已过期'), pv1.slice(0,240));
 
 console.log('');
 t('无 JS 报错', errs.length === 0, errs.join(' | '));

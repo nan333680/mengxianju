@@ -200,10 +200,16 @@ console.log('');
 console.log('=== 3. 点「一直生效」之后它才生效 ===');
 {
   await openWorldbook();
-  await page.evaluate(() => { const b = document.getElementById('btn-wb-global'); if (b) b.click(); }); await sleep(800);
-  await page.evaluate(() => { const c = document.querySelector('#wb-group-list > *'); if (c) c.click(); }); await sleep(1000);
+  // v0.6.0.3：发过消息之后已有支内世界书快照（wbSnap）。全局角色组页是「原组书只读基底」
+  // （改它会被挡住并说明）→ 要改当前支的条目，走 世界书 → 单独角色 → 阿紫（读写的都是快照）。
+  await page.evaluate(() => document.getElementById('btn-wb-solo').click()); await sleep(700);
+  await page.evaluate(() => {
+    const r = [...document.querySelectorAll('#pk-list .pick-row')].find(x => x.textContent.includes('阿紫'));
+    if (r) r.click();
+  });
+  await sleep(1000);
   const r = await page.evaluate(() => {
-    const cards = [...document.querySelectorAll('#wbe-list [data-wb-e]')];
+    const cards = [...document.querySelectorAll('#wbs-list [data-wb-e]')];
     const card = cards.find(c => (c.textContent || '').includes('没有触发词'));
     if (!card) return 'no-card';
     const b = card.querySelector('[data-rv="always"]');

@@ -169,9 +169,9 @@ msgs = await aiMessages();
 spk = msgs.filter(m => m.role === 'assistant').map(m => m.s);
 t('重新生成之后还是同一个人', spk[spk.length - 1] === beforeCont, { before: beforeCont, after: spk });
 
-console.log('=== 4b. 群里「换一个版本」也要保持同一个人 ===');
-// 变体那条路会先删掉这一轮再重发，而且版本表里存着 speakerId ——
-// 两处都碰了"谁说的"，所以必须单独验一次（v0.4.0 复查）。
+console.log('=== 4b. 群里「换一个版本」也要保持同一个人（0.6.0.3：换版本＝同父兄弟支） ===');
+// 0.6.0.3 起换版本走 fork：叶子回到原消息的 parentId 再 noUserMsg 生成 —— 和「从这里重聊」同一条路。
+// 新回复是同一父消息的兄弟 message（不再写 variants）；speakerId 必须还是刚才说话的那个人。
 await page.evaluate(() => {
   const el = [...document.querySelectorAll('#messages .msg.ai')].pop();
   el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
@@ -183,17 +183,20 @@ await sleep(1500);
 msgs = await aiMessages();
 const lastAi = msgs.filter(m => m.role === 'assistant').pop();
 t('换版本之后还是同一个人', !!lastAi && lastAi.s === beforeCont, { before: beforeCont, after: lastAi && lastAi.s });
-const variants = await page.evaluate(async () => {
+const sibInfo = await page.evaluate(async () => {
   const o = indexedDB.open('ai-companion');
   const db = await new Promise(r => { o.onsuccess = () => r(o.result); });
   const all = await new Promise(r => { const q = db.transaction('messages').objectStore('messages').getAll(); q.onsuccess = () => r(q.result); });
   db.close();
-  const mine = all.filter(m => m.charId === 'ggrp1' && m.role === 'assistant').sort((a, b) => (a.ts || 0) - (b.ts || 0)).pop();
-  return mine ? { n: (mine.variants || []).length, spk: (mine.variants || []).map(v => v && v.speakerId) } : null;
+  const mine = all.filter(m => m.charId === 'ggrp1' && m.role === 'assistant').sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  const last = mine[mine.length - 1] || null;
+  const sibs = last ? mine.filter(m => m.id !== last.id && m.parentId === last.parentId) : [];
+  return last ? { hasVariants: Array.isArray(last.variants) && last.variants.length > 0,
+    spks: sibs.map(x => x.speakerId || null).concat([last.speakerId || null]), nSibs: sibs.length } : null;
 });
-console.log('   ' + JSON.stringify(variants));
-t('版本表里每个版本都记着说话人', !!variants && variants.n >= 2 && variants.spk.every(s => !!s), variants);
-t('每个版本的说话人都一样（不会串人）', !!variants && new Set(variants.spk).size === 1, variants);
+console.log('   ' + JSON.stringify(sibInfo));
+t('★ 换版本是兄弟支：同父兄弟存在，不写 variants', !!sibInfo && sibInfo.nSibs >= 1 && sibInfo.hasVariants === false, sibInfo);
+t('兄弟支的说话人都是同一个人', !!sibInfo && sibInfo.spks.every(s => s === beforeCont), sibInfo && sibInfo.spks);
 
 // ⚠️ v0.4.1.4：删群入口从「选人弹窗里的一个按钮」搬到了【群设置整页】的底部。
 //    这一节原来查的是 #pk-del（弹窗里那个），跟着改。

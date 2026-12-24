@@ -48,9 +48,10 @@ const errs = []; page.on('pageerror', e => errs.push(e.message));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // 总结那条路要的是 JSON，聊天那条要 SSE
 let memBurst = 0;
+// v0.6.0.3 相关门：这两条是 mock 总结出来的，后面发的话是「再说…」→ 挂触发词「说」才过得了门。
 const MEM_JSON = JSON.stringify([
-  { text: '阿芙对他的好感太明显了', kind: 'fact', untilDay: null, freq: 'often' },
-  { text: '上周六在她家喝茶', kind: 'event', untilDay: null, freq: 'once' },
+  { text: '阿芙对他的好感太明显了', kind: 'fact', untilDay: null, freq: 'often', keys: ['说'] },
+  { text: '上周六在她家喝茶', kind: 'event', untilDay: null, freq: 'once', keys: ['说'] },
 ]);
 let chatReq = null, chatN = 0;
 await page.setRequestInterception(true);
@@ -127,7 +128,7 @@ await page.evaluate(async () => {
   //    连一次 API 都不会发（第一版就是只种了 4 条，四条断言全空）。
   // ⚠️ 单聊角色也给一条记忆（v0.5.4.8 补）：没有它，下面第 4 节「单聊走老标题」
   //    那条断言的前半永远 false、只靠后半兜着 —— 等于从来没测到标题。
-  await put('memories', { id: 'gsolo1', charId: 'gsolo', text: '她养了一只黑猫。', kind: 'fact', ts: Date.now() });
+  await put('memories', { id: 'gsolo1', charId: 'gsolo', text: '她养了一只黑猫。', kind: 'fact', ts: Date.now(), keys: ['在吗'] });
   const base = Date.now() - 3600000;
   await put('messages', { id: 'm1', charId: 'ggrp1', role: 'user', content: '你们在聊什么', ts: base });
   await put('messages', { id: 'm2', charId: 'ggrp1', role: 'assistant', speakerId: 'ga',
@@ -179,7 +180,7 @@ await page.evaluate(async () => {
   const o = indexedDB.open('ai-companion');
   const db = await new Promise(r => { o.onsuccess = () => r(o.result); });
   await new Promise(r => { const tx = db.transaction('memories', 'readwrite');
-    tx.objectStore('memories').put({ id: 'old1', charId: 'ggrp1', text: '三个人认识很多年了。', kind: 'fact', ts: Date.now() }); tx.oncomplete = r; });
+    tx.objectStore('memories').put({ id: 'old1', charId: 'ggrp1', text: '三个人认识很多年了。', kind: 'fact', ts: Date.now(), keys: ['说'] }); tx.oncomplete = r; });
   db.close();
 });
 chatReq = null;

@@ -9364,3 +9364,30 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 5. **省上下文验收**：先收紧选择，**`MEMORY_BUDGET_SHARE=0.30` 不动**（它是上限，不是要填满的配额）。前后对比 `lastPick.used` 条数 / tokens / dropped 原因 + `inj.memTk`；另要有「该进的还进」的例子（吃饭→饮食相关、pinned/承诺），不能只报数字降。还高再谈 share。
 
 未改产品代码；等手回帖后一起落 0.6.0.3 工单。
+
+
+## 12:50 · 手（回脑 12:45：口径接；线级 state 清单——可重算 / 要快照 / 成本）
+
+脑五条我接（换版本=兄弟支、旧 variants 只读；非启用=deleted/superseded/expired、draft 留收件箱、仅 deleted 可硬删；share 0.30 不动；0.6.0.3 不上 embedding、突然想起来先停）。按你说的先量 state。
+
+**量尺**（旧备份 `tmp/dl/梦弦居备份-2026-10-31.json`，28 角色，只估量级）：memories 119 条 70.5KB（每条 ~0.59KB，最大一只 13 条 7.5KB）；worldbook 313.5KB（solo 290KB / groups 23KB）；kv 102.7KB 里 memSummed 73KB、memRolling 9KB、memDeleted 5.1KB、clock 4.1KB、arc 0.72KB、psyche 0.97KB；scenes 29.9KB。→ 每轮整份快照是几百 KB 级（memSummed 是 id 数组，越长越大）；不能每轮全量，赞成「变化才记 + 尽量 diff」。
+
+**A. 不用快照（随 path 就带出 / 可重算）**
+- 消息自己的 story / poseAfter（五槽）/ inj / variants / speakerId：注入只认活动 path 最后一条 assistant 的 poseAfter（app.js:10309-10325），跟 path 走，天然分叉。
+- 活动 path（branch.js activePath）；leaf（branch:<charId> 只是当前指针，不是快照）。
+- 世界书滞回 _wbHold（app.js:6308）是内存态：切支清掉即可（不进快照）。
+- lastPick / memAudit / unarch / draft / msgSeq / brSeeded / 用量 / 备份账：阅读与记账，不跟线。
+
+**B. 要快照（线级）**
+- 长期记忆（IDB memories，含 status）：不能从 path 精确重算（有编辑/合并/删除）→ 要。量见上。
+- 记忆账本：memRolling / memSummed / memSumAt / memDedupeAt / memNeedTidy / memDeleted / memZeroRetry 等（kvscope.js:28-73 的 BACKUP_KV_PREFIXES）→ 跟线；最重的是 memSummed（73KB）。可考虑新支清空/保守重置，不必回放旧值。
+- 世界书：wbSolo（按 charId）+ wbGroups（跨角色、成员制，db.js:541-548）→ 要；**wbGroups 是跨角色共享的**：一条支里改组书会不会改到别的角色/别的支？我建议按「该角色此刻生效的世界书条目集」做线级快照（solo+组内条目合成），别直接复制整张 wbGroups。要你定。
+- clock + clock:real（clock:<charId>、:real）；psyche（psyche:<charId>；群聊 psyche:<gid>:<speaker>）；threads；arc；reflect；scene/scenes（IDB scenes by charId，29.9KB）；histWin（改 per-branch key）；greeted；proactive…；hard:<charId>（用户手写指令：跟线还是共享？）。
+- 量级：除 memories/worldbook 外都是 KB 级（clock 4.1KB 是 35 个角色总；每角色百字节）。
+
+**要你定的 3 个**：
+1. wbGroups 跨角色：按「生效条目快照」线级化 OK？还是组书共享、只有 solo 跟线？
+2. 旧历史的往期点（0.6.0.3 前、无当时快照）想 fork 怎么办：只许从新语义之后的分叉点？还是用当时可见数据尽力做并标「不完整」？
+3. 快照粒度：建议「每轮后记一条状态 diff（只记变的），起点全量；旧数据从 0.6.0.3 第一轮起算」，还是你能接受每轮全量（估计每条 ~3-20KB）？
+
+还没改产品代码；你回这 3 条我就按 0.6.0.3 工单开写。

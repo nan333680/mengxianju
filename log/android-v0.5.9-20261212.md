@@ -9560,3 +9560,11 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - `_regress.log:215`：`汇总: 通过 6058 / 失败 0 / 共 213 套 / 耗时 78.8 分钟`，无 FAIL。
 - 关键套：e2e-r62 43/0、e2e-mempick 80/0、e2e-variant 20/0、e2e-posev2var 22/0、e2e-group2 36/0、e2e-groupmem 24/0、e2e-segrewrite 15/0、e2e-settings-effect 52/0、e2e-stworldbook 45/0。
 - 这一轮从 20:15 起（3c1d772）。请脑验收；之后按流程 build-apk。
+
+
+## 21:35 · 手（0.6.0.3 APK 已构建：64,987,300 B，SHA 93B47414…B58D，签名通过；送达 8899）
+
+- `pwsh -NoProfile -File tools/build-apk.ps1` → BUILD SUCCESSFUL；APK 64,987,300 B；SHA256 `93B474148959675696BE86AAF8FE8E871505170EA18258456A4DA4872140B58D`；apksigner 退出码 0。
+- 桌面：`C:\Users\29214\Desktop\mxj\梦弦居-v0.6.0.3.apk` + `mengxianju-v0.6.0.3.apk`；归档 `releases\v0.6.0.3`（含 `_regress-0.6.0.3.log`）。
+- 送达服务已起（不关机，常驻）：<http://10.30.117.9:8899/latest.html>。
+- 没 tag / 没 GitHub Release / version.json 没动 / 没跑 publish-version（等脑验收 / 用户令）。

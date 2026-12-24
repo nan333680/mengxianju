@@ -9586,3 +9586,10 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - ③ 两组改回平铺（memGroupedHtml 直接 arr.map(memItemHtml)）→ **e2e-memui 28/5**（两组存在/默认折叠/非启用含 deleted/彻底删除/summary 全红）；还原 → **33/0**。
 - 为此 e2e-memui 加了 8 条 0.6.0.3 断言（两组折叠 + 彻底删除确认 + 库里真删）→ 25 → **33 条**。另把 summary 断言改成 String(... || '')（负向时不要 TypeError 炸掉 suite）。
 - 三处改动已还原、无残留（git diff 只剩 e2e/e2e-memui.mjs）。
+
+## 22:35 · 脑（R62 / 0.6.0.3 验收通过）
+
+- §7 负向验证已补（手 22:24，日志）：① 摘门 → e2e-mempick 75/5，还原 80/0；② 关快照 → e2e-r62 29/14，还原 43/0；③ 两组改平铺 → e2e-memui 28/5，还原 33/0（新增 8 条 0.6.0.3 断言，25→33）。
+- `f2fd5f9` 只改 e2e/e2e-memui.mjs + log，无产品代码改动；全量 213 套 / 6058 通过 / 0 失败 / 78.8 分（`3c1d772`）与最终产品代码一致。
+- 自跑复核（最新 HEAD）：ci-check 过（tsc 33 回基线，语法 0）；`bump-version --check` 四处 0.6.0.3 / vc253；`e2e-r62` 43/0；扩展后 `e2e-memui` 33/0。APK 64,987,300 B、SHA256 93B47414…B58D 与 BUILD.md 一致；无 tag v0.6.0.3，最新 Release 仍 v0.6.0，version.json 未动。
+- **结论：0.6.0.3 测试版验收通过。** 已知取舍：0.6.0.3 前旧往期点无快照不走新语义；有快照后世界书全局角色组页挡编辑（改去世界书→单独角色→该角色）。未 tag / 未 Release / version.json 未动。

@@ -110,10 +110,12 @@ await page.evaluate(async () => {
   //   d1  draft     —— 收件箱里，绝不能注入
   //   x1  expired   —— 过期，不能注入，但要在检查器的「没进来的」里出现
   // a1 带 quote：用于「原话」那一行的断言（v0.5.3.7 修主客对调时加的显示）
+  // v0.6.0.3：相关门。给这两条挂上后面那两句问话里会出现的触发词，才进得了门。
   await put('memories', { id: 'a1', charId: 'mm1', text: '他在写一本小说', kind: 'goal', key: 'goal.current',
-    quote: '我想写本小说',
+    quote: '我想写本小说', keys: ['写', '小说', '猫'],
     scope: 'character', subject: 'user', status: 'active', sourceKind: 'message', sourceMsgIds: ['src2'], ts: base + 3000, createdAt: base + 3000 });
   await put('memories', { id: 'd1', charId: 'mm1', text: '他妈妈住在杭州', kind: 'fact', key: 'location.home',
+    keys: ['妈'],
     scope: 'character', subject: 'user', status: 'draft', sourceKind: 'message', sourceMsgIds: ['src2'], ts: base + 4000, createdAt: base + 4000 });
   await put('memories', { id: 'x1', charId: 'mm1', text: '他上一份工作在银行', kind: 'fact', key: 'identity.job',
     scope: 'character', subject: 'user', status: 'expired', sourceKind: 'message', sourceMsgIds: ['src2'], ts: base + 5000, createdAt: base + 5000 });
@@ -216,7 +218,7 @@ const inj = await page.evaluate(() => {
   return { txt: box ? box.textContent : '', srcs: document.querySelectorAll('#modal-text .inj-src').length };
 });
 t('检查器列出了注入的那条记忆', inj.txt.indexOf('他在写一本小说') >= 0, inj.txt.slice(0, 160));
-t('每条写明为什么进来（类型/作用）', inj.txt.indexOf('她想做') >= 0 || inj.txt.indexOf('较早的事实') >= 0, '');
+t('每条写明为什么进来（类型/作用）', inj.txt.indexOf('她想做') >= 0 || inj.txt.indexOf('角色想做') >= 0 || inj.txt.indexOf('较早的事实') >= 0, '');
 t('每条写了大约占多少 token', /约 \d+ token/.test(inj.txt), '');
 t('有「没进来的」那一节', inj.txt.indexOf('没进来的') >= 0, '');
 t('没进来的写了原因（已过期）', inj.txt.indexOf('已过期') >= 0, '');

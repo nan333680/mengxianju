@@ -183,6 +183,20 @@ for (let i=0;i<50;i++){ if (await memCount()) break; await sleep(1000); }
   t('legacy=false', !!m && m.legacy === false, m && String(m.legacy));
 }
 
+// v0.6.0.3 相关门：给刚被 mock 总结出来的这条记忆挂个触发词（后面发「今天呢」）才能过门；
+// 要测的仍是「第 2 天记下」的时间锚注入。
+await page.evaluate(async () => {
+  const o = indexedDB.open('ai-companion');
+  const db = await new Promise(r => { o.onsuccess = () => r(o.result); });
+  const all = await new Promise(r => { const q = db.transaction('memories').objectStore('memories').getAll(); q.onsuccess = () => r(q.result); });
+  const m = all.find(x => x && String(x.text).includes('休息'));
+  if (m) {
+    m.keys = ['今天'];
+    await new Promise(r => { const tx = db.transaction('memories', 'readwrite'); tx.objectStore('memories').put(m); tx.oncomplete = r; });
+  }
+  db.close();
+});
+
 console.log('\n=== 3. 注入：第 3 天提示词必须带「第 2 天记下」 ===');
 await setClockDay(3);
 await page.reload({ waitUntil:'networkidle0' });

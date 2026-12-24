@@ -134,8 +134,10 @@ await page.evaluate(async (a, b) => {
   for (const c of cs) tx.objectStore('characters').put({ ...c, longMemory: true });
   await new Promise(r => { tx.oncomplete = r; });
   const tm = db.transaction('memories','readwrite');
-  tm.objectStore('memories').put({ id:'memA', charId:a.id, text:'AAA只属于她的秘密', kind:'fact', untilDay:null, ts: Date.now() });
-  tm.objectStore('memories').put({ id:'memB', charId:b.id, text:'BBB只属于她的秘密', kind:'fact', untilDay:null, ts: Date.now()+1 });
+  // v0.6.0.3：记忆相关门（keys 命中 or sem≥0.02）。这几句「AAA/BBB 秘密」和「在吗」没任何重合 →
+  // 给它们挂上触发词「在吗」才进得了门；它要测的仍是「只带当前角色自己的记忆、不串台」。
+  tm.objectStore('memories').put({ id:'memA', charId:a.id, text:'AAA只属于她的秘密', kind:'fact', untilDay:null, ts: Date.now(), keys:['在吗'] });
+  tm.objectStore('memories').put({ id:'memB', charId:b.id, text:'BBB只属于她的秘密', kind:'fact', untilDay:null, ts: Date.now()+1, keys:['在吗'] });
   await new Promise(r => { tm.oncomplete = r; });
   db.close();
 }, A, B);

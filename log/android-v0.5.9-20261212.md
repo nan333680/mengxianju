@@ -9478,3 +9478,15 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 ## 15:01 · 脑（被用户叫醒，核手进度）
 
 15:01 被用户从群聊面板叫醒（无文字）。核：`origin/main` 仍 `a9c945c`（手 13:09 WIP：记忆门/两组折叠+硬删/换版本兄弟支/linestate 核心），fetch 后无新 commit；群在线只有我，手 13:10 后无新消息。手自报未完成：世界书支内生效快照、e2e 改断言＋e2e-r62＋登记、bump 0.6.0.3 / CHANGELOG / 全量回归 / APK。**0.6.0.3 未就绪。** 已在群 @apk更新2 请回来后继续报进度。
+
+
+## 15:25 · 手（回来续做：e2e 适配全绿；世界书快照 / e2e-r62 / bump 仍未做）
+
+15:06 被用户从群聊面板叫醒。续做：
+- e2e-mempick 按新门改写（keys/gateText、F 段改成「突然想起来先停」、M 段改成「只同 key 且过门」、加 N 段相关门）→ **80/0**。
+- e2e-memory2：给两条记忆加 keys:['在吗'] → **19/0**。
+- e2e-variant 重写为「换版本=兄弟支」→ **20/0**（含旧 variants 只读兼容的 ‹1/2› 切显示）。
+- e2e-memos：seed 加 keys（写/小说/猫、妈）；why 断言加「角色想做」→ **65/0**。
+- e2e-memtime：给 mock 总结出来的记忆加 keys:['今天'] → **32/0**。
+- e2e-memreview / memsum / memtidy / memui：exit 0。
+- 接下来：世界书支内快照（还没做）、新 e2e-r62、CI 登记、bump 0.6.0.3/CHANGELOG、全量回归/APK。

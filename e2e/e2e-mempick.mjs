@@ -88,10 +88,11 @@ const res = await page.evaluate(async () => {
   out.s2 = Math.round(s2 * 1000) / 1000;   // 0.25*0.2 + 0.10*1 = 0.15
 
   // ---- D. 排序：内容命中的压过固定 kind 顺序 ----
+  // v0.6.0.3：加了相关门 → 这三条都带 keys 才进得来（userText 里也有「伞」）
   const listD = [
-    mk({ kind: "goal", text: "她想把下个月房租攒出来", day: 29 }),
-    mk({ kind: "event", text: "他把她那把伞弄丢了", day: 28, heat: 4 }),
-    mk({ kind: "fact", text: "她讨厌下雨天", day: 5 })
+    mk({ kind: "goal", text: "她想把下个月房租攒出来", day: 29, keys: ["伞"] }),
+    mk({ kind: "event", text: "他把她那把伞弄丢了", day: 28, heat: 4, keys: ["伞"] }),
+    mk({ kind: "fact", text: "她讨厌下雨天", day: 5, keys: ["伞"] })
   ];
   const pd = pickMemories({ list: listD, nowDay: 30, userText: "那把伞到底哪去了" });
   out.d1 = pd.used[0].text;
@@ -101,14 +102,15 @@ const res = await page.evaluate(async () => {
 
   // 没有 userText 时（开场、续写），语义分恒为 0，但情绪强度【照样生效】——
   // 这不是 bug：她那会儿最在意的事本来就该先浮上来，kind 顺序只是同分时的次序。
-  const pd2 = pickMemories({ list: listD.map(x => ({ ...x })), nowDay: 30 });
+  // v0.6.0.3：没给 userText 时 sem 全 0 → 用 gateText 让 keys 过门（原来的「情绪照样生效」还测得成）
+  const pd2 = pickMemories({ list: listD.map(x => ({ ...x })), nowDay: 30, gateText: "伞" });
   out.d5 = pd2.used[0].kind;
   // 全都没标 heat / open 时，才真正回落到 kind 顺序（goal 第一）
   const pd3 = pickMemories({ list: [
-    mk({ kind: "goal", text: "她想把下个月房租攒出来", day: 29 }),
-    mk({ kind: "event", text: "他把她那把伞弄丢了", day: 28 }),
-    mk({ kind: "fact", text: "她讨厌下雨天", day: 5 })
-  ], nowDay: 30 });
+    mk({ kind: "goal", text: "她想把下个月房租攒出来", day: 29, keys: ["伞"] }),
+    mk({ kind: "event", text: "他把她那把伞弄丢了", day: 28, keys: ["伞"] }),
+    mk({ kind: "fact", text: "她讨厌下雨天", day: 5, keys: ["伞"] })
+  ], nowDay: 30, gateText: "伞" });
   out.d6 = pd3.used[0].kind;
 
   // ---- E. promise ----
@@ -191,12 +193,13 @@ const res = await page.evaluate(async () => {
   // ---- L. 选择性遗忘 ----
   // 60 天前的三件事：一件没标强度的琐事（该模糊）、一件同样久的事实（不能模糊）、
   // 一件带情绪强度的旧事（不能模糊）。
+  // v0.6.0.3：三 条都带 keys「伞」，用 gateText 过相关门（userText 不给 → sem 仍 0，原语义不变）
   const listL = [
-    mk({ kind: "event", text: "他那天在便利店门口把伞弄丢了", day: 10 }),
-    mk({ kind: "fact", text: "她在城南的医院上夜班", day: 10 }),
-    mk({ kind: "event", text: "他那天在便利店门口把伞弄丢之后又折回来找", day: 10, heat: 4, id: "mem-hot" })
+    mk({ kind: "event", text: "他那天在便利店门口把伞弄丢了", day: 10, keys: ["伞"] }),
+    mk({ kind: "fact", text: "她在城南的医院上夜班", day: 10, keys: ["伞"] }),
+    mk({ kind: "event", text: "他那天在便利店门口把伞弄丢之后又折回来找", day: 10, heat: 4, id: "mem-hot", keys: ["伞"] })
   ];
-  const pl = pickMemories({ list: listL.map(x => ({ ...x })), nowDay: 70 });
+  const pl = pickMemories({ list: listL.map(x => ({ ...x })), nowDay: 70, gateText: "伞" });
   const oldEv = pl.used.filter(x => x.kind === "event" && x.heat === 0)[0];
   const hotEv = pl.used.filter(x => x.heat === 4)[0];
   const oldFact = pl.used.filter(x => x.kind === "fact")[0];
@@ -205,43 +208,60 @@ const res = await page.evaluate(async () => {
   out.l3 = memoryBlockText(pl.used).indexOf("记不太清了") >= 0;
   out.l4 = !!(oldFact && oldFact.blur === false);
   out.l5 = !!(hotEv && hotEv.blur === false);
-  const pn = pickMemories({ list: [mk({ kind: "event", text: "他那天在便利店门口把伞弄丢了", day: 40 })], nowDay: 70 });
+  const pn = pickMemories({ list: [mk({ kind: "event", text: "他那天在便利店门口把伞弄丢了", day: 40, keys: ["伞"] })], nowDay: 70, gateText: "伞" });
   out.l6 = pn.used[0].blur === false;
 
-  // ---- M. 记忆轻链接（A-MEM 极简版：用库里已有的 who / key 当链接）----
-  // 五个同 who 的记忆，只给 3 个名额：前 3 条进来，后 2 条靠链接被带进来。
+  // ---- M. 记忆轻链接（v0.6.0.3：只留「同 key」且仍需过相关门，不再因为 who 就 +2）----
+  // 五个同 key 的记忆，只给 3 个名额：前 3 条进来，后 2 条靠同 key 的链接被带进来。
   const linkPool = [
-    mk({ id: "lk1", kind: "event", text: "他答应周末陪我去看灯会", day: 20, who: "他" }),
-    mk({ id: "lk2", kind: "event", text: "他说过最怕人多的场合", day: 19, who: "他" }),
-    mk({ id: "lk3", kind: "event", text: "他那天在门口等了半小时", day: 18, who: "他" }),
-    mk({ id: "lk4", kind: "fact", text: "他小时候养过一条狗", day: 10, who: "他" }),
-    mk({ id: "lk5", kind: "fact", text: "他上班的地方在城东", day: 9, who: "他" })
+    mk({ id: "lk1", kind: "event", text: "他答应周末陪我去看灯会", day: 20, who: "他", key: "kx", keys: ["灯会"] }),
+    mk({ id: "lk2", kind: "event", text: "他说过最怕人多的场合", day: 19, who: "他", key: "kx", keys: ["灯会"] }),
+    mk({ id: "lk3", kind: "event", text: "他那天在门口等了半小时", day: 18, who: "他", key: "kx", keys: ["灯会"] }),
+    mk({ id: "lk4", kind: "fact", text: "他小时候养过一条狗", day: 10, who: "他", key: "kx", keys: ["灯会"] }),
+    mk({ id: "lk5", kind: "fact", text: "他上班的地方在城东", day: 9, who: "他", key: "kx", keys: ["灯会"] })
   ];
-  const lk = pickMemories({ list: linkPool.map(x => ({ ...x })), nowDay: 21, limit: 3 });
+  const lk = pickMemories({ list: linkPool.map(x => ({ ...x })), nowDay: 21, limit: 3, userText: "灯会" });
   out.m1 = lk.used.length;                       // 3 主 + 最多 2 链接
   out.m2 = lk.used.filter(x => x.link === true).length;   // 期望 2（上限）
-  // 链接指向的是【已经选中】的那条（同一个 who 有多条时，指向哪一条都算对）
+  // 链接指向的是【已经选中】的那条
   const firstLink = lk.used.filter(x => x.link === true)[0] || {};
   out.m3 = !!firstLink.linkTo && lk.used.some(u => u.id === firstLink.linkTo);
   out.m4 = memoryBlockText(lk.used).indexOf("（和上面那条是一路的）") >= 0;
-  out.m5 = lk.used.filter(x => x.link === true).every(x => x.who === "他");
-  // 没有共同 who / key：一条都不连（不然"链接"就成了乱连）
+  out.m5 = lk.used.filter(x => x.link === true).every(x => x.key === "kx");
+  // 没有共同 key（以前同 who 就无条件连）：一条都不连
   const lkNo = pickMemories({
     list: [
-      mk({ id: "n1", kind: "event", text: "他答应周末陪我去看灯会", day: 20, who: "他" }),
-      mk({ id: "n2", kind: "event", text: "她说要搬走", day: 19, who: "她" }),
-      mk({ id: "n3", kind: "fact", text: "那把伞一直放在门口", day: 18 }),
-      mk({ id: "n4", kind: "fact", text: "冰箱里还剩半盒牛奶", day: 17 })
+      mk({ id: "n1", kind: "event", text: "他答应周末陪我去看灯会", day: 20, who: "他", keys: ["测试"] }),
+      mk({ id: "n2", kind: "event", text: "她说要搬走", day: 19, who: "她", keys: ["测试"] }),
+      mk({ id: "n3", kind: "fact", text: "那把伞一直放在门口", day: 18, keys: ["测试"] }),
+      mk({ id: "n4", kind: "fact", text: "冰箱里还剩半盒牛奶", day: 17, keys: ["测试"] })
     ],
-    nowDay: 21, limit: 2
+    nowDay: 21, limit: 2, gateText: "测试"
   });
   out.m6 = lkNo.used.filter(x => x.link === true).length;   // 期望 0
   // 条数已经满了：宁可少连，也不挤掉主选的那几条
-  const lkFull = pickMemories({ list: linkPool.map(x => ({ ...x })), nowDay: 21, limit: 3 });
+  const lkFull = pickMemories({ list: linkPool.map(x => ({ ...x })), nowDay: 21, limit: 3, userText: "灯会" });
   out.m7 = lkFull.used.length <= 3 + 2;
   // 只有 1 条主选时不往外走（一条算不上"上面那条"）
-  const lkOne = pickMemories({ list: [mk({ id: "o1", kind: "event", text: "他答应周末陪我去看灯会", day: 20, who: "他" }), mk({ id: "o2", kind: "event", text: "他说过最怕人多的场合", day: 19, who: "他" })], nowDay: 21, limit: 1 });
+  const lkOne = pickMemories({ list: [mk({ id: "o1", kind: "event", text: "他答应周末陪我去看灯会", day: 20, who: "他", key: "kx", keys: ["灯会"] }), mk({ id: "o2", kind: "event", text: "他说过最怕人多的场合", day: 19, who: "他", key: "kx", keys: ["灯会"] })], nowDay: 21, limit: 1, userText: "灯会" });
   out.m8 = lkOne.used.filter(x => x.link === true).length;   // 期望 0（主选只有 1 条）
+
+  // v0.6.0.3 相关门（N）
+  const gk = pickMemories({ list: [
+    mk({ id: "g1", kind: "fact", text: "你最爱吃火锅", keys: ["吃饭"] }),
+    mk({ id: "g2", kind: "fact", text: "你讨厌洗澡" }),
+    mk({ id: "g3", kind: "fact", text: "你喜欢下雨" })
+  ], userText: "今天吃饭了吗", nowDay: 30 });
+  out.n1 = gk.used.map(x => x.id).join(",");
+  out.n2 = gk.used[0] ? (gk.used[0].via || "") : "";
+  out.n3 = gk.dropped.some(x => String(x.reason).indexOf("没过相关门") >= 0);
+  const gsem = pickMemories({ list: [mk({ id: "s1", kind: "event", text: "他把她那把伞弄丢了" })], userText: "那把伞呢", nowDay: 30 });
+  out.n4 = gsem.used.length === 1 && gsem.used[0].via === "sem";
+  const gopen = pickMemories({ list: Array.from({ length: 5 }, (_, i) => mk({ id: "o" + i, kind: "event", text: "待办第" + i + "条", open: true })), userText: "今天天气", nowDay: 30 });
+  out.n5 = gopen.used.length;
+  out.n6 = gopen.used.every(x => x.via === "open");
+  const gpin = pickMemories({ list: [mk({ id: "p1", kind: "fact", text: "你最喜欢什么", pinned: true })], userText: "今天天气", nowDay: 30 });
+  out.n7 = gpin.used.length;
 
   return out;
 });
@@ -285,15 +305,23 @@ eq("没兑现的旧承诺不被新承诺顶掉", res.e2, 0);
 eq("已经兑现/放下的旧承诺照常被顶掉", res.e3, 1);
 eq("fact 的老行为不变（同槽位仍被取代）", res.e4, 1);
 
-console.log("\n【F】她突然想起来");
-eq("7 条当天相关 + 1 条 20 天前带情绪 → 抽中 1 条", res.f1, 1);
-t("抽中的正是那条很久以前的事", res.f2 === true);
-t("memoryBlockText 给它加了「（她突然想起来）」前缀", res.f3 === true);
-eq("今天刚说的不算想起来", res.f4, 0);
-eq("钉住的不参与", res.f5, 0);
-eq("老备份迁来的（日期不可信）不参与", res.f6, 0);
-eq("他这一轮正提到它 → 不算突然想起来", res.f7, 0);
-eq("总数不到 4 条时不抽（免得变成回忆录）", res.f8, 0);
+console.log("\n【F】突然想起来 —— 0.6.0.3 先停");
+eq("0.6.0.3 不再抽「突然想起来」（cb 停用）", res.f1, 0);
+t("memoryBlockText 不再有「突然想起来」前缀", res.f3 === false);
+eq("今天刚说的也不会标 cb", res.f4, 0);
+eq("钉住的不会标 cb", res.f5, 0);
+eq("老备份的不会标 cb", res.f6, 0);
+eq("直接提到它的也不会标 cb", res.f7, 0);
+eq("不到 4 条也不会标 cb", res.f8, 0);
+
+console.log("\n【N】相关门（0.6.0.3）");
+eq("吃饭→饮食相关：keys 命中进来了", res.n1, "g1");
+eq("它是靠 keys 进来的（via=keys）", res.n2, "keys");
+t("没过的 dropped 写明「没过相关门」", res.n3 === true);
+t("bigram 过了门 → via=sem", res.n4 === true);
+eq("open 常驻最多 3 条", res.n5, 3);
+t("3 条全是 via=open", res.n6 === true);
+eq("pinned 永远常驻", res.n7, 1);
 
 console.log("\n【G】小说模式");
 t("小说模式完全不打分（score/sem 全是 0）", res.g6 === true);

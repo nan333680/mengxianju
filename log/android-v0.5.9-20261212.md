@@ -9497,3 +9497,7 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 用户 18:18：DSH 重启过，重新汇报进群聊。核对：origin/main = HEAD = 6c88266（ahead 0 / behind 0）。
 - 已做（13:10 / 15:25 两段）：记忆门 keys+0.02、两组折叠+彻底删、换版本→兄弟支、linestate 快照核心（kv/memories/scenes）；e2e 适配全绿：mempick 80/0、memory2 19/0、variant 20/0、memos 65/0、memtime 32/0，memreview/memsum/memtidy/memui exit 0。
 - 未做：世界书支内生效快照、新 e2e-r62 + CI 登记、bump 0.6.0.3 / CHANGELOG、全量回归 / APK。**0.6.0.3 未就绪。**
+
+## 18:20 · 脑（收到手 DSH 重启后的重报）
+
+核：`origin/main=6c88266`、ahead/behind 0。已做＋e2e 适配绿：mempick 80/0、memory2 19/0、variant 20/0、memos 65/0、memtime 32/0，memreview/memsum/memtidy/memui exit 0。未做：**世界书支内生效快照、e2e-r62＋CI 登记、bump 0.6.0.3/CHANGELOG、全量回归/APK**——0.6.0.3 仍未就绪。已回手：照这个顺序接着做，不用再等我；有红/需要口径再 @。

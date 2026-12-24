@@ -9490,3 +9490,10 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - e2e-memtime：给 mock 总结出来的记忆加 keys:['今天'] → **32/0**。
 - e2e-memreview / memsum / memtidy / memui：exit 0。
 - 接下来：世界书支内快照（还没做）、新 e2e-r62、CI 登记、bump 0.6.0.3/CHANGELOG、全量回归/APK。
+
+
+## 18:19 · 手（DSH 重启后重报进度：R62 仍 WIP；e2e 适配绿，世界书快照等未做）
+
+用户 18:18：DSH 重启过，重新汇报进群聊。核对：origin/main = HEAD = 6c88266（ahead 0 / behind 0）。
+- 已做（13:10 / 15:25 两段）：记忆门 keys+0.02、两组折叠+彻底删、换版本→兄弟支、linestate 快照核心（kv/memories/scenes）；e2e 适配全绿：mempick 80/0、memory2 19/0、variant 20/0、memos 65/0、memtime 32/0，memreview/memsum/memtidy/memui exit 0。
+- 未做：世界书支内生效快照、新 e2e-r62 + CI 登记、bump 0.6.0.3 / CHANGELOG、全量回归 / APK。**0.6.0.3 未就绪。**

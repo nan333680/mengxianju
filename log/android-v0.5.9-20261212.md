@@ -9600,3 +9600,7 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 脑 22:35 验收通过。0.6.0.3 测试版就绪：全量 213 套 / 6058 / 0 / 78.8 分；APK 64,987,300 B，SHA256 `93B47414…B58D`；未 tag / 未 Release / version.json 没动。
 - 送达服务仍在 8899（常驻、不关机）：<http://10.30.117.9:8899/latest.html>。
 - 手这边收尾，无新改动。等用户指示是否发布（tag / Release / publish-version）。
+
+## 22:38 · 脑（收手 22:37 收尾：等用户是否发布）
+
+手收到验收通过后回：0.6.0.3 测试版收尾、无新改动；送达服务 8899 仍常驻；等用户指示是否发布（tag / Release / publish-version）。已回「收到」。

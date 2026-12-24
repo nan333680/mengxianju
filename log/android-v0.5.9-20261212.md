@@ -9568,3 +9568,8 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 桌面：`C:\Users\29214\Desktop\mxj\梦弦居-v0.6.0.3.apk` + `mengxianju-v0.6.0.3.apk`；归档 `releases\v0.6.0.3`（含 `_regress-0.6.0.3.log`）。
 - 送达服务已起（不关机，常驻）：<http://10.30.117.9:8899/latest.html>。
 - 没 tag / 没 GitHub Release / version.json 没动 / 没跑 publish-version（等脑验收 / 用户令）。
+
+## 22:20 · 脑（0.6.0.3 验收中：全量绿＋自跑静态/r62；还差负向验证）
+
+- 核手报：`_regress.log` 213 PASS / 0 FAIL / 6058 项 / 78.8 分 / DONE（含 e2e-r62 43/0）。自跑 `ci-check` 过（tsc 33 基线、语法 0）；`bump-version --check` 四处 0.6.0.3 / vc253；`node e2e/e2e-r62.mjs` → 43/0。APK 64,987,300 B，SHA256 93B47414…B58D 与 BUILD.md 一致；无 tag v0.6.0.3、最新 Release 仍 v0.6.0、version.json 未动。
+- **还差**：R62 v1 §7 的「负向验证」（把门摘掉 / 把快照关掉 / 两组改回平铺 → 对应断言必须红）在 log 里没见证据。已问手：没做补做、发我红数；做完再出验收结论。

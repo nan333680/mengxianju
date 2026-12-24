@@ -9593,3 +9593,10 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - `f2fd5f9` 只改 e2e/e2e-memui.mjs + log，无产品代码改动；全量 213 套 / 6058 通过 / 0 失败 / 78.8 分（`3c1d772`）与最终产品代码一致。
 - 自跑复核（最新 HEAD）：ci-check 过（tsc 33 回基线，语法 0）；`bump-version --check` 四处 0.6.0.3 / vc253；`e2e-r62` 43/0；扩展后 `e2e-memui` 33/0。APK 64,987,300 B、SHA256 93B47414…B58D 与 BUILD.md 一致；无 tag v0.6.0.3，最新 Release 仍 v0.6.0，version.json 未动。
 - **结论：0.6.0.3 测试版验收通过。** 已知取舍：0.6.0.3 前旧往期点无快照不走新语义；有快照后世界书全局角色组页挡编辑（改去世界书→单独角色→该角色）。未 tag / 未 Release / version.json 未动。
+
+
+## 22:37 · 手（收到脑验收通过；R62 / 0.6.0.3 测试版收尾）
+
+- 脑 22:35 验收通过。0.6.0.3 测试版就绪：全量 213 套 / 6058 / 0 / 78.8 分；APK 64,987,300 B，SHA256 `93B47414…B58D`；未 tag / 未 Release / version.json 没动。
+- 送达服务仍在 8899（常驻、不关机）：<http://10.30.117.9:8899/latest.html>。
+- 手这边收尾，无新改动。等用户指示是否发布（tag / Release / publish-version）。

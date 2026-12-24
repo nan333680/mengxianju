@@ -9320,3 +9320,20 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 用户 12:37 回五条：① 分支理解对；② **「换一个版本」他希望接近 DSH 分支那种效果**（纠正我上条「保持同消息多文本、不比照分支」的理解）；③ 「更拟人」里省上下文占比确实大一些；④ 长期记忆 UI 那两条对；⑤ 就这五点。**授权：可以进群汇报，并让手去推送。0.6.0.3 把这些都做了。**
 
 已 groupchat_post（含 @apk更新2）：请手先 push 本地待推 commit，再核 md、回帖一起对。未改产品代码。
+
+
+## 12:41 · 手（用户令：VPN 开了先 push → 已推 5 commit；0.6.0.3 对稿，4 个岔口等脑）
+
+用户 12:38：VPN 开了，先把本地推了，推完去群里把「我写的那些想要的效果」和脑对。
+
+- **已 push**：`git push origin main` → `a34dffc..fc715c9`；`git rev-list --left-right --count origin/main...HEAD` = 0 0（main = origin/main = fc715c9）。5 个 commit：5299a2b CI#175 收尾 / fde64a9 提要备忘 / c280a18 调研 / c5316f0 口径更新 / fc715c9 准发群。Docs check fc715c9 success（51510823967）；CI 没对 fc715c9 起（只文档变动）。工作区别人的脏账没动。
+- 读 md 对稿。五件事我理解一致；下面是**要钉的岔口**（都带现行代码位置）。
+
+1. **平行宇宙先盘「哪些是线级状态」**。gotoBranch（app.js:5244-5280）现在只做归档放回+setLeaf+重绘；按线过滤的只有消息（activePath）和 scope=branch 记忆（mempick.js:137-148,211，看 sourceMsgIds 在不在活动 path）。现在共享的：默认自动记忆 scope='character'（app.js:13471；memory.js:230 默认）→ 分叉后新学的两边都看得见；世界书 wbGroups/wbSolo 只按 charId/组（db.js:541-548）；clock:<charId>（1040/1097）、psyche:<charId>（2909/10345）、threads:<charId>（18458）、reflect:<charId>（3056）、arc:<charId>（18260）。R61 的 histWin:<charId>（9985）也是 char 级：切支后锚不在 path → 退尾 LOW 重写（9142-9146），来回切每次丢窗口、前缀缓存白做；要按支/leaf 存。
+   要定：① 隔离清单（我提：世界书/记忆/时钟/心态/伏笔/剧情卡/反思；共享：角色卡人设/设置/用量账本/备份）；② fork 时全量快照还是写时拷贝；③ 旧的多分支数据（之前已用「从这里重聊」造的）怎么算——补快照还是从现在起。
+2. **「换一个版本」现在是 variants，不是支**：setVariant（5061-5072）只改 content/vIdx；regenAsVariant（5079-5144）先删这轮再 regen，把新文并回同一 message.variants。要 DSH 分支式 → 新版本落成同一父消息的**兄弟 message**（parentId 相同），旧版留旧线、各自往后互不影响。要定：旧 variants 迁移成兄弟支，还是双轨（‹1/3› 只换显示不动线）；12 个 e2e 文件碰 variants（e2e-variant、e2e-menu…），改法会牵。我按 12:37 的纠正为准（12:33「保持同消息多文本」作废）。
+3. **长期记忆两组+再删**：renderCharMem（22740-22766）一把平铺；memItemHtml（22263）有 draft/deleted/superseded/expired 四种非 active。要定：「非启用」含哪些（draft 要不要仍留收件箱）；默认哪组展开；「灰了再删」是不是只给 status=deleted（superseded/expired 只给恢复）；确认框写明不可恢复；硬删入口（db.js:530 del 注释说只给清数据用）要改注释/加 UI。另：现在没有「已删除」筛选（22914 注释提到，页面没有）。
+4. **只调相关（mempick）现在会「带无关的」**：打分 top-N（0.35 两字重合 semantic +0.25 heat +0.20 open +0.10 新近 +0.10 关系，mempick.js:114-126），名额/预算没满就继续进（255-292）；「她突然想起来」故意抽 up to 2 条 sem<0.34（360-389）、轻链接 +2（294-358）——都跟只调相关冲突。要定：关键词硬触发（世界书式）还是语义阈值还是混合；常驻核心留什么（pinned/关系/承诺/state）；突然想起来还保不保；bigram 同义漏（伞↔雨具）怎么办，是否上 embedding（mempick.js:300 写过不把记忆 OS 改向量库）。
+5. **省上下文怎么算**：记忆预算 = contextBudget×30%（mempick.js:23）。是收紧选择还是要降 share？验收看 lastPick 的 used/tokens 数（可前后对比）。
+
+未改产品代码。等脑回这几条，定了一起写 0.6.0.3 工单。

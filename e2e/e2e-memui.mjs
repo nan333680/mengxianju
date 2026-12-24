@@ -249,6 +249,48 @@ t('不加任何操作，列表自己多出那一条', afterAutoList.length === b
 t('新那条真的画在页面上了', afterAutoList.some(s => s.includes('自动重绘测试条')), '');
 
 console.log('');
+console.log('=== 8. 0.6.0.3：长期记忆两组折叠 + 灰了可再删 ===');
+const fold = await page.evaluate(() => {
+  const gs = [...document.querySelectorAll('#mem-groups .mem-group')];
+  return gs.map(g => ({
+    name: g.querySelector('[data-head] span').textContent.trim(),
+    groups: [...g.querySelectorAll('details.mem-grp')].map(d => ({
+      k: d.dataset.memgrp, open: d.open,
+      sum: d.querySelector('summary').textContent.trim(),
+      n: d.querySelectorAll('.mem-item').length,
+      hard: d.querySelectorAll('[data-mhard]').length,
+      restore: d.querySelectorAll('[data-restore]').length
+    }))
+  }));
+});
+console.log('   ' + JSON.stringify(fold));
+const fA = fold.find(x => x.name === A.name) || { groups: [] };
+const gOn = fA.groups.find(x => x.k === 'on') || {};
+const gOff = fA.groups.find(x => x.k === 'off') || {};
+t('★ 每个角色下面的记忆分成已启用 / 非启用两组', fA.groups.length === 2 && !!gOn.k && !!gOff.k, fA.groups.map(x => x.k));
+t('★ 已启用默认展开，非启用默认折叠', gOn.open === true && gOff.open === false, fA.groups.map(x => x.open));
+const gOnTexts = await page.evaluate(() => [...document.querySelectorAll('#mem-groups details.mem-grp[data-memgrp="on"] .mem-item .txt')].map(x => x.textContent));
+t('已启用组里没有已删除的那条', !gOnTexts.some(x => x.includes('A记住的事一')), gOnTexts);
+t('★ 非启用组里含已删除的那条（1 条）', gOff.n === 1, gOff.n);
+t('★ 非启用的 deleted 有「彻底删除」+ 恢复', gOff.hard === 1 && gOff.restore === 1, gOff);
+t('summary 里标着「已启用 / 非启用」和条数', String(gOn.sum || '').indexOf('已启用') >= 0 && String(gOff.sum || '').indexOf('非启用') >= 0 && /\d+\s*条/.test(String(gOn.sum || '')), [gOn.sum, gOff.sum]);
+// 灰了再删：点「彻底删除」→ 确认框 → 库里这条真的没了
+await page.evaluate(() => document.querySelector('#mem-groups [data-mhard]').click());
+await sleep(600);
+const confirmOpen = await page.evaluate(() => !document.getElementById('modal').classList.contains('hidden'));
+t('点「彻底删除」有确认框', confirmOpen === true, confirmOpen);
+await page.evaluate(() => document.getElementById('modal-ok').click());
+await sleep(900);
+const afterHard = await page.evaluate(async (a) => {
+  const o = indexedDB.open('ai-companion');
+  const db = await new Promise(r => { o.onsuccess = () => r(o.result); });
+  const ms = await new Promise(r => { const q = db.transaction('memories').objectStore('memories').getAll(); q.onsuccess = () => r(q.result); });
+  db.close();
+  return ms.filter(m => m.charId === a.id).map(m => ({ text: m.text, status: m.status || '' }));
+}, A);
+t('★ 彻底删除后库里这条真的没了（不是还在的 deleted）', !afterHard.some(m => m.text.includes('A记住的事一')), JSON.stringify(afterHard.map(x => x.text)));
+
+console.log('');
 if (errs.length) console.log('  JS 错误: ' + JSON.stringify(errs));
 t('全程无 JS 错误', errs.length === 0, errs.join(' | '));
 

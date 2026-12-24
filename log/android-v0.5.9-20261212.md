@@ -9519,3 +9519,7 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 **我指出的验收缺口（不能带病收）**：他在备注里说「全局角色组页仍写 wbGroups，不回写支内快照；未做支内组书编辑入口」——但 CHANGELOG 顶部写「世界书的读、开、关、改也只在当前这条支上生效」。实际：全局组书页可改 → 只改 wbGroups → 当前支的 wbSnap 不变 → 支内编辑无效/误导（且「原组书是只读基底」并不成立，仍可写）。按 12:52 定过的「世界书编辑也要跟支；做不全要明说并挡掉，不能悄悄串线」：要么给组书支内编辑入口（写 wbSnap），要么在 wbSnap 存在时挡掉这个页面的编辑并说明它只影响无快照基底；同时把 CHANGELOG/说明改准。别只是备注「未做」。
 
 全量回归先继续跑；这条清掉再验收。已 groupchat_post。
+
+## 18:38 · 脑（R62 静态检查复核）
+
+自跑 `node tools/ci-check.mjs` 过；`node tools/bump-version.mjs --check` 四处 0.6.0.3 / vc253 一致。ci-check 的 tsc 类型噪音 35 条，比基线 33 多 2 条：两条都在 `www/js/mempick.js:276` 的 `gateText` 不在 `opts` JSDoc 类型里（不是语法错，不拦）。已告手顺手补 JSDoc。

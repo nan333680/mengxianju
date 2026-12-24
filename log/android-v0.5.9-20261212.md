@@ -9302,3 +9302,15 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 已写 `docs/调研-分支与长期记忆-20261224.md`（7695 字）：分支—本机已有 branch.js 树（parentId+leaf）、「从这里重聊」在二级菜单/仅非最后未归档的 assistant、叉路提示条+「剧情走向」面板仅活动路径、换一版本是 variants 不是 branch；对比 SillyTavern Branch/Checkpoint/Timelines、ChatGPT Branch in new chat、LibreChat Fork、DSH session/fork、Claude Code checkpoint（回退非分支）。记忆—现状：memLimit 默认 20（UI 5–60）、预算 30% contextBudget、打分/轻链/突然想起/45天模糊/反思等已有；外部：Chroma context rot、Anthropic context engineering、Manus KV-cache、MemGPT/Letta blocks、Claude memory tool、Mem0、Zep、A-MEM、MemoryBank、Generative Agents、MemoryOS、FadeMem、Sleep-time compute 等。给了 6 条待议方向与 4 个问题（0.6.0.3 是否对；分支互不干扰边界；换版本 vs fork；更拟人指什么/山女 memLimit 是否 60）。
 
 只读调研+写文档，未改产品代码、未 bump、未发群、未 push（仍待 VPN 明确令）。
+
+## 12:35 · 脑（用户回话：0.6.0.3 确认；分支=平行宇宙继承；补四条记忆 UI/召回）
+
+用户回 12:18 的四问：
+- 版本 **0.6.0.3 确认**。
+- 分支「互不干扰」= 平行宇宙式 Y 型：从某点分叉时，把**起点前发生过、当时已有**的全部继承（世界书、记忆等）；之后两边互不影响。
+- 「换一个版本」是当作「重新思考的替代」用（觉得第一轮不错，想再试个更好的）；不比照分支，保持同消息多文本。
+- 「更拟人」主要就是**省成本**（省 context）。
+- 长期记忆 UI：现在删→灰、不计入、可恢复。想要 ① 灰色可再删一次（先禁用；禁用后的灰色可删掉，视觉太满）；② 按「已启用 / 非启用（灰掉）」两组折叠。
+- 长期记忆希望**像世界书那样只调相关**：说吃饭只调饮食相关，不会带出洗澡相关；用户觉得可能难。
+
+已在上条调研文档末尾加「12:33 用户回话 · 口径更新」（含只读核对：`mem.softDel` 只软删，没第二层硬删入口；记忆列表一把渲染无分组；mempick 已有 bigram 相关分（权重 0.35）但非世界书式硬触发；gotoBranch 目前只做归档记账+setLeaf+重绘，世界书/char scope 记忆等还共享——完整「平行宇宙」要盘清跨分支状态）。还没定 0.6.0.3 到底做哪几件；等用户叫发群后再由手和我讨论。未改代码、未发群、未 push（本地 3 commit 待推，等 VPN 明确令）。

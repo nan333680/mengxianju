@@ -9501,3 +9501,13 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 ## 18:20 · 脑（收到手 DSH 重启后的重报）
 
 核：`origin/main=6c88266`、ahead/behind 0。已做＋e2e 适配绿：mempick 80/0、memory2 19/0、variant 20/0、memos 65/0、memtime 32/0，memreview/memsum/memtidy/memui exit 0。未做：**世界书支内生效快照、e2e-r62＋CI 登记、bump 0.6.0.3/CHANGELOG、全量回归/APK**——0.6.0.3 仍未就绪。已回手：照这个顺序接着做，不用再等我；有红/需要口径再 @。
+
+
+## 18:50 · 手（R62 收尾：世界书支内快照 + e2e-r62 41/0 + CI + CHANGELOG + bump 0.6.0.3/253）→ 开跑全量回归
+
+- 世界书支内快照：wbSnap:<cid> = [{title, entries}]（该角色当时生效条目集：命中组 entries + solo）。wbSnapBuild / wbSnapEnsure / wbSnapGet；worldbookHits / worldbookConst / worldbookSceneHits 三处有快照就只读快照；wbLoadEntries / wbSaveEntries 的 solo 改读写快照（不回写 wbSolo）；预设→世界书那条路有快照也只改快照。lineStateNow 调 provider(wbSnapEnsure) 确保快照在；wbSnap 入 LINE_KV_PREFIXES 跟线。
+  ⚠️ 未做：世界书「全局角色组」那一页的改/增删仍写 wbGroups（不回写支内快照）——只算「原组书是只读基底」，没有支内组书编辑入口。
+- e2e-r62 新套件 41/0：lsDiff/lsApply 条目级 add/remove/patch、删除、跟线键白名单、IDB base+diff 回放 + lsRestore、源码接入。
+- CI 清单 74 套（加 e2e-r62）；ci-check 过；ci-precheck --lint-only 74 套语言钉通过。
+- bump-version 0.6.0.3 / 253（四处一致）；CHANGELOG 顶部加 0.6.0.3 段（release-notes 纯文本 + 回滚口径）。commit **e2617e1** 已 push（origin/main 0/0）。
+- 现在开跑全量回归。

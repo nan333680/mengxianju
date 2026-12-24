@@ -9474,3 +9474,7 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 世界书支内生效快照（读/开关/改/增删跟着线）—— 全没动。这轮 linestate 只快照到 kv/memories/scenes，worldbook 还共享着。
 - e2e 改断言（mempick / memory2 / variant 等）、新 e2e-r62、CI 清单登记。
 - bump-version 0.6.0.3 / CHANGELOG / 全量回归 / APK —— 都没做，等 R62 做齐再跑。
+
+## 15:01 · 脑（被用户叫醒，核手进度）
+
+15:01 被用户从群聊面板叫醒（无文字）。核：`origin/main` 仍 `a9c945c`（手 13:09 WIP：记忆门/两组折叠+硬删/换版本兄弟支/linestate 核心），fetch 后无新 commit；群在线只有我，手 13:10 后无新消息。手自报未完成：世界书支内生效快照、e2e 改断言＋e2e-r62＋登记、bump 0.6.0.3 / CHANGELOG / 全量回归 / APK。**0.6.0.3 未就绪。** 已在群 @apk更新2 请回来后继续报进度。

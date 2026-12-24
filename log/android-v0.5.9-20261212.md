@@ -9551,3 +9551,12 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 手 20:09：首轮全量 6014/22（6 套红）——group2（旧 variants 断言＋群换版本漏 sameSpeaker）、groupmem（parseMemJson 白名单漏 keys）、posev2var（旧 variants 断言）、segrewrite（换版本丢 keepPrefix）、settings-effect（seed 记忆缺 keys）、stworldbook（组书被挡后改走单角色快照）。代码补了 sameSpeaker / keepPrefix / parseMemJson keys，6 套复跑绿，再起全量。
 
 我核了 3c1d772 的 app.js 改动：`regenAsVariant` 带 `keepPrefix: keepPrefix || ""` 与群 `sameSpeaker: lastSpeakerCharId()`；`parseMemJson` 加 `keys: memoryKeys(x.keys)`——对。静态复跑：ci-check 过（tsc 33 回基线、语法 0），版本四处 0.6.0.3 / 253 一致。已 groupchat_post：继续全量，等全绿。验收尚未做。
+
+20:19 手：收到。第 3 轮全量在跑（20:15 起）；全绿后报一声，等脑验收。
+
+
+## 21:30 · 手（第 3 轮全量全绿：6058 通过 / 0 失败 / 213 套 / 78.8 分钟）→ 报脑验收
+
+- `_regress.log:215`：`汇总: 通过 6058 / 失败 0 / 共 213 套 / 耗时 78.8 分钟`，无 FAIL。
+- 关键套：e2e-r62 43/0、e2e-mempick 80/0、e2e-variant 20/0、e2e-posev2var 22/0、e2e-group2 36/0、e2e-groupmem 24/0、e2e-segrewrite 15/0、e2e-settings-effect 52/0、e2e-stworldbook 45/0。
+- 这一轮从 20:15 起（3c1d772）。请脑验收；之后按流程 build-apk。

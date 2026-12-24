@@ -22,6 +22,25 @@ import { memoryDay, memoryLine, MEMORY_STATUS } from './memory.js';
 // ⚠️ 不要再往上加：0.35 以上会开始挤掉人设和最近几轮，那时她会"记得很久以前、忘了刚才"。
 export const MEMORY_BUDGET_SHARE = 0.3;
 
+// v0.6.0.3 记忆相关门（「像世界书那样只调相关」）：
+// 过门 = 触发词 keys 命中，或 bigram 相关分 ≥ 阈值；pinned 常驻，open 常驻最多 3 条。
+// 阈值是【初值】：旧 lastPick 39 份去重后 sem>0 31/304（10.2%）、13/39 轮有，max .069；
+// .02 ≈ 1 个二字重合。拿不到全候选+query，真机观察后再调，不要当拍死的数。
+export const MEM_GATE_SEM = 0.02;
+export const MEM_GATE_OPEN_MAX = 3;
+
+/** 触发词命中：keys 里任意一条（不区分大小写）出现在本轮文本里。 */
+export function memKeysHit(m, text) {
+  const t = String(text == null ? '' : text).toLowerCase();
+  if (!t) return false;
+  const ks = Array.isArray(m && m.keys) ? m.keys : [];
+  for (const k of ks) {
+    const s = String(k == null ? '' : k).trim().toLowerCase();
+    if (s && t.includes(s)) return true;
+  }
+  return false;
+}
+
 // 默认估算：中文按 0.65 token/字，英文按 0.28。
 // app.js 里有更准的 estimateMsgTokens，接线时注入进来覆盖它。
 export function defaultMemoryTokens(text) {
@@ -220,7 +239,9 @@ export function pickMemories(opts = {}) {
   const ctx = { userText: String(opts.userText == null ? '' : opts.userText), userGrams: null, nowDay };
   if (!forScene && ctx.userText) ctx.userGrams = bigramsOf(ctx.userText);
   const scored = new Map();
-  if (!forScene) for (const m of candidates) scored.set(m, scoreOf(m, ctx));
+  // v0.6.0.3：sem 要单独留一份给相关门（scoreOf 里 0.35×sem 只是一部分）
+  const semMap = new Map();
+  if (!forScene) for (const m of candidates) { scored.set(m, scoreOf(m, ctx)); semMap.set(m, semanticScore(m.text, ctx.userGrams)); }
   candidates.sort((a, b) => {
     const pa = a.pinned === true ? 0 : 1;
     const pb = b.pinned === true ? 0 : 1;
@@ -240,6 +261,28 @@ export function pickMemories(opts = {}) {
     return (b.ts || 0) - (a.ts || 0);
   });
 
+  // v0.6.0.3 相关门（脑 12:45 / 12:52 / 12:56 口径）：
+  //   pinned 常驻（不限）；open 常驻最多 3 条（按旧分排序后的前 3，多出的仍走相关门）；
+  //   其余：keys 撞本轮文本 OR sem ≥ MEM_GATE_SEM。
+  //   forScene（写戏）不走这道门 —— 那套按场次张力，不是对话检索。
+  const openCore = new Set();
+  if (!forScene) {
+    for (const m of candidates) {
+      if (m.pinned === true || m.open !== true) continue;
+      if (openCore.size >= MEM_GATE_OPEN_MAX) break;
+      openCore.add(m);
+    }
+  }
+  const gateText = String(opts.gateText != null ? opts.gateText : (opts.userText == null ? '' : opts.userText));
+  const gateVia = (m) => {
+    if (forScene) return 'scene';
+    if (m.pinned === true) return 'pinned';
+    if (openCore.has(m)) return 'open';
+    if (memKeysHit(m, gateText)) return 'keys';
+    if ((semMap.get(m) || 0) >= MEM_GATE_SEM) return 'sem';
+    return '';
+  };
+
   // —— 注入行怎么算：原文 / 模糊版 ——
   // 抽成小函数是为了「轻链接」那一段能复用同一套判据（两处不一致就会
   // 出现「同一件事，主选的那条模糊了，链接带进来的那条没模糊」这种错位）。
@@ -254,6 +297,8 @@ export function pickMemories(opts = {}) {
   let tokens = 0;
   for (const m of candidates) {
     const text = String(m.text);
+    const via = gateVia(m);
+    if (!via) { dropped.push({ id: m.id, text, reason: '没过相关门（没撞到触发词，相关分 ' + Math.round((semMap.get(m) || 0) * 1000) / 1000 + '）' }); continue; }
     if (used.length >= limit) { dropped.push({ id: m.id, text, reason: '条数满了（已用 ' + limit + ' 条）' }); continue; }
     // —— 选择性遗忘 ——
     // 判定只用库里已有的三个信号：多久了 / 有没有标强度 / 是不是琐事。
@@ -287,7 +332,8 @@ export function pickMemories(opts = {}) {
       day: recency(m) || 0,
       cb: false,
       blur,
-      why: m.pinned === true ? '你钉住的' : (KIND_WHY[String(m.kind || 'fact')] || '较早的事实')
+      why: m.pinned === true ? '你钉住的' : (KIND_WHY[String(m.kind || 'fact')] || '较早的事实'),
+      via
     });
   }
 
@@ -320,8 +366,10 @@ export function pickMemories(opts = {}) {
       if (inUsed.has(m.id)) continue;
       const who = String(m.who || '');
       const key = String(m.key || '');
-      const via = (who && hooks.get('w:' + who)) || (key && hooks.get('k:' + key));
+      // v0.6.0.3：轻链接只留「同 key」，且仍要过相关门 —— 不再因为 who 相同就无条件 +2。
+      const via = key ? hooks.get('k:' + key) : null;
       if (!via) continue;
+      if (!gateVia(m)) continue;
       const text = String(m.text);
       const { blur, line } = lineFor(m);
       const cost = Math.max(1, est(line));
@@ -343,7 +391,7 @@ export function pickMemories(opts = {}) {
         sources: Array.isArray(m.sourceMsgIds) ? m.sourceMsgIds.slice() : [],
         tokens: cost,
         score: 0,
-        sem: 0,
+        sem: Math.round((semMap.get(m) || 0) * 1000) / 1000,
         heat: Number(m.heat) || 0,
         open: m.open === true,
         day: recency(m) || 0,
@@ -351,42 +399,15 @@ export function pickMemories(opts = {}) {
         blur,
         link: true,
         linkTo: via.id,
-        why: via.who && who && via.who === who ? '和上面那条说的是同一个人' : '和上面那条是同一件事'
+        via: gateVia(m),
+        why: '和上面那条是同一件事（同 key）'
       });
       linked++;
     }
   }
 
-  // —— 「她突然想起来」——
-  //
-  // 方案 §记忆检索要求每轮注入里至少有 1~2 条【不是当场相关】的记忆：
-  // 全是当场相关的，读起来像检索结果；偶尔翻出来一件很久以前的事，才像一个人。
-  // 抽的条件（都要满足）：
-  //   · 不是 pinned —— 钉住的已经足够显眼，不用再提醒
-  //   · 距这一轮 >= 3 天 —— 今天刚说的不叫「想起来」
-  //   · 有情绪（heat>=3）或者没完（open）—— 琐事翻出来没有意义
-  //   · 这一轮他说的话没有直接提到它（语义重合 < 0.34）—— 提了就不算突然
-  // 最多 2 条（注入 >= 8 条时才给第二条）：多了会把这一轮变成回忆录。
-  // 只对聊天模式生效；小说模式要按场次的张力来，不玩「突然想起来」。
-  if (!forScene && used.length >= 4) {
-    const cbPool = used.filter(x =>
-      x.cb !== true && x.pinned !== true && !x.legacy &&
-      // ⚠️ v0.5.8：链接进来的那条不算「突然想起来」。
-      //    它的 sem 恒为 0（见上面 link 段的字面量），所以 (x.sem||0) < 0.34 必然成立，
-      //    只要够老、有情绪就会被抽中；而 memoryBlockText 的前缀优先级是
-      //    cb ? 突然想起来 : link ? 和上面那条是一路的 : '' —— cb 会盖掉 link，
-      //    于是一条【顺着当前话题联想出来】的记忆被标成无关旧事，语气整个跑偏。
-      //    memoryBlockText 上面那段注释早就写着"链接来的一条不该再说突然想起来"，
-      //    这里补上，让两处终于一致。
-      !x.link &&
-      x.day && nowDay && (nowDay - x.day) >= 3 &&
-      (x.heat >= 3 || x.open === true) &&
-      (x.sem || 0) < 0.34
-    );
-    cbPool.sort((a, b) => (b.score || 0) - (a.score || 0));
-    const want = used.length >= 8 ? 2 : 1;
-    for (let i = 0; i < Math.min(want, cbPool.length); i++) cbPool[i].cb = true;
-  }
+  // v0.6.0.3：「突然想起来」与「只调相关」冲突 → 先停（以后可做默认关的开关）。
+  // 这里原来是「抽 1~2 条 sem<0.34 的旧记忆」的整段；需求变了就删掉，不设隐藏默认开。
 
   // v0.5.8：同一条不能既在「用了」又在「没进来」。
   //

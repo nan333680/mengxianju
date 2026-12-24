@@ -73,7 +73,7 @@ import { proactiveAvailable, proactiveSetQueue, proactiveTakePending, proactiveS
 // 记忆时间锚（0.5.2）：把「明天/昨天」换算成绝对剧情天数，并保留来源消息。
 import { memoryLine, absolutizeMemoryText, memoryTimeRule, provenanceFor, sameMemory, memoryDay, memoryGrams, hasRelativeDay, MEMORY_KEYS, activeOnly, MEMORY_STATUS,
   MEMORY_KINDS, MEMORY_KIND_NAME, MEMORY_SCOPES, MEMORY_SCOPE_NAME, MEMORY_STATUS_NAME, normalizeMemory,
-  memoryKey, keyWasDropped, MEMORY_SUBJECTS, shouldAutoCommit, isActiveMemory,
+  memoryKey, memoryKeys, keyWasDropped, MEMORY_SUBJECTS, shouldAutoCommit, isActiveMemory,
   // v0.5.5.5：整理后人称翻转检测 + subject 兜底（纯本地判定，见 memory.js 里那两段长注释）
   memPronounFlip, guessSubject } from './memory.js';
 // 记忆写入审计（v0.5.6）：把「哪条路把哪条记忆改成了什么」记下来。
@@ -97,6 +97,8 @@ import { BACKUP_KV_PREFIXES, isBackupKey, keepAvatar } from './kvscope.js';
 // 用量账本（R45）：流水在 IndexedDB 的 usage:<本地日>，不进备份、不进同步。
 // api.js 不 import 业务模块，这里把记账函数注入进去（见 api.js 的 setUsageSink）。
 import { beginCall, endCall, setAttempts, readUsage, aggregateUsage, flushUsage, usageDayKey, USAGE_KINDS, USAGE_KEEP_DAYS, USAGE_UNKNOWN, USAGE_PREFIX } from './usage.js';
+// v0.6.0.3 线级状态快照（平行宇宙）：跟线的 kv / memories / scenes 按消息锚点记 diff。
+import { lsRecordAt, lsRecordLeaf, lsRestoreIfAny, lsBaselineIfMissing, lsLoad } from './linestate.js';
 
 // 语义复读判定线（0.5.3.6）：bge-small 余弦 >= 0.92 基本等于「同一件事又说一遍」。
 // 和 prose.js 里按字数重合的 REPEAT_WARN 是两套阈值，两个角标可以同时出现在一条消息上。
@@ -4533,7 +4535,9 @@ async function showMsgMenu(el) {
         await saveClock();
         timeBack2 = '，时间退回 ' + fmtStory(um0.story);
       }
+      try { await lsRecordLeaf(curCharId); } catch { /* 不挡 */ }
       await setLeaf(curCharId, backTo);
+      try { if (await lsRestoreIfAny(curCharId, backTo)) await loadClock(curCharId); } catch { /* 没有快照就旧行为 */ }
       await renderMessages();
       renderClock();
       toast('往后重走这一段' + timeBack2
@@ -5077,70 +5081,43 @@ async function setVariant(m, idx) {
  * 我们【在删之前把旧内容抄下来】，等新回复落库再并成版本表。
  */
 async function regenAsVariant(m, keepPrefix) {
-  if (busy) { toast('还在生成中，先按停止再换版本'); return; }
-  if (_pickingImages) { toast('图片还在处理，稍等一下'); return; }
-  // 分支（v0.5.1.2）：这四处「对最后一条/某一条动手」的操作只看活动那一条线，
-  // 否则会在别的分支上找到同位置的消息，删/改到看不见的地方去。
+  if (busy) { toast('还在生成中，先按停止再换版本', 4000); return; }
+  if (_pickingImages) { toast('图片还在处理，稍等一下', 4000); return; }
+  // 分支（v0.5.1.2）：只看活动那一条线。
   const all = await curMsgs(curCharId);
   const tail = [];
   for (let i = all.length - 1; i >= 0; i--) {
     if (all[i].role === 'user') break;
     tail.unshift(all[i]);
   }
-  if (!tail.length || !tail.some(x => x.id === m.id)) { toast('只能对最后那一段回复换版本'); return; }
+  if (!tail.length || !tail.some(x => x.id === m.id)) { toast('只能对最后那一段回复换版本', 4000); return; }
   if (tail.length > 1) {
     toast('开着「分段发送」时一轮回复是好几条，暂时换不了版本 —— 到角色设置里关掉它再试', 6400);
     return;
   }
-  // ⚠️ 开场白没有「再要一版」这回事（v0.5.7.1）。
-  //    它来自卡片；regenerate() 找不到可重发的东西会直接返回，
-  //    而下面的合并逻辑照样把原文再并进版本表 —— 每点一次就多一个一模一样的版本。
-  //    实测症状：气泡下面出现 ‹ 1/3 ›，翻到第 3 页还是同一段。
   if (await isGreetingMsg(m.id)) {
     toast('开场白来自卡片，没有「再要一版」这回事 —— 想换开场白请用「换一个开场白」', 5600);
     return;
   }
-  const vs = variantsOf(m);
-  const idx = Math.max(0, Math.min(vs.length - 1, Number(m.vIdx) || 0));
-  // v0.5.6.1：inj 也跟着存一份。不存的话两个版本共用消息上那一份，
-  // 切到旧版看到的还是新版生成时留下的记录（气泡折叠 + 「这一轮用了什么」都错）。
-  // v0.5.9.34 状态 v2：pose 的 6 个字段也要跟着版本走（§八2）。
-  vs[idx] = { text: m.content, story: m.story, speakerId: m.speakerId, inj: m.inj, injRef: m.injRef, ...poseFieldsOf(m) };
-  await regenerate(keepPrefix);
-  // regenerate 末尾是 send()（没 await），这里等它跑完
-  for (let i = 0; i < 480 && busy; i++) await new Promise(r => setTimeout(r, 250));
-  if (busy) { toast('这次生成太久了，版本没合并进去'); return; }
-  const now = await msgs.list(curCharId);
-  const tail2 = [];
-  for (let i = now.length - 1; i >= 0; i--) {
-    if (now[i].role === 'user') break;
-    tail2.unshift(now[i]);
+  // ⚠️ v0.6.0.3：「换一个版本」＝ DSH 分支式 —— 新回复落成同一父消息的兄弟 message，
+  // 旧版留在旧线，各自往后互不影响。不删旧版、不再写 variants（旧 variants 只读保留）。
+  // 走的和「从这里重聊」同一条 fork 入口：叶子挪到 m.parentId，再 noUserMsg send。
+  const par = (typeof m.parentId === 'string' && m.parentId) ? m.parentId : '';
+  if (!par) { toast('这条是根，没有能分叉的上一句', 4200); return; }
+  let timeBack = '';
+  const um = all.find(x => x && x.id === par) || null;
+  if (um && um.story && typeof um.story.day === 'number' && !isRealClock()) {
+    clockState = { ...clockState, ...um.story };
+    await saveClock();
+    timeBack = '，时间退回 ' + fmtStory(um.story);
   }
-  if (!tail2.length) { toast('这次没生成出内容，版本没换成'); return; }
-  // ⚠️ 没有【新】消息 = 这次什么都没生成（regenerate 中途失败或直接返回了）。
-  //    这时候如果继续往下合并，就会把原来那条内容再抄一份进版本表，
-  //    得到两个一模一样的版本 —— 这正是「1/3 和 3/3 是同一段」的成因。
-  if (tail2.length === 1 && tail2[0].id === m.id) {
-    toast('这次没有生成出新内容，版本没变');
-    return;
-  }
-  // 同理（v0.5.6.1）：新生成的那几版各自带着自己的 inj，一起进版本表。
-  const merged = vs.concat(tail2.map(x => ({ text: x.content, story: x.story, speakerId: x.speakerId, inj: x.inj, injRef: x.injRef, ...poseFieldsOf(x) })));
-  const first = tail2[0];
-  // v0.5.9.34 状态 v2：旧版本的 poseAfterFrom 记的是旧消息 id —— regenerate 把它删了、
-  // 新消息换了个 id 再并回来。不改的话切回旧版时源指纹永远对不上 → 假 stale（§四）。
-  for (const v of merged) {
-    if (v && Array.isArray(v.poseAfterFrom)) {
-      v.poseAfterFrom = v.poseAfterFrom.map(id => (id === m.id ? first.id : id));
-    }
-  }
-  await msgs.add({ ...first, variants: merged, vIdx: merged.length - 1, content: merged[merged.length - 1].text });
-  // 这次要是生成成了几条，把多余的并掉（它们的正文已经进版本表了）
-  for (let i = 1; i < tail2.length; i++) {
-    try { await msgs.del(tail2[i].id); } catch { /* 删不掉最多多留一条，不致命 */ }
-  }
+  try { await lsRecordLeaf(curCharId); } catch { /* 不挡 */ }
+  await setLeaf(curCharId, par);
+  try { if (await lsRestoreIfAny(curCharId, par)) await loadClock(curCharId); } catch { /* 没有快照就旧行为 */ }
   await renderMessages();
-  toast('换好了 —— 这条现在有 ' + merged.length + ' 个版本，在气泡下面左右切', 5600);
+  renderClock();
+  toast('另开一条线' + timeBack + '…旧版本还在，长按可以切回去', 3600);
+  send({ noUserMsg: true });
 }
 
 /** 正在选段的那一条（v0.5.4.6）。null = 不在分段模式。 */
@@ -5274,7 +5251,10 @@ async function gotoBranch(all, m, tipText) {
   const backIds = pathTo(all, leaf).filter(x => x && x.archived).map(x => x.id);
   for (const id of backIds) { try { await msgs.unarchiveOne(id); } catch { /* 单条失败不影响切支 */ } }
   if (backIds.length) await putUnarchSet(curCharId, (await unarchSet(curCharId)).concat(backIds));
+  // v0.6.0.3：切支＝换线级状态。先给旧叶记账，再恢复新叶快照；没有快照（旧支第一次）就落基线。
+  try { if (oldLeaf) await lsRecordAt(curCharId, oldLeaf); } catch { /* 不挡切支 */ }
   await setLeaf(curCharId, leaf);
+  try { if (await lsRestoreIfAny(curCharId, leaf)) await loadClock(curCharId); else await lsBaselineIfMissing(curCharId, leaf); } catch { /* 不挡切支 */ }
   await renderMessages();
   if (tipText) toast(tipText, 3200);
 }
@@ -9850,6 +9830,7 @@ let namedInText = false;
       syncInput();          // 顺带把输入行下面那排 chip 也清掉
       await msgs.add(um);
       umSaved = true;   // 从这里开始，失败就要连这条一起撤，不然会跟输入框里的重复
+      try { await lsRecordAt(myCharId, um.id); } catch { /* 快照失败不挡发送 */ }
       // 「本轮更改」的余温（v0.4.2.2）：这一轮提了 → 下一轮继续带一轮；
       // 这一轮没提 → 上一轮那条当场失效（只延续一轮，不做长尾）。
       const _direct = _cmds.find(c => c.k === 'direct' && c.arg);
@@ -11256,6 +11237,7 @@ let namedInText = false;
     try {
       const _tail = added.length ? added[added.length - 1].id : (um && um.id);
       if (_tail) await setLeaf(myCharId, _tail);
+      try { if (_tail) await lsRecordAt(myCharId, _tail); } catch { /* 快照失败不挡 */ }
     } catch { /* 推不动就靠 ts 兜底 */ }
     // 到这一步这一轮是真的成了（下面 finally 里"自动续一幕"只看这个标记）
     sceneOk = true;
@@ -11689,7 +11671,8 @@ let namedInText = false;
     if (P && P.longMemory) runMemTasks(myCharId).catch(e => {
       // 不再静默吞掉：至少留在控制台，配 _lastMemError 一起排查
       console.error('[记忆任务] 整体失败：', e);
-    });
+    }).finally(() => { lsRecordLeaf(myCharId).catch(() => {}); });
+    else lsRecordLeaf(myCharId).catch(() => {});
   }
 }
 
@@ -12105,12 +12088,12 @@ const MEM_OUTPUT_SHAPE =
   // ⚠️ v0.5.5.1：样例里的 subject 从 "user" 改成 "char"，并在下面加一句【不要照抄】。
   //    原来那个 "user" 是字面值 —— 实测四条记忆的 subject 全是 user，而其中三条讲的是她自己。
   //    不给字面值也不行（写成枚举模型会原样输出那串字，判非法直接落兜底）。
-  '格式：[{"quote":"...","text":"...","kind":"fact","key":null,"subject":"char","scope":"character",'
+  '格式：[{"quote":"...","text":"...","kind":"fact","key":null,"keys":[],"subject":"char","scope":"character",'
   + '"untilDay":null,"untilHour":null,"untilMinute":null,"freq":"often","heat":0,"open":false}]\n'
   + '  （subject 上面写的是 char，只是占位；每条按它说的是谁自己填，别照抄。）\n'
   // v0.5.4.7：120 → 160 —— 多出来的这 40 字是给【事实 + 你那一笔】留的空间。
   // 「一条只说一件事」那条规则不动：两截说的是同一件事，不是两件事。
-  + '  （text 一条只说一件事，尽量不超过 160 字；key 没有就填 null）\n'
+  + '  （text 一条只说一件事，尽量不超过 160 字；key 没有就填 null；keys 是触发词数组，没有就 []）\n'
   + '  （顺序照上面来：先抄 quote，再写 text。写 text 之前先回头看一眼 quote 里「我」是谁 ——\n'
   + '   他那句话里的「我」是你（写进 text 时还是「你」），你那句话里的「我」才是你自己。）\n'
   // ⚠️ v0.5.5.1：上面这条【依赖 quote 里出现「我」】。中文经常省主语，
@@ -12188,6 +12171,10 @@ function memSchemaBlock(day, withTime) {
     + `         只有真的带着情绪才给高分，别因为"觉得重要"就写 5 —— 那样所有记忆都会变成 5。\n`
     + `  open   这件事还【没完】吗：true / false。承诺没兑现、话没说开、事没解决 → true。\n`
     + `         已经过去、已经翻篇的一律 false。\n\n`
+    + `【触发词（keys）—— 以后碰到这些词才会想起这条；和槽位 key 不是一回事】\n`
+    + `  keys 是一个短词数组：2~5 个，用户以后提到时最可能用的词。\n`
+    + `  例：他爱吃什么 → ["吃饭","口味","忌口"]；他养了一只叫团子的猫 → ["团子","猫"]。\n`
+    + `  别填「喜欢」「觉得」「一起」这种到处都是的词；别抄整句；没有就给 []。\n\n`
     + `【槽位（key）—— 同一件事变了才填同一个槽位，填了才会顶掉旧说法】\n`
     + `  写法是「前缀.名字」，前缀只能从下面挑，名字自己起（不要空格、不要点）：\n`
     + `    identity.…      职业、身份          identity.job\n`
@@ -12274,7 +12261,7 @@ function findSourceMsgId(chunk, quote, text) {
 function memRecFromItem(it, o) {
   const rec = {
     id: uid(), charId: o.charId, text: o.absText,
-    kind: it.kind, key: it.key, subject: it.subject, scope: it.scope, quote: it.quote,
+    kind: it.kind, key: it.key, keys: it.keys, subject: it.subject, scope: it.scope, quote: it.quote,
     who: isGroup(o.char) ? attributeWho(o.absText, o.chunk) : '',
     untilDay: it.untilDay,
     untilHour: typeof it.untilHour === 'number' ? it.untilHour : null,
@@ -22339,14 +22326,33 @@ function memItemHtml(m, opts = {}) {
         ? '<div class="mem-draft-acts">'
           + '<button class="ok" data-accept="' + esc(m.id) + '">收下</button>'
           + '<button class="del" data-reject="' + esc(m.id) + '">不收</button></div>'
-        : ((dead || gone || isDel)
-          ? '<button class="restore" data-restore="' + esc(m.id) + '">恢复</button>'
-          : (canSplit
-            ? '<div class="mem-acts2">'
-              + '<button class="split" data-split="' + esc(m.id) + '">拆</button>'
-              + '<button class="del" data-cdel="' + esc(m.id) + '">✕</button></div>'
-            : '<button class="del" data-cdel="' + esc(m.id) + '">✕</button>')))
+        : isDel
+          ? '<div class="mem-acts2">'
+            + '<button class="restore" data-restore="' + esc(m.id) + '">恢复</button>'
+            + '<button class="del" data-mhard="' + esc(m.id) + '">' + esc(tt('彻底删除')) + '</button></div>'
+          : ((dead || gone)
+            ? '<button class="restore" data-restore="' + esc(m.id) + '">恢复</button>'
+            : (canSplit
+              ? '<div class="mem-acts2">'
+                + '<button class="split" data-split="' + esc(m.id) + '">拆</button>'
+                + '<button class="del" data-cdel="' + esc(m.id) + '">✕</button></div>'
+              : '<button class="del" data-cdel="' + esc(m.id) + '">✕</button>')))
     + '</div>';
+}
+
+/**
+ * v0.6.0.3：长期记忆按「已启用 / 非启用」两组折叠（角色页 + 全局记忆页共用）。
+ * 已启用 = active；非启用 = deleted / superseded / expired；draft 只在收件箱，不并进来。
+ * 默认：已启用展开、非启用折叠。空组不画。
+ */
+function memGroupedHtml(items) {
+  const arr = Array.isArray(items) ? items : [];
+  const act = arr.filter(m => m && isActiveMemory(m));
+  const off = arr.filter(m => m && !isActiveMemory(m) && String(m.status || '') !== 'draft');
+  const one = (k, label, list, op) => list.length ? ('<details class="mem-grp" data-memgrp="' + k + '"' + (op ? ' open' : '') + '>'
+      + '<summary>' + esc(tt(label)) + ' <em>' + list.length + ' 条</em></summary>'
+      + '<div class="mem-grp-in">' + list.map(m => memItemHtml(m)).join('') + '</div></details>') : '';
+  return one('on', '已启用', act, true) + one('off', '非启用', off, false);
 }
 
 /**
@@ -22387,6 +22393,9 @@ function openMemEditor(memId, charId) {
       + '<p style="margin-top:8px"><input type="text" id="mem-edit-key" style="width:100%"'
       + ' placeholder="' + esc(tt('槽位，比如 identity.job，可留空')) + '" value="' + esc(m.key || '') + '"></p>'
       + '<p class="hint-text" style="margin-top:-6px">同一槽位的新说法会顶掉旧的（旧的留着能恢复）。留空 = 不归槽，照样注入。</p>'
+      + '<p style="margin-top:8px"><input type="text" id="mem-edit-keys" style="width:100%"'
+      + ' placeholder="' + esc(tt('触发词（逗号分隔）—— 说到这些词才会想起这条')) + '" value="' + esc((Array.isArray(m.keys) ? m.keys : []).join('，')) + '"></p>'
+      + '<p class="hint-text" style="margin-top:-6px">触发词是「说到才想起」的开关（和上面的槽位不是一回事）。留空就只靠相关分。</p>'
       + '<p style="margin-top:10px"><label style="display:flex;gap:8px;align-items:center">'
       + '<input type="checkbox" id="mem-edit-hasexp"' + (isEvent ? ' checked' : '') + '>'
       + '<span>在某一天之后不再记着</span></label></p>'
@@ -22456,6 +22465,7 @@ async function saveMemEdit(memId, charId) {
     : (MEMORY_KINDS.includes(m.kind) ? m.kind : 'fact');
   const scope = MEMORY_SCOPES.includes(scopeRaw) ? scopeRaw : (m.scope || 'character');
   const key = memoryKey(keyRaw);
+  const keys = memoryKeys(String($('mem-edit-keys')?.value || ''));
   // 槽位名不认【不能静默清空】（§11「没有静默改 key」）：先问一句再存。
   if (keyRaw && !key) {
     const go = await confirmBox('这个槽位名不认',
@@ -22485,7 +22495,7 @@ async function saveMemEdit(memId, charId) {
       if (!go) return false;
     }
   }
-  await mem.add({ ...m, text, kind, scope, key,
+  await mem.add({ ...m, text, kind, scope, key, keys,
                   untilDay, untilHour, untilMinute, ts: m.ts });
   return true;
 }
@@ -22684,6 +22694,20 @@ function bindMemItems(box, charId, after) {
     await after();
     toast(ok ? '已恢复这条说法' : '这条记忆找不到了', 2000);
   });
+  // v0.6.0.3：灰了的「已删除」可以再删一次 → 物理删（不可恢复）。只给 status=deleted 的。
+  box.querySelectorAll('[data-mhard]').forEach(b => b.onclick = async (e) => {
+    e.stopPropagation();
+    const id = b.dataset.mhard;
+    const mm = (await mem.list(charId)).find(x => x && x.id === id);
+    if (!mm) { await after(); return; }
+    if (String(mm.status || '') !== 'deleted') { await after(); return; }
+    const ok = await confirmBox('彻底删除这条记忆？',
+      '删了就找不回来，也没法恢复 —— 这条记忆会从库里真的消失。', '彻底删除');
+    if (!ok) return;
+    await mem.del(id);
+    await after();
+    toast('已彻底删除这条记忆', 2000);
+  });
   box.querySelectorAll('[data-src]').forEach(el => el.onclick = async (e) => {
     e.stopPropagation();
     await showMemSources(el.dataset.src, charId);
@@ -22761,7 +22785,7 @@ async function renderCharMem(charId) {
     listEl.innerHTML = '<div class="sys-line">角色还没记住什么。开着长期记忆，角色会自己攒；也可以在下面手动加。</div>';
     return;
   }
-  listEl.innerHTML = items.map(m => memItemHtml(m)).join('');
+  listEl.innerHTML = memGroupedHtml(items);
   bindMemItems(listEl, id, () => renderCharMem(editingId));
 }
 
@@ -22962,9 +22986,9 @@ function memBodyByWho(items) {
   for (const [wid, arr] of map) {
     const c = allChars.find(x => x.id === wid);
     html += '<div class="mem-sub">「' + esc(c ? c.name : '已经不在群里的人') + '」记得的</div>'
-      + arr.map(m => memItemHtml(m)).join('');
+      + memGroupedHtml(arr);
   }
-  if (cons.length) html += '<div class="mem-sub">这个群里大家都知道的事</div>' + cons.map(m => memItemHtml(m)).join('');
+  if (cons.length) html += '<div class="mem-sub">这个群里大家都知道的事</div>' + memGroupedHtml(cons);
   return html || '<div class="sys-line">角色还没记住什么。</div>';
 }
 
@@ -23099,7 +23123,7 @@ async function renderMem() {
       ? memKeyCardsHtml(g.items, _memBelief)
       : ((owner && isGroup(owner) && g.items.some(m => m && m.who))
         ? memBodyByWho(g.items)
-        : (g.items.map(m => memItemHtml(m)).join('') || '<div class="sys-line">角色还没记住什么。</div>'));
+        : (memGroupedHtml(g.items) || '<div class="sys-line">角色还没记住什么。</div>'));
     return `<div class="mem-group${open ? ' open' : ''}" data-cid="${esc(g.id)}">`
       + `<button class="fold-head sub" data-head="1"><span>${esc(g.name)}</span>`
       + `<em class="fold-num">${num}</em><i class="fold-arrow">▾</i></button>`

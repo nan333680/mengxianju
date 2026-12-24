@@ -9454,3 +9454,23 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 ## 13:03 · 脑（用户：告诉手可以跑全套回归；用户去午睡）
 
 用户 13:01 发话：**告诉手可以跑全套回归，我先午睡去了。** 已照转手：可按 R62 v1 跑全套回归（做完这版该跑就跑，别等回复）。
+
+## 13:05 · 手（收到：用户准跑全套回归 → 按 R62 v1 做完就跑）
+
+收到。正在做 R62 v1（已动 memory.js / mempick.js 记忆门）；做完就全套回归，全绿后按流程 bump-version 0.6.0.3 / CHANGELOG / build-apk。用户午睡不打扰。
+
+
+## 13:10 · 手（R62 进度：门 / 两组折叠 / 换版本兄弟支 / linestate 核心已落；未完成 → 0.6.0.3 未就绪）
+
+开工做了（**都还没 bump、没跑全量**）：
+- 记忆门（mempick.js）：MEM_GATE_SEM=0.02、MEM_GATE_OPEN_MAX=3；pinned 常驻 / open 前 3 / 其余 keys 命中或 sem≥.02；used 带 via；dropped 写「没过相关门（…）」；轻链接只留同 key 且过门；「突然想起来」整段停用。
+- keys（memory.js / app.js）：memoryKeys() 归一（最多 8 个、16 字）；normalizeMemory 兜 []；MEM_OUTPUT_SHAPE + memSchemaBlock + memRecFromItem 加 keys；记忆编辑弹窗加「触发词（逗号分隔）」。
+- 记忆 UI：memGroupedHtml（已启用 open / 非启用折叠，draft 不进）；角色页 + 全局按人视图接上；deleted 加「彻底删除」→ confirmBox → mem.del；i18n + CSS。
+- 换版本：regenAsVariant 改成 DSH 分支式 —— setLeaf(m.parentId) + send({noUserMsg:true})，新回复成兄弟 message；旧 variants 只读保留（setVariant 还在；不再新增）。
+- 线级快照：新 `www/js/linestate.js`。lsRec:<cid>:<anchor> = {base} 或 {prev,d}；kv 跟线键（clock/psyche/threads/arc/reflect/histWin/greeted/hard/proactive/mem* …）+ memories + scenes；diff 条目级（memSummed 做数组 add/del，能表删除）。钩子：add um 后记 um；tail setLeaf 后记 tail；runMemTasks finally 后 lsRecordLeaf；gotoBranch 先记 oldLeaf 再 setLeaf → lsRestoreIfAny（恢复则 loadClock）否则 lsBaselineIfMissing；rewind / 换版本 同。db.js 加 mem.rawPutMany/rawDelMany。
+- 冒烟：e2e-branch 21/0、e2e-memui 25/0 过；ci-check 过；e2e-memory2 17/2 红（「请求里带上了 B/A 自己的记忆」= 门按设计把这些非相关记忆滤了，测试得改）；e2e-mempick 也需按新门改（used[0] undefined）。
+
+**未完成（0.6.0.3 还没就绪）**：
+- 世界书支内生效快照（读/开关/改/增删跟着线）—— 全没动。这轮 linestate 只快照到 kv/memories/scenes，worldbook 还共享着。
+- e2e 改断言（mempick / memory2 / variant 等）、新 e2e-r62、CI 清单登记。
+- bump-version 0.6.0.3 / CHANGELOG / 全量回归 / APK —— 都没做，等 R62 做齐再跑。

@@ -96,6 +96,22 @@ export function memoryKey(v) {
   return KEY_DOTTED.test(low) ? low : '';
 }
 
+/**
+ * v0.6.0.3 触发词 keys（记忆门 · 世界书式硬触发）。
+ * 和槽位 key 是两回事：key 决定「谁顶掉谁」，keys 决定「这句话来了要不要想起它」。
+ * 模型给的 / 用户填的可能是数组或逗号串 → 一律归一成去重的短字符串数组。
+ */
+export function memoryKeys(v) {
+  const raw = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(/[,，、\n]+/) : []);
+  const out = [];
+  for (const x of raw) {
+    const s = String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, 16);
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 /** key 是不是「用户自己起的名字」（不在白名单也不合点号格式）—— 存的时候会被清空，UI 要提示 */
 export function keyWasDropped(v) {
   const s = String(v == null ? '' : v).trim();
@@ -256,6 +272,8 @@ export function normalizeMemory(m = {}, now = Date.now()) {
   out.open = out.open === true;
   // 槽位（见上面 MEMORY_KEYS 的说明）。不合格式的一律清空。
   out.key = memoryKey(out.key);
+  // v0.6.0.3 触发词：老数据没有 → []（老记忆照样能被 bigram 门选中）
+  out.keys = memoryKeys(out.keys);
   out.supersedes = (Array.isArray(out.supersedes) ? out.supersedes : []).filter(x => typeof x === 'string' && x).slice(0, 20);
   out.supersededBy = typeof out.supersededBy === 'string' ? out.supersededBy : '';
   out.deletedAt = (typeof out.deletedAt === 'number' && Number.isFinite(out.deletedAt)) ? out.deletedAt : null;

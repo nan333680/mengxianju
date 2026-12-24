@@ -524,8 +524,8 @@ export const mem = {
     return this.mark(id, { status: MEMORY_STATUS.ACTIVE, deletedAt: null, untilDay: null, untilHour: null, untilMinute: null });
   },
   /**
-   * 物理删。只给"清空这个角色的数据"用（规格 §6.3 允许的唯一场景），
-   * 界面上的删除按钮一律走 softDel。
+   * 物理删。v0.6.0.3 起界面也有入口了：记忆「非启用」组里 status=deleted 的「彻底删除」
+   * （确认不可恢复之后调用）。普通删除仍走 softDel。规格 §6.3 的「清空这个角色的数据」照旧用。
    */
   async del(id) {
     const db = await openDB();
@@ -535,8 +535,27 @@ export const mem = {
       t.oncomplete = () => { notifyMemChanged(); res(undefined); };
       t.onerror = () => rej(t.error);
     });
+  },
+
+  /** v0.6.0.3 线级快照恢复：原样写回 / 删除（不走 normalize、不跑冲突计划）。只给 linestate 用。 */
+  async rawPutMany(list) {
+    const arr = (list || []).filter(x => x && x.id);
+    if (!arr.length) return 0;
+    const db = await openDB();
+    const t = db.transaction('memories', 'readwrite');
+    for (const m of arr) t.objectStore('memories').put(m);
+    return new Promise((res, rej) => { t.oncomplete = () => { notifyMemChanged(); res(arr.length); }; t.onerror = () => rej(t.error); });
+  },
+  async rawDelMany(ids) {
+    const arr = (ids || []).filter(Boolean);
+    if (!arr.length) return 0;
+    const db = await openDB();
+    const t = db.transaction('memories', 'readwrite');
+    for (const id of arr) t.objectStore('memories').delete(id);
+    return new Promise((res, rej) => { t.oncomplete = () => { notifyMemChanged(); res(arr.length); }; t.onerror = () => rej(t.error); });
   }
 };
+
 
 // ---------- 世界书 ----------
 // 结构说明：

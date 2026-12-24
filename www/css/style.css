@@ -588,6 +588,14 @@ input[type=file]{ width:auto; padding:0; border:none; background:none; }
   color:var(--pri-text); background:transparent; border:1px solid var(--pri);
 }
 
+/* v0.6.0.3：长期记忆两组折叠（已启用 / 非启用） */
+.mem-grp{ margin:2px 0 10px; }
+.mem-grp > summary{ list-style:none; cursor:pointer; padding:6px 4px; font-size:12.5px; color:var(--fg2); user-select:none; }
+.mem-grp > summary::-webkit-details-marker{ display:none; }
+.mem-grp > summary::before{ content:'▸ '; }
+.mem-grp[open] > summary::before{ content:'▾ '; }
+.mem-grp > summary em{ font-style:normal; color:var(--fg3); margin-left:4px; }
+
 /* 记忆来源弹层（v0.5.1.1）：每条来源一段，讲的人 + 第几天 + 原文 */
 .mem-src{ padding:9px 11px; border-radius:10px; background:var(--bg2); border:1px solid var(--line); margin-bottom:8px; }
 .mem-src .mh{ font-size:11.5px; color:var(--fg3); margin-bottom:4px; }

@@ -614,6 +614,15 @@ const EXTRA_ZH = {
  * 直接拿原文查表，中文下原样返回 —— 没登记过的也不会变。
  */
 const BY_ZH = {
+  // v0.6.0.3：记忆两组折叠 / 彻底删除 / 触发词
+  '已启用': 'Active',
+  '非启用': 'Inactive',
+  '彻底删除': 'Delete permanently',
+  '彻底删除这条记忆？': 'Delete this memory permanently?',
+  '删了就找不回来，也没法恢复 —— 这条记忆会从库里真的消失。': 'It cannot be recovered — this memory will be gone for good.',
+  '已彻底删除这条记忆': 'That memory is gone for good',
+  '触发词（逗号分隔）—— 说到这些词才会想起这条': 'Triggers (comma separated) — mention one and this memory comes up',
+  '触发词是「说到才想起」的开关（和上面的槽位不是一回事）。留空就只靠相关分。': 'Triggers decide when this memory comes up (unlike the slot above). Leave empty to rely on the relevance score only.',
   // 长按消息的菜单
   '编辑重发': 'Edit & resend',
   // ⚠️ v0.4.3：长按菜单新增的一项。它是 app.js 里动态拼出来的中文原文，

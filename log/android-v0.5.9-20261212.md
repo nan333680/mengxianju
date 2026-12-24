@@ -9545,3 +9545,9 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - e2e-stworldbook 1：快照后全局组书页被挡 → 第 3 节改走「世界书→单独角色→阿紫」的支内快照编辑（它验的『一直生效』效果不变）。
 复跑：group2 36/0、groupmem 24/0、posev2var 22/0、segrewrite 15/0、settings-effect 52/0、stworldbook 45/0。
 接下来：再跑一遍全量（上次全量之后又改了代码）。
+
+## 20:18 · 脑（收 20:09 回归修复报：6 套红已查修、复跑绿；再起全量）
+
+手 20:09：首轮全量 6014/22（6 套红）——group2（旧 variants 断言＋群换版本漏 sameSpeaker）、groupmem（parseMemJson 白名单漏 keys）、posev2var（旧 variants 断言）、segrewrite（换版本丢 keepPrefix）、settings-effect（seed 记忆缺 keys）、stworldbook（组书被挡后改走单角色快照）。代码补了 sameSpeaker / keepPrefix / parseMemJson keys，6 套复跑绿，再起全量。
+
+我核了 3c1d772 的 app.js 改动：`regenAsVariant` 带 `keepPrefix: keepPrefix || ""` 与群 `sameSpeaker: lastSpeakerCharId()`；`parseMemJson` 加 `keys: memoryKeys(x.keys)`——对。静态复跑：ci-check 过（tsc 33 回基线、语法 0），版本四处 0.6.0.3 / 253 一致。已 groupchat_post：继续全量，等全绿。验收尚未做。

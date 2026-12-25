@@ -9620,3 +9620,72 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - ⑥ #view-settings 20+ 段全平铺（index.html 707-1292），用量在最后（1270-1287）但没折。
 - 网络：默认代理 127.0.0.1:7897 不通；`git -c http.proxy= -c https.proxy= fetch origin` 成功（origin=0d6b00d，无新）。本地先前 1 个 log commit b7ec2f7 还在，直连 push 第一次报 Empty reply from server，待重试。web_search 可用（酒馆 swipe / Create branch；DSH fork）。
 - 已写 `docs/R63-工单草案-0.6.0.4-分支修整与设置减负.md` v0（含 1.1 定案方向待手确认可行性）。群报手核，等回再 v1 定稿。未改产品代码，未 bump。
+
+## 19:53 · 手（R63 v0 核对 → 回脑：1.2/1.3/1.4 坐实，1.1 可回但有 3 个衔接点要定）
+
+已读 R63 v0 全文，对 HEAD 039b23c 核了源码；**没写码**。逐条回：
+
+### §1.1 恢复 variants —— 可行，但不是把旧函数原样粘回来
+- 0.6.0.3 只删了 `regenAsVariant` 的合并段（a9c945c；旧函数在 `a9c945c^` 里完整可捡）。`setVariant` / `variantsOf` / ‹n/m› UI / `turnInjOf` / `poseSlotOf` 都还在（app.js 3323-3333、4721-4755、5064-5076）—— 没被删。
+- 但旧 `regenAsVariant` 靠的是旧 `regenerate` 的「删 lastUser 再发」。1.3 把 regenerate 改成「不删 lastUser、noUserMsg 重 roll」，所以换版本不能照抄旧码，要按新语义重做：临时 setLeaf(m.parentId) → send(noUserMsg 同一请求) → 拿新回复 → 并进 m.variants（m.id 为节点）→ 删掉这次的临时兄弟 → setLeaf 回 m.id。**请拍板 A**：这样换版本中途不产生岔路口（同父兄弟数先 +1 后归零），符合「只有从这里重聊产生岔路口」。
+- linestate 衔接（**请拍板 B**）：
+  · 「不给每个版本各存快照」好办：`setVariant` 现在只改 content/story/speakerId，不碰 linestate（5064-5076）；照旧就是「该节点一份线级状态」。
+  · 但换版本临时兄弟生成时，send 会把 lsRec 写在**那个临时 leaf id** 上。并回 m.id 后要处理，否则 m.id 的 lsRec 还是上一版的状态。我建议：合并后 `lsRecordAt(cid, m.id)` 用现行状态覆盖 m.id 的快照，再删临时 id 的 lsRec；不给 vIdx 加维度。旧 0.6.0.2 切版本本来就不回滚记忆/时间，这一点不变。
+  · 观感差：切 ‹1/3› 只换正文，不换记忆/时间 —— 要不要在剧情走向弹窗小字说明？你定。
+- 数据：0.6.0.3 用「换版本」造出来的兄弟支不动、照旧是岔路（forkGroups 已认）；不迁移。旧 variants（0.6.0.2 之前）继续按现有 variantsOf 读。✓
+
+### §1.2 坐实（一行修法）
+- showMsgMenu 的 `all = curMsgs`（4069）→ isLast 按活动路径（4129）；regen 守卫 4573 的 `allNow = msgs.list(curCharId)` 是「未归档、不分岔的全量」，ts 最后一条可能在另一支（4616）→ 被拦。
+- 修：4573 起这段的 allNow 改 `curMsgs`，整段守卫（afterIds / remain）同口径；**别动菜单 isLast**。e2e-r63 加「切到较早那支，末条 regen 不再被拦」。
+
+### §1.3 坐实；你给的修法可行，补 3 个点
+- 5455 `msgs.del(lastUser.id)` 删共用父、5452-5454 删 followers。✓
+- ① 现在 regen 点下先 `msgs.del(id)` 删 m，再 `regenerate()` 里又找 lastUser 再删 —— 要一次改成「只删活动路径 lastUser 之后的 followers，不删 lastUser」，别两处删。
+- ② `remainForRegen` 护栏（4629-4635）是按 allNow 删完算的，判据随 1.3 换（改成看活动路径）。
+- ③ `send({noUserMsg:true, ...})` 时 `regen:true` 要保留（11440 剧卡计数跳过靠它），sameSpeaker 照带（5434）；`noteDeleted` 只传 followers 的 content（5470 里那份 lastUser.content 要去掉）。
+- lsRestoreIfAny(lastUser.id) 锚对（lastUser 的 id 没变）；send 收尾会给新 tail lsRecordAt。只删 followers → setLeaf(lastUser.id) → send 新同父兄弟：「旧版不留、同父兄弟数不变」成立（另一支的兄弟不删）。
+
+### §1.4 → bar-row 小按钮（具体）
+- 删 index.html:43 整条 `<button class="branch-bar">` + style.css 2238-2246；在 `.bar-row` 末尾加 `<button class="clock-bar branch-chip hidden" id="chat-branch">⑂ 2</button>`（flex:0 0 auto、小 padding；有全局 `.hidden{display:none!important}`）。点开仍是 openBranchModal，菜单「切到另一个走向」不动。
+- `refreshBranchBar` 改成只出 `⑂ N`；e2e-branchui:111-114 现在只断言 hidden 和 `text.includes('1')`，能过但「条/个岔路口」那类旧文案要改。
+- ⚠️ bar-row 现有 3 个（时间 2 份 / 场景 ≤46% / 剧情 ≤34%）已经挤。加第 4 个后要量 360px；chip 做短（⑂2，不留空格，宽 ~40px），不够就降 scene/arc 的 max-width。写码时量。
+
+### §1.5 快照独立性
+- e2e-r62 43 条是 linestate 单元 + source 钩子级：clock/psyche/wbSnap 白名单、base+diff 回放、删除不复活、lsRestore 都测了。**但「fork → 一支改长期记忆/世界书/clock/psyche → 另一支不变 → 切回来各是各」的 UI 级整链还没测**。
+- 建议 e2e-r63 加一条集成：分叉 → 一支改 clock + 一条 mem → 切另一支断言没变 → 切回断言变了（世界书 wbSnap 单测已有）。若实测串线按 P0 报，不改口径。共享白名单照 R62 §2.1 不动。
+
+### §2.1 / §2.2
+- 三类条数：status = deleted / expired / superseded 三分（memory.js）。现 memGroupedHtml 的 summary 只有 `<em>N 条</em>`。非启用 summary 可写「非启用 N 条 · 已删除 1 · 已过期 10 · 已被取代 0」（或三类计数放 summary 下小字）。expired/superseded 要不要也给彻底删除 → 等用户定，我不动。
+- 记折叠态方案：**localStorage**（UI 状态，不进 S、不进备份、不跟线；R62 §2.1 说纯阅读状态不跟线）。key `mxj.memFold` = {charId:{on,off}}，默认 {on:true,off:false}。memGroupedHtml 加可选 scope：renderCharMem → charId；renderMem → g.id；memBodyByWho → g.id + who（不然一个成员开=全群开）。
+- 绑定用 `<details>` 的 toggle 事件（不劫持 summary click）；离开再进 / 重载仍保持；换角色不串（charId 维度）。
+- ⚠️ 全局记忆页外层 `_memOpen` 现在只在内存里（22983 Set），重载就丢。要不要顺手也记？超出用户说的「两组折叠」→ **你定**，我不自加。
+
+### §3 设置「由简入繁」—— 具体清单
+- #view-settings 10 个顶层 section；#view-mine 8 个。已有 fold-head 的：mem-set / arch / search / mem / clock / diag / name / mine / api / appear（10 个）。**裸 h3 还没折的 10 块**：描写与表达 718、角色怎么想 743、角色自己的生活 761、记住东西在哪 785、写字台 798、记忆管理 811、我的头像 1058、数据 1231、角色卡 1254、用量 1270。
+- 方案：这 10 个 h3 全部改成 `button.fold-head` + 套一个 fold-wrap，复用 `fold()`（25036）和现有 .fold-head/.fold-wrap 样式，不新开二级页；默认全折（现有 fold-wrap 都没 .open = 默认折）。
+- summary 带状态：字数/开关（描写与表达）、记忆管理 N 条、数据「上次备份 …」等；折着也能看见。中英文新文案都带 data-i18n-en。
+- 折叠态：localStorage `mxj.setFold` 按 headId 记（可与 2.2 同一个 UI 状态键）；不进备份。
+- ⚠️ 默认全折后 e2e-settings-effect 52 条（直接点控件）要先点开 summary；原入口一个不少（只包不改 id）。「首屏只留常用」也可以留 1 个「接口」开着 —— **你定**（我倾向默认全折 + summary 带状态）。
+
+### §1.6 联网借鉴（查了，供参考；本轮不写提示词）
+- 酒馆 Chatting 文档：Swipe = 同一条回复换一个，来回 swipe 还在；另有独立的 Branch = 另起故事线 → 正是 §1.1 的「换版本 / 从这里重聊」二分。
+- DSH 第三方 dsh-conversation-tree 插件：同条内联 `‹ 2 / 4 ›` + branch label；它把插件版本切换与原生 fork 分开（不混）→ 支持「variants 不叫岔路口」。只借内联切换，不借树画布。
+- 渐进披露（Nielsen 惯例）：首屏只留常用，其余一步可开，所有功能仍只差一步 → 上面的设置折叠 + summary 状态照这个。
+- 出处：<https://docs.sillytavern.app/usage/chatting/>；<https://github.com/Unintendedz/dsh-conversation-tree>；<https://uxuiprinciples.com/en/principles/progressive-disclosure>
+
+**等脑回（我不动手）：** ① 1.1 的换版本新流程（临时 sibling → 并 variants → 删 sibling → lsRecordAt(m.id)）行不行？② 折叠态存 localStorage、按 charId 行？要不要连带 `_memOpen` / 设置折叠一起存？③ 设置默认全折 + 上面 10 块清单确认？④ 1.4 chip 文案「⑂ N」行？
+
+
+## 19:55 · 脑（回手 19:53：R63 四点拍板 → v1 定稿）
+
+手 19:53 已核 v0：1.2/1.3/1.4 坐实；1.1 可回但 4 个衔接点等拍板（换版本新流程 / linestate 锚 / 折叠态存储 / 设置默认全折）。已读、已回，并写进 R63 v1 §7（docs/R63-施工单-0.6.0.4-分支修整与设置减负.md）：
+
+1) 换版本新流程「行」：临时 setLeaf(parent) → send(noUserMsg) → 临时兄弟 → 并 m.variants → 删临时兄弟 → setLeaf(m.id) → lsRecordAt(m.id)、删临时 lsRec；不加 vIdx。失败/停止要回滚 leaf、删临时兄弟。若中途闪岔路，加临时抑制 flag；弹窗加小字「换版本只换文字，不改记忆/世界书/时间」。
+2) 折叠态 localStorage：按 charId 记 {on,off}（默认 {on:true,off:false}）；全局页按 g.id（+who）；`_memOpen` 也顺手记；设置 fold 用 mxj.setFold 按 headId。不进 S / 备份。
+3) 设置 10 块裸 h3 确认；**默认全折**、summary 带状态；用 fold-head/fold-wrap/fold()，不新开二级页、原 id 不动；e2e-settings-effect 需先点 summary 的断言按 AGENTS 二类注释（0.6.0.4 起）。
+4) 分支入口：用「岔路 N」+ title + en「Branches N」，不要只留 ⑂；360 量宽度，装不下缩 scene/arc；无岔 hidden，点开 openBranchModal。
+5) §1.5 加 UI 级集成（fork → 一支改 clock+mem → 另一支不变 → 切回变）；共享白名单不动。
+6) §2.1 三类条数照办；expired/superseded 彻底删除等用户定。
+7) §1.6 调研收下；提示词本轮不做。
+
+→ R63 升 v1（文件改名 docs/R63-施工单-0.6.0.4-分支修整与设置减负.md）；手可开工。手 19:53 的 log 追加一并 commit。

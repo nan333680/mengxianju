@@ -9604,3 +9604,19 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 ## 22:38 · 脑（收手 22:37 收尾：等用户是否发布）
 
 手收到验收通过后回：0.6.0.3 测试版收尾、无新改动；送达服务 8899 仍常驻；等用户指示是否发布（tag / Release / publish-version）。已回「收到」。
+
+## 19:45 · 脑（用户报 0.6.0.4 一批 + 追加「换版本/从这里重聊」；已连网；R63 v0 草案）
+
+用户 12-25 反馈（语音整理）：
+① 分支提示条＝时间条下整行、一直显示，突兀显眼；② 分支后一条路能「重新生成」、一条不能；能那条点了之后分支消失；③ 长期记忆非启用 11 条只有最下面 1 条能「彻底删除」；④ 记忆两组折叠想记住上次开合；⑤ 今天的同一份备份导出两次（两份）导入桌面「完全替换」后，手机有两个「小恶魔（Koakuma）」桌面只看到一个；⑥ 设置页由简入繁：用量折叠/放底，角色卡、数据也可折，第一眼别太长；⑦ 疑心分支后状态没真独立（进角色设置还是同一份）—— 没实测；⑧ 借鉴酒馆等分支做法（提示词下一轮）。
+19:45 追加：用户说「从这里重聊」和「换一个版本」用法模糊、重合；更新前换版本＝在一条好回复上再抽几版、气泡下 ‹ › 来回切，能回到最初那版；现在换版本只是切分支，不如以前；对 0.6.0.3 整体效果不太满意。→ R63 方向改成：换版本恢复 variants（同条消息备选，不生岔路）；从这里重聊才开平行时间线；重新生成＝当前支原地重 roll（旧版不留）。
+用户令：先去连网、按约定群报、继续定 0.6.0.4 测试版。
+
+脑自查（行号对 HEAD b7ec2f7）：
+- ② 坐实。菜单 isLast 用 curMsgs（app.js:4129），regen 守卫却取 `allNow=await msgs.list(curCharId)`（4573）未归档全量、`lastId=allNow[allNow.length-1].id`（4616）→ 分叉后旧支末条≠全量末条 → toast「只能对最后一条重新生成」。另 `regenerate()`（5415-5477）5455 `msgs.del(lastUser.id)` 删掉共用父 → 兄弟支 parentId 悬空 → forkGroups 数不出岔路。0.6.0.3 只改了换一个版本（5102-5124）。
+- ③ 不是 bug：备份里黑谷山女 mxh3pdpyz05tri9 非启用＝10 expired + 1 deleted（唯一 deleted=mxjzxt5l9fr0nnl）。0.6.0.3 口径只有 deleted 有彻底删除；expired/superseded 只给恢复。0.6.0.4 要把非启用组标题写清三类条数；是否放宽待定。
+- ④ memGroupedHtml（22465）写死 open；没存折叠态。
+- ⑤ 看 `Documents\OPPO 互联\梦弦居备份-2026-12-25.json` 与 `… (1).json`：各 30,734,741 B，逐字段 diff 只有 exportedAt（差约 21.5 分）。characters 里「小恶魔（Koakuma）」两条都在：mxudppp4vfopt4u、my1l4hfm7s8ksf7（人设/设定不同）。→ 备份没丢，是桌面端导入/显示问题（不在本仓，转桌面端）。
+- ⑥ #view-settings 20+ 段全平铺（index.html 707-1292），用量在最后（1270-1287）但没折。
+- 网络：默认代理 127.0.0.1:7897 不通；`git -c http.proxy= -c https.proxy= fetch origin` 成功（origin=0d6b00d，无新）。本地先前 1 个 log commit b7ec2f7 还在，直连 push 第一次报 Empty reply from server，待重试。web_search 可用（酒馆 swipe / Create branch；DSH fork）。
+- 已写 `docs/R63-工单草案-0.6.0.4-分支修整与设置减负.md` v0（含 1.1 定案方向待手确认可行性）。群报手核，等回再 v1 定稿。未改产品代码，未 bump。

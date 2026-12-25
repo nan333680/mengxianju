@@ -2137,6 +2137,8 @@ async function saveSettings(patch) {
     console.error('[settings] 写库失败', err);
     try { toast('设置没能存下来（这次改动重启后会丢）：' + ((err && err.message) || err), 5200); } catch {}
   }
+  // 0.6.0.4（R63 §3）：折叠摘要上的状态跟着设置变
+  try { refreshSettingsFoldHints(); } catch { /* 摘要刷新不该挡保存 */ }
 }
 
 function applyTheme() {
@@ -4570,7 +4572,10 @@ async function showMsgMenu(el) {
       //
       // 改成：先判断能不能重生成，能才删；开场白单独走"补时间标签"这条路。
       // 与 rewind 分支共用同一套判据（复审 ★6：两处不一致）
-      const allNow = await msgs.list(curCharId);
+      // ⚠️ 0.6.0.4（R63 §1.2）：守卫必须和菜单 isLast 同一口径 —— 活动路径 curMsgs。
+      // 以前这里是 msgs.list(curCharId)（未归档全量、含各支），分叉后 ts 最新那条在
+      // 另一支 → 旧支末条 ≠ 全量末条 → 被「只能对最后一条重新生成」拦下。
+      const allNow = await curMsgs(curCharId);
       const isGreeting = await isGreetingMsg(id);
       if (isGreeting) {
         // 他已经调过具体时间 → 只把时间标签补上，不动开场白本身。
@@ -4633,31 +4638,10 @@ async function showMsgMenu(el) {
         toast('这条前面没有能重发的消息了 —— 再往前就是开场白。想重来请用「清空聊天记录」', 4600);
         return;
       }
-      // 普通情况：这条产生的记忆同样要清掉 —— 和另外两个操作保持一致。
-      // 需求三个操作行为统一：「我点了重新思考和编辑重发以及"这里重聊"了后
-      // 后续的都会删掉……要动」。
-      // ⚠️ 退回剧情时间（v1.21.28 修，复审 新7_）。
-      //
-      // 起因：edit(1160) 和 rewind(1237) 都会 clockState = {...clockState, ...m.story}，
-      // del / regen / regenerate() 全程没有这段 —— 而 rewind 分支末尾就是调 regenerate()，
-      // 【同一路径两个入口行为不同】。
-      // 实测：edit 后 clock 回到 day 2；regen 后 clock 仍在 day 9，新消息带着第 9 天。
-      //
-      // 现实时间模式下不退（与 edit/rewind 的写法一致）。
-      if (m && m.story && typeof m.story.day === 'number' && !isRealClock()) {
-        clockState = { ...clockState, ...m.story };
-        await saveClock();
-        renderClock();
-      }
-      await msgs.del(id);
-      // ⚠️ 滚动摘要一并作废（v1.21.42），与另外三个操作保持一致
-      await purgeRemoved([m]);
-      await kv.set('memNeedTidy:' + curCharId, true);
-      // 同上（v1.21.54）：先重绘再等整理，否则这条回复消失得无声无息。
-      // T2 P1-1：生成中跳过，别把正在上屏的气泡销毁（只换调用点，不动 renderMessages 内部）
-      await renderMessagesIfIdle();
-      // 不 await（T2 P0-1）：理由与并发代价见 edit 分支那条注释
-      tidyNow();
+      // 0.6.0.4（R63 §1.3）：删除与重发都交给 regenerate()。
+      // 以前这里先删 id 再调 regenerate()（它又删 lastUser）—— 分叉后 lastUser 是
+      // 两支共用父，删掉它兄弟支就断了（岔路口消失）。regenerate() 现在只删
+      // 活动路径的 followers、不删 lastUser（见该函数）。
       regenerate();
     }
   };
@@ -4960,11 +4944,12 @@ function poseMemberAt(path, idx) {
  * · 换版本（regenAsVariant）改过 vIdx → 按正文 hash 在 variants 里找 slot，不认 vIdx（§八2）。
  * · 自己新建 AbortController，不复用 abortCtl.signal；用户按停止中断的回复走不到这里。
  */
+let _lastPostPose = null;   // 0.6.0.4：send 里那趟 fire-and-forget 的 postPoseAfter（换版本合并前要等它）
 async function postPoseAfter(charId, added) {
   if (!charId || !Array.isArray(added) || !added.length) return;
   const last = added[added.length - 1];
   if (!last || !last.id) return;
-  const srcIds = added.map(x => x.id);
+  let srcIds = added.map(x => x.id);
   const srcHash = poseHash(added.map(x => String(x.content || '')).join('\n'));
   const contentHash = poseHash(String(last.content || ''));
 
@@ -5021,13 +5006,20 @@ async function postPoseAfter(charId, added) {
   // 写前校验（§六5 / §八2）：同 charId、消息还在、还在活动路径、当前版本正文没变。
   let all = [];
   try { all = await msgs.list(charId); } catch { return; }
-  const m = all.find(x => x.id === last.id);
-  if (!m) return;
+  let m = all.find(x => x.id === last.id);
+  if (!m) {
+    // 0.6.0.4（R63 §1.1）：「换一个版本」把临时兄弟并回 m.variants 之后会删掉临时 id，
+    // 这时 postPoseAfter 还可能在跑。按正文 hash 在活动路径上找那个节点（同一版）。
+    try { path = await curMsgs(charId); } catch { return; }
+    m = path.find(x => x && x.role === 'assistant' && poseWriteSlot(x, contentHash)) || null;
+    if (!m) return;
+    srcIds = [m.id];
+  }
   const byId = new Map(all.map(x => [x.id, x]));
   if (srcIds.some(id => !byId.has(id))) return;
   if (poseHash(srcIds.map(id => String((byId.get(id) || {}).content || '')).join('\n')) !== srcHash) return;
   try { path = await curMsgs(charId); } catch { return; }
-  if (!path.some(x => x.id === last.id)) return;
+  if (!path.some(x => x.id === m.id)) return;
 
   // 换版本竞态：按正文 hash 在 variantsOf 里找 slot，不认 vIdx（§八2）。
   const slot = poseWriteSlot(m, contentHash);
@@ -5077,9 +5069,14 @@ async function setVariant(m, idx) {
 
 /**
  * 给最后那一条回复再要一个版本（不删旧的那版）。
- * 走的是现成的 regenerate()：它会删掉这一轮并重发。
- * 我们【在删之前把旧内容抄下来】，等新回复落库再并成版本表。
+ * 0.6.0.4（R63 §1.1）：换版本回到 variants —— 同一条消息的多个备选，气泡下面 ‹1/3›
+ * 来回切；不新建岔路、不计入「岔路口」。0.6.0.3 的「换版本=兄弟支」只留旧数据照旧能切。
+ *
+ * 做法：临时把叶子挪到 m.parentId → noUserMsg send 出一版新的临时兄弟 →
+ * 把正文并回 m.variants（m.id 为节点）→ 删掉临时兄弟 → 叶子回 m → lsRecordAt(m.id)。
+ * 失败 / 按了停止：临时兄弟删掉、叶子回 m、不并。
  */
+let _variantTmp = false;   // 换版本的临时兄弟期间 → refreshBranchBar 先别画「岔路 N」
 async function regenAsVariant(m, keepPrefix) {
   if (busy) { toast('还在生成中，先按停止再换版本', 4000); return; }
   if (_pickingImages) { toast('图片还在处理，稍等一下', 4000); return; }
@@ -5099,28 +5096,79 @@ async function regenAsVariant(m, keepPrefix) {
     toast('开场白来自卡片，没有「再要一版」这回事 —— 想换开场白请用「换一个开场白」', 5600);
     return;
   }
-  // ⚠️ v0.6.0.3：「换一个版本」＝ DSH 分支式 —— 新回复落成同一父消息的兄弟 message，
-  // 旧版留在旧线，各自往后互不影响。不删旧版、不再写 variants（旧 variants 只读保留）。
-  // 走的和「从这里重聊」同一条 fork 入口：叶子挪到 m.parentId，再 noUserMsg send。
   const par = (typeof m.parentId === 'string' && m.parentId) ? m.parentId : '';
   if (!par) { toast('这条是根，没有能分叉的上一句', 4200); return; }
-  let timeBack = '';
+  const sameSpk = isGroup(curChar) ? await lastSpeakerCharId(curCharId) : '';
+
+  // 当前这一版先抄进版本表（槽）—— 等新回复成功落库后再一起写回去。
+  // 槽的字段同 0.6.0.2：text / story / speakerId / inj / injRef / pose 六字段。
+  const vs = variantsOf(m);
+  const idx = Math.max(0, Math.min(vs.length - 1, Number(m.vIdx) || 0));
+  vs[idx] = { text: m.content, story: m.story, speakerId: m.speakerId, inj: m.inj, injRef: m.injRef, ...poseFieldsOf(m) };
+
+  // 退回这一轮开始时的剧情时间（同旧换版本）。
   const um = all.find(x => x && x.id === par) || null;
   if (um && um.story && typeof um.story.day === 'number' && !isRealClock()) {
     clockState = { ...clockState, ...um.story };
     await saveClock();
-    timeBack = '，时间退回 ' + fmtStory(um.story);
   }
-  try { await lsRecordLeaf(curCharId); } catch { /* 不挡 */ }
-  await setLeaf(curCharId, par);
-  try { if (await lsRestoreIfAny(curCharId, par)) await loadClock(curCharId); } catch { /* 没有快照就旧行为 */ }
-  await renderMessages();
-  renderClock();
-  toast('另开一条线' + timeBack + '…旧版本还在，长按可以切回去', 3600);
-  // keepPrefix 是「从这段起重写」传进来的保留段：仍走同一入口（0.6.0.3 换版本=兄弟支）。
-  // 群聊：换版本仍然由刚才说话的那个人说（同 v0.4.0 的 sameSpeaker 口径）。
-  const sameSpk = isGroup(curChar) ? await lastSpeakerCharId(curCharId) : '';
-  send({ noUserMsg: true, keepPrefix: keepPrefix || '', sameSpeaker: sameSpk });
+
+  if (um) restoreTurn(um);   // 同 0.6.0.2 换版本：把这条的用户原文 + 挂着的功能带回本轮
+
+  _variantTmp = true;
+  try {
+    try { await lsRecordLeaf(curCharId); } catch { /* 不挡 */ }
+    await setLeaf(curCharId, par);
+    try { if (await lsRestoreIfAny(curCharId, par)) await loadClock(curCharId); } catch { /* 没有快照就旧行为 */ }
+    await renderMessages();
+    renderClock();
+
+    await send({ noUserMsg: true, regen: true, keepPrefix: keepPrefix || '', sameSpeaker: sameSpk });
+    // ⚠️ postPoseAfter 是 fire-and-forget（send 里不 await）——它认的是临时兄弟的 id，
+    // 合并/删临时消息之前得先等它跑完；否则它回写旧对象可能盖掉刚并好的 variants。
+    try { if (_lastPostPose) await _lastPostPose; } catch { /* 失败不挡换版本 */ }
+
+    const now = await curMsgs(curCharId);
+    const tail2 = [];
+    for (let i = now.length - 1; i >= 0; i--) {
+      if (now[i].role === 'user') break;
+      tail2.unshift(now[i]);
+    }
+    // 失败 / 用户按了停止（半截那条的落库文案带「（已中断）」）→ 不并、不留岔路。
+    const aborted = tail2.some(x => /（已中断）\s*$/.test(String(x.content || '')));
+    if (!tail2.length || aborted) {
+      for (const x of tail2) { try { await msgs.del(x.id); } catch { /* 删不掉就算了 */ } }
+      await setLeaf(curCharId, m.id);
+      try { if (await lsRestoreIfAny(curCharId, m.id)) await loadClock(curCharId); } catch { /* 没快照就旧行为 */ }
+      await renderMessages();
+      renderClock();
+      toast(aborted ? '已停止，没换版本' : '这次没生成出新内容，版本没变', 3600);
+      return;
+    }
+
+    const first = tail2[0];
+    const slots = tail2.map(x => ({ text: x.content, story: x.story, speakerId: x.speakerId, inj: x.inj, injRef: x.injRef, ...poseFieldsOf(x) }));
+    // 临时兄弟的 id 要并回 m.id（源指纹 / injRef 里可能指着它）。
+    for (const v of slots) {
+      const vv = /** @type {any} */ (v);
+      if (Array.isArray(vv.poseAfterFrom)) vv.poseAfterFrom = vv.poseAfterFrom.map(id => (id === first.id ? m.id : id));
+      if (vv.injRef === first.id) vv.injRef = m.id;
+    }
+    const merged = vs.concat(slots);
+    const curV = merged[merged.length - 1];
+    // 元数据用新回复那份（usage / storyAfter / rw …），身份仍是 m.id。
+    await msgs.add({ ...first, id: m.id, parentId: m.parentId, ts: m.ts, variants: merged, vIdx: merged.length - 1, content: curV.text });
+    for (const x of tail2) { try { await msgs.del(x.id); } catch { /* 删不掉最多多留一条，不致命 */ } }
+    await setLeaf(curCharId, m.id);
+    try { await lsRecordAt(curCharId, m.id); } catch { /* 快照失败不挡 */ }
+    for (const x of tail2) { try { await kv.del('lsRec:' + curCharId + ':' + x.id); } catch { /* 清不掉不挡 */ } }
+    await renderMessages();
+    renderClock();
+    toast('换好了 —— 这条现在有 ' + merged.length + ' 个版本，在气泡下面左右切', 5600);
+  } finally {
+    _variantTmp = false;
+    try { await refreshBranchBar(); } catch { /* 提示条坏了不该影响换版本 */ }
+  }
 }
 
 /** 正在选段的那一条（v0.5.4.6）。null = 不在分段模式。 */
@@ -5328,16 +5376,18 @@ async function branchState() {
 async function refreshBranchBar() {
   const el = $('chat-branch');
   if (!el) return;
-  if (!curCharId) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  if (!curCharId || _variantTmp) { el.classList.add('hidden'); el.innerHTML = ''; return; }
   let st = null;
   try { st = await branchState(); } catch { st = null; }
-  if (!st || !st.forks.length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  if (!st || !st.forks.length) { el.classList.add('hidden'); el.innerHTML = ''; el.removeAttribute('title'); return; }
   const en = getActiveLang() === 'en';
   el.classList.remove('hidden');
-  el.innerHTML = '<span class="bb-t">' + (en
-      ? '<b>' + st.forks.length + '</b> fork' + (st.forks.length > 1 ? 's' : '') + ' in this conversation'
-      : '这条对话有 <b>' + st.forks.length + '</b> 个岔路口')
-    + '</span><span class="bb-go">' + (en ? 'View ›' : '查看 ›') + '</span>';
+  // 0.6.0.4（R63 §1.4）：bar-row 上的紧凑入口用可读的「岔路 N」（不是光一个 ⑂）
+  // —— 只有真的有分过岔才出现，点开还是原来的剧情走向弹窗。
+  el.textContent = en ? ('Branches ' + st.forks.length) : ('岔路 ' + st.forks.length);
+  el.title = en
+    ? ('Story paths: ' + st.forks.length + ' fork' + (st.forks.length > 1 ? 's' : ''))
+    : ('剧情走向：' + st.forks.length + ' 个岔路口');
 }
 
 function renderBranchList(all, path) {
@@ -5448,33 +5498,41 @@ async function regenerate(keepPrefix) {
     renderClock();
   }
   restoreTurn(lastUser);   // 正文 + 图片 + 挂着的功能一起回来（v0.4.4）
-  // 删掉刚才那条用户消息（避免重复）+ 它后面的整段回复（见上面 followers 的说明）
+  // ⚠️ 0.6.0.4（R63 §1.3）：只删当前支的 followers，**不删 lastUser**。
+  // 分叉后 lastUser 常是两支共用父 —— 删了它，兄弟支 parentId 悬空 → forkGroups
+  // 数不出岔路 →「分支消失」。旧版这里还有一句 msgs.del(lastUser.id)。
   for (const m of followers) {
     try { await msgs.del(m.id); } catch (e2) { console.error('[重新生成] 删旧回复失败', e2); }
   }
-  await msgs.del(lastUser.id);
-  // ⚠️ 删了就要记账（v1.21.37 修，复审 问题① P0）。
-  //
-  // 起因：noteDeleted 全项目只有 4 个调用点，全在【菜单分支】（edit/rewind/regen/del）——
-  // 而 regenerate() 自己【又删一次】（删最后一条 user），这个删除点排在那些之后，
-  // 天然漏掉。
-  // 实测（CDP 真实长按 → 菜单 → 重新生成）：
-  //   操作后 memDeleted = ["回复1。"]  ← 只有那条 assistant，被删的 user 不在里面
-  //   对照 del 分支同一条：被删内容【写进去了】
-  // 后果：重新生成时被删掉的那条用户消息，产生的记忆【永远清不掉】。
-  //
-  // ⚠️ 本函数里【没有 myCharId】—— noteDeleted 用默认参数（curCharId）即可，
-  //    写成 noteDeleted(x, myCharId) 会直接 ReferenceError。
-  // ⚠️ 连带删掉的那几段也要记账（v1.21.54）：noteDeleted 是"删掉的消息所产生的记忆一并淡忘"，
-  //    只记 user 那句的话，她残段产生的记忆会永远留着。
-  await noteDeleted([lastUser.content].concat(followers.map(m => m.content || '')).filter(Boolean));
+  // ⚠️ 滚动摘要一并作废（v1.21.42），与另外几个操作保持一致
+  await purgeRemoved(followers);
+  // ⚠️ 删了就要记账（v1.21.37 修）：purgeRemoved → noteDeleted 记下被删的 followers。
+  // 0.6.0.4 起 lastUser 还活着，不进「淡忘」队列（旧版把它也 noteDeleted 了，现在不能）。
   await kv.set('memNeedTidy:' + curCharId, true);   // 让它下次整理务必跑一趟
   // v0.5.0.4：这一轮要重演，自动判定标的 done 过期了（人手标的不动）
   await clearAutoDone(curCharId);
-  await renderMessages();
+  // ⚠️ 0.6.0.4（R63 §1.3）：不删 lastUser → 叶子停回它，按它锚的那份快照把线级状态
+  // 退回去（与换版本同锚）。没有快照就旧行为（什么都不动）。
+  try { await setLeaf(curCharId, lastUser.id); } catch { /* 下面 pickLeaf 还有旧兜底 */ }
+  // 0.6.0.4：lsRestoreIfAny(lastUser) 会把这一轮已计入的 turns 也退回（lastUser 的快照是回复前）。
+  // 重新生成 = 同一轮重 roll、不算新的一轮 → 不是「重涨一次」，而是把刚被退回的那一次补回来。
+  let _arcB = null;
+  try { _arcB = await kv.get('arc:' + curCharId, null); } catch { _arcB = null; }
+  try { if (await lsRestoreIfAny(curCharId, lastUser.id)) await loadClock(curCharId); } catch { /* 没快照就旧行为 */ }
+  try {
+    const _arcA = await kv.get('arc:' + curCharId, null);
+    const _sumT = (a) => (a && Array.isArray(a.beats)) ? a.beats.reduce((n, b) => n + (Number(b && b.turns) || 0), 0) : 0;
+    if (_arcB && _arcA && _sumT(_arcA) < _sumT(_arcB)) await bumpArcTurns(curCharId);
+  } catch { /* 补不上就算了 */ }
+  // T2 P1-1：这里沿用旧 regen 分支的 renderMessagesIfIdle（生成中跳过，别把正在上屏的气泡销毁）
+  await renderMessagesIfIdle();
+  // 不 await（T2 P0-1）：理由与并发代价见 edit 分支那条注释
+  tidyNow();
+  // ⚠️ 0.6.0.4：不再落一条新的 user 消息 —— 原来那句还在，新回复直接挂成
+  // 它的另一个孩子（与旧支并排）。旧版 send() 会重加 user → 会改掉共用父。
   // ⚠️ 把 sameSpk 带过去（v0.4.0 复查，用户拍板续写/重生成走 A）：
   //    群聊时它让"重新生成"仍然由【刚才那个人】重说 —— 不带的话指针已经推到下一个人了。
-  send({ sameSpeaker: sameSpk, regen: true, keepPrefix: keepPrefix || '' });
+  send({ sameSpeaker: sameSpk, regen: true, keepPrefix: keepPrefix || '', noUserMsg: true });
 }
 
 // 每帧最多真正滚一次。流式输出时每个 chunk 都会调它，以前是一次调用排一个
@@ -9990,6 +10048,18 @@ let namedInText = false;
         const _direct0 = _cmds.find(c => c.k === 'direct' && c.arg);
         _prevCarry = _direct0 ? null : ((activeCarry() || {}).arg || null);
       }
+      // 0.6.0.4（R63 §1.3）：「重新生成 / 换版本」改为 noUserMsg 之后，旧版从普通分支读的
+      // 「＋」挂着的功能（restoreTurn 已放回 pendingCmds）也要照旧带上 —— 只认 regen 的
+      // noUser，别把「从这里重聊」的旧行为一起改了。
+      if (noUser && opts && opts.regen) {
+        _cmds = mergeCmds(pendingCmds, []);
+        const _sc0 = _cmds.find(c => c.k === 'search');
+        _cmd0 = _sc0 ? { query: _sc0.arg || '' } : null;
+        pendingCmds = [];
+        renderCmdSlots();
+        renderCmdDrawer();
+        syncInput();
+      }
       // 输入框原样留着（用户可能正写了一半，不该被清掉）
       input.value = text;
       syncInput();
@@ -11362,7 +11432,7 @@ let namedInText = false;
     // 下一轮注入会读它写下的 poseAfter。用户按「停止」的回复根本走不到这里。
     if (poseOn && added.length) {
       try {
-        postPoseAfter(myCharId, added).catch(err => console.warn('[poseafter] ' + ((err && err.message) || err)));
+        _lastPostPose = postPoseAfter(myCharId, added).catch(err => console.warn('[poseafter] ' + ((err && err.message) || err)));
       } catch (err) { console.warn('[poseafter] ' + ((err && err.message) || err)); }
     }
     // 群聊：这一轮说完了，轮到下一个人（v0.4.0）。
@@ -11788,6 +11858,9 @@ let namedInText = false;
       console.error('[记忆任务] 整体失败：', e);
     }).finally(() => { lsRecordLeaf(myCharId).catch(() => {}); });
     else lsRecordLeaf(myCharId).catch(() => {});
+    // 0.6.0.4（R63 §1.4）：这一轮结束可能刚多出/并掉一个岔路（从这里重聊 / 重新生成 / 换版本）
+    // —— 顶栏那枚「岔路 N」入口要跟着刷（原来只在 renderMessages 里刷，send 收尾不重绘）。
+    try { refreshBranchBar(); } catch { /* 分支入口刷新失败不挡收尾 */ }
   }
 }
 
@@ -17287,7 +17360,7 @@ async function openGroupMemory(gid) {
       + '按<b>谁的视角</b>分开：她自己的 + 全群共识会进她的上下文，别人的私事她看不到。<br>'
       + '你自己加的（' + mineN + ' 条）在自动整理时受保护。'
       + '</p>'
-      + '<div id="gm-list">' + memBodyByWho(items) + '</div>'
+      + '<div id="gm-list">' + memBodyByWho(items, gid) + '</div>'
       + '<div class="mem-add-row"><input id="gm-new" type="text" placeholder="给这个群加一条（算大家都知道的）…">'
       + '<button class="ghost-btn sm" id="gm-add">加</button></div>';
     // 这一层只做"看 / 删 / 加"：点一条去改文本仍然走 ⚙ 的记忆管理，
@@ -20870,6 +20943,10 @@ async function renderBackupHealth() {
   h = (h && typeof h === 'object') ? h : {};
   const last = h.last || h.prev || null;
   const dir = (last && last.dir) || (h.write && h.write.dir) || '';
+  const dhint = $('data-hint');
+  if (dhint) dhint.textContent = (h.write && h.write.ran)
+    ? (tt('上次备份') + ' ' + fmtAgo(h.write.at))
+    : tt('还没备份');
   const rows = [];
 
   // ① 上次自动备份
@@ -21015,6 +21092,10 @@ async function renderUsagePanel() {
   let rows = [];
   try { rows = await readUsage(7); } catch (e) { rows = []; }
   const agg = aggregateUsage(rows);
+  const uhint = $('usage-hint');
+  if (uhint) uhint.textContent = agg.total.n
+    ? (agg.total.n + tt('次') + ' · ' + (agg.total.i + agg.total.o) + ' tokens')
+    : tt('还没有数据');
   const days = [];
   for (const r of rows) { const d = usageDayKey(r.t); if (!days.includes(d)) days.push(d); }
   days.sort();
@@ -22224,6 +22305,27 @@ function bindSettings() {
       : '精简模式已关：状态卡、时间推进按各自的开关来', 3600);
   };
   syncLiteUi();
+  refreshSettingsFoldHints();   // 0.6.0.4：折叠 summary 的状态
+}
+
+/**
+ * 0.6.0.4（R63 §3）：设置页「由简入繁」—— 折起来的每组要在 summary 上看到状态。
+ * 折着也知道里面是什么：档位 / 开关 / 行数 / 长期记忆开没开。
+ * 用量和数据的摘要由各自的渲染函数写（renderUsagePanel / renderBackupHealth）。
+ */
+function refreshSettingsFoldHints() {
+  const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+  const onoff = (id) => { const el = $(id); return el ? (el.checked ? tt('开') : tt('关')) : ''; };
+  const opt = (id) => { const el = $(id); const o = el && el.selectedOptions && el.selectedOptions[0]; return o ? o.textContent.trim() : ''; };
+  const drive = $('s-drive-brief');
+  set('desc-hint', [opt('s-verbosity'), drive ? drive.textContent.trim() : ''].filter(Boolean).join(' · '));
+  set('think-hint', onoff('s-livev2'));
+  const life = $('s-life-brief');
+  set('life-hint', onoff('s-lifeself') + (life && life.textContent.trim() ? ' · ' + life.textContent.trim() : ''));
+  set('track-hint', onoff('s-posecard'));
+  set('compose-hint', (Number(S.inputMaxH) || 3) + ' ' + tt('行') + ' · ' + (S.enterSend === false ? tt('回车换行') : tt('回车就发')));
+  set('memory-hint', tt('长期记忆') + ' ' + onoff('s-longmem'));
+  set('avatar-hint', (/** @type {any} */ (S)).myAvatar ? tt('已设置') : tt('未设置'));
 }
 
 /**
@@ -22457,19 +22559,54 @@ function memItemHtml(m, opts = {}) {
     + '</div>';
 }
 
+/* ===== 长期记忆折叠态的持久化（0.6.0.4 / R63 §2.2）=====
+ * localStorage 的 UI 状态：不进 S、不进备份、不跟线（R62 §2.1 的纯阅读状态）。
+ * mxj.memFold = { <scope>: {on:boolean,off:boolean} }，scope 一般是 charId；
+ * 群聊按「谁」分的子组用 charId + '|who:' + 成员 id（还有 '|who:cons'）。
+ * 初值 已启用开 / 非启用关。
+ */
+const MEM_FOLD_KEY = 'mxj.memFold';
+function memFoldOf(scope) {
+  let v = {};
+  try { v = (JSON.parse(localStorage.getItem(MEM_FOLD_KEY) || '{}') || {})[String(scope || '')] || {}; } catch { v = {}; }
+  return { on: v.on !== false, off: v.off === true };
+}
+function memFoldSet(scope, k, open) {
+  try {
+    const all = JSON.parse(localStorage.getItem(MEM_FOLD_KEY) || '{}') || {};
+    const sc = String(scope || '');
+    all[sc] = Object.assign({}, all[sc] || {}, { [k]: !!open });
+    localStorage.setItem(MEM_FOLD_KEY, JSON.stringify(all));
+  } catch { /* 存不下不影响开合本身 */ }
+}
+// <details> 的 toggle 不冒泡 → 捕获阶段接。内容重绘多少次都只挂这一个。
+document.addEventListener('toggle', (ev) => {
+  const d = /** @type {any} */ (ev.target);
+  if (!d || !d.classList || !d.classList.contains('mem-grp')) return;
+  memFoldSet(d.dataset.memscope || '', d.dataset.memgrp || '', !!d.open);
+}, true);
+
 /**
  * v0.6.0.3：长期记忆按「已启用 / 非启用」两组折叠（角色页 + 全局记忆页共用）。
  * 已启用 = active；非启用 = deleted / superseded / expired；draft 只在收件箱，不并进来。
- * 默认：已启用展开、非启用折叠。空组不画。
+ * 0.6.0.4：开合状态记在 localStorage（memFoldOf/memFoldSet）；非启用组标题带三类条数。
+ * 空组不画。scope = 谁在记这组状态（charId / 群里的 who）。
  */
-function memGroupedHtml(items) {
+function memGroupedHtml(items, scope = '') {
   const arr = Array.isArray(items) ? items : [];
   const act = arr.filter(m => m && isActiveMemory(m));
   const off = arr.filter(m => m && !isActiveMemory(m) && String(m.status || '') !== 'draft');
-  const one = (k, label, list, op) => list.length ? ('<details class="mem-grp" data-memgrp="' + k + '"' + (op ? ' open' : '') + '>'
-      + '<summary>' + esc(tt(label)) + ' <em>' + list.length + ' 条</em></summary>'
+  const st = memFoldOf(scope);
+  const cnt = (s) => off.filter(m => String(m.status || '') === s).length;
+  const offTally = esc(tt('已删除')) + ' ' + cnt('deleted') + ' · ' + esc(tt('已过期')) + ' ' + cnt('expired')
+    + ' · ' + esc(tt('已被取代')) + ' ' + cnt('superseded');
+  const one = (k, label, list) => list.length ? ('<details class="mem-grp" data-memgrp="' + k + '" data-memscope="' + esc(scope) + '"'
+      + ((k === 'on' ? st.on : st.off) ? ' open' : '') + '>'
+      + '<summary>' + esc(tt(label)) + ' <em>' + list.length + ' 条</em>'
+      + (k === 'off' ? ' <span class="mem-grp-cnt">' + offTally + '</span>' : '')
+      + '</summary>'
       + '<div class="mem-grp-in">' + list.map(m => memItemHtml(m)).join('') + '</div></details>') : '';
-  return one('on', '已启用', act, true) + one('off', '非启用', off, false);
+  return one('on', '已启用', act) + one('off', '非启用', off);
 }
 
 /**
@@ -22902,7 +23039,7 @@ async function renderCharMem(charId) {
     listEl.innerHTML = '<div class="sys-line">角色还没记住什么。开着长期记忆，角色会自己攒；也可以在下面手动加。</div>';
     return;
   }
-  listEl.innerHTML = memGroupedHtml(items);
+  listEl.innerHTML = memGroupedHtml(items, id);
   bindMemItems(listEl, id, () => renderCharMem(editingId));
 }
 
@@ -22980,7 +23117,18 @@ function appendLook(text) {
  * 已经展开的人（_memOpen）、以及每个人里面正在输入的内容（_memDraft），
  * 都记在外面 —— 否则删一条就会整块重绘，把人家展开的、打了一半的字全弄没。
  */
-let _memOpen = new Set();     // 展开了哪些角色（存 charId）
+// 0.6.0.4（R63 §2.2）：外层「哪个人展开着」也记住（localStorage，同 memFold 的 UI 状态）。
+const MEM_OPEN_KEY = 'mxj.memOpen';
+function memOpenLoad() {
+  try {
+    const a = JSON.parse(localStorage.getItem(MEM_OPEN_KEY) || '[]');
+    return new Set(Array.isArray(a) ? a.map(String) : []);
+  } catch { return new Set(); }
+}
+function memOpenSave() {
+  try { localStorage.setItem(MEM_OPEN_KEY, JSON.stringify([..._memOpen])); } catch { /* 存不下不影响开合 */ }
+}
+let _memOpen = memOpenLoad();     // 展开了哪些角色（存 charId）
 let _memDraft = {};           // charId -> 还没提交的输入内容
 // 记忆管理两种看法（v0.5.1.1）：列表按人分组，时间线按剧情天数排队。
 // 时间线只排【有天数的】条目 —— 没记过天的是老数据，排进去只会挤在最前面造谣。
@@ -23091,7 +23239,7 @@ function memKeyCardsHtml(items, showBelief) {
 }
 
 /** 群记忆：按"谁记得的"分组（v0.4.1.4）。没有 who 的是全群共识。 */
-function memBodyByWho(items) {
+function memBodyByWho(items, cid = '') {
   const cons = items.filter(m => m && !m.who);
   const map = new Map();
   for (const m of items) {
@@ -23103,9 +23251,9 @@ function memBodyByWho(items) {
   for (const [wid, arr] of map) {
     const c = allChars.find(x => x.id === wid);
     html += '<div class="mem-sub">「' + esc(c ? c.name : '已经不在群里的人') + '」记得的</div>'
-      + memGroupedHtml(arr);
+      + memGroupedHtml(arr, cid + '|who:' + wid);
   }
-  if (cons.length) html += '<div class="mem-sub">这个群里大家都知道的事</div>' + memGroupedHtml(cons);
+  if (cons.length) html += '<div class="mem-sub">这个群里大家都知道的事</div>' + memGroupedHtml(cons, cid + '|who:cons');
   return html || '<div class="sys-line">角色还没记住什么。</div>';
 }
 
@@ -23170,6 +23318,7 @@ async function renderMem() {
   // 下次再删角色产生新孤儿时，那个组会莫名其妙地默认展开。
   if (!orphan.items.length) { _memOpen.delete('__orphan__'); delete _memDraft['__orphan__']; }
   for (const id of [..._memOpen]) if (!alive.has(id)) _memOpen.delete(id);
+  memOpenSave();   // 0.6.0.4：清理后的集合也落一下 localStorage
   for (const id of Object.keys(_memDraft)) if (!alive.has(id)) delete _memDraft[id];
 
   if (!all.length) {
@@ -23239,8 +23388,8 @@ async function renderMem() {
       : (_memView === 'key')
       ? memKeyCardsHtml(g.items, _memBelief)
       : ((owner && isGroup(owner) && g.items.some(m => m && m.who))
-        ? memBodyByWho(g.items)
-        : (memGroupedHtml(g.items) || '<div class="sys-line">角色还没记住什么。</div>'));
+        ? memBodyByWho(g.items, g.id)
+        : (memGroupedHtml(g.items, g.id) || '<div class="sys-line">角色还没记住什么。</div>'));
     return `<div class="mem-group${open ? ' open' : ''}" data-cid="${esc(g.id)}">`
       + `<button class="fold-head sub" data-head="1"><span>${esc(g.name)}</span>`
       + `<em class="fold-num">${num}</em><i class="fold-arrow">▾</i></button>`
@@ -23258,6 +23407,7 @@ async function renderMem() {
     const first = all.find(m => m && isActiveMemory(m) && (m.legacy === true || m.needsSplit === true));
     if (!first) return;
     _memOpen.add(first.charId);
+    memOpenSave();
     renderMem().then(() => {
       const el = box.querySelector('.mem-item[data-mid="' + CSS.escape(first.id) + '"]');
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -23275,6 +23425,7 @@ async function renderMem() {
       head.classList.toggle('open', open);
       gEl.classList.toggle('open', open);
       if (open) _memOpen.add(cid); else _memOpen.delete(cid);
+      memOpenSave();
     };
 
     // 用共用的绑定（删除 + 点开弹窗修改），和角色页保持一致
@@ -25033,12 +25184,28 @@ $('btn-new-char').onclick = () => openPresetPicker();
   };
 
   // 折叠面板：设置页里这几块都收起来，点开才展开
+  // 0.6.0.4（R63 §3）：开合状态按 headId 记进 localStorage（mxj.setFold）；没记过的保持 HTML 默认（收）。
   const fold = (headId, wrapId, onOpen) => {
     const head = $(headId), wrap = $(wrapId);
     if (!head || !wrap) return;
+    try {
+      const st = JSON.parse(localStorage.getItem('mxj.setFold') || '{}') || {};
+      if (Object.prototype.hasOwnProperty.call(st, headId)) {
+        const open = !!st[headId];
+        wrap.classList.toggle('open', open);
+        head.classList.toggle('open', open);
+        // 记住着「开」的，进来要把内容画出来 —— 以前靠点开那一下才调 onOpen。
+        if (open && onOpen) { setTimeout(() => { try { Promise.resolve(onOpen()).catch(() => {}); } catch { /* 不挡 */ } }, 0); }
+      }
+    } catch { /* 坏数据 → 保持 HTML 默认（收） */ }
     head.onclick = async () => {
       const open = wrap.classList.toggle('open');
       head.classList.toggle('open', open);
+      try {
+        const st = JSON.parse(localStorage.getItem('mxj.setFold') || '{}') || {};
+        st[headId] = open;
+        localStorage.setItem('mxj.setFold', JSON.stringify(st));
+      } catch { /* 存不下不影响开合 */ }
       if (open && onOpen) await onOpen();
     };
   };
@@ -25131,6 +25298,17 @@ $('btn-new-char').onclick = () => openPresetPicker();
   fold('e-canon-fold', 'e-canon-wrap', refreshEditMineBrief);   // 角色页：后来补的设定（v0.5.3）
   fold('e-addr-fold', 'e-addr-wrap', refreshEditAddrBrief);
   fold('name-fold', 'name-wrap', refreshNameHint);
+  // 0.6.0.4（R63 §3）：「由简入繁」—— 下面这 10 块原来是裸 h3 平铺，现在也折叠（默认收）。
+  fold('desc-fold', 'desc-wrap');
+  fold('think-fold', 'think-wrap');
+  fold('life-fold', 'life-wrap');
+  fold('track-fold', 'track-wrap');
+  fold('compose-fold', 'compose-wrap');
+  fold('memory-fold', 'memory-wrap');
+  fold('avatar-fold', 'avatar-wrap');
+  fold('data-fold', 'data-wrap');
+  fold('card-fold', 'card-wrap');
+  fold('usage-fold', 'usage-wrap');
   fold('mine-fold', 'mine-wrap', refreshMineHint);   // 设置页「我的设定」（v0.5.5.2）
   $('e-mine').oninput = refreshEditMineBrief;
   $('e-home').oninput = refreshEditMineBrief;
@@ -25667,7 +25845,7 @@ function bindBackButton() {
  * 不会再漂移。桌面浏览器上这个 API 必抛 unimplemented，用常量兜底 ——
  * 构建脚本会断言这个常量和 build.gradle 一致，对不上就构建失败。
  */
-const WEB_VERSION_FALLBACK = '0.6.0.3';
+const WEB_VERSION_FALLBACK = '0.6.0.4';
 
 /** 源码地址。换了仓库记得改这里（关于页和 README 都用它）。 */
 const REPO_URL = 'https://github.com/nan333680/mengxianju';

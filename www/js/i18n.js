@@ -614,6 +614,14 @@ const EXTRA_ZH = {
  * 直接拿原文查表，中文下原样返回 —— 没登记过的也不会变。
  */
 const BY_ZH = {
+  // v0.6.0.4：设置折叠摘要 / 数据摘要
+  '次': ' calls',
+  '行': 'lines',
+  '已设置': 'Set',
+  '未设置': 'Not set',
+  '还没有数据': 'No data yet',
+  '上次备份': 'Last backup',
+  '还没备份': 'No backup yet',
   // v0.6.0.3：记忆两组折叠 / 彻底删除 / 触发词
   '已启用': 'Active',
   '非启用': 'Inactive',

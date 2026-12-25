@@ -35,12 +35,10 @@
          和场景挤同一条 bar —— 顶部已经三行了，不再单开一行。 -->
     <button class="clock-bar arc-bar" id="chat-arc" title="剧情往哪走"
             data-i18n-en="Plot" data-i18n-en-title="Where this story is going">剧情</button>
+    <!-- 岔路入口（0.6.0.4 / R63 §1.4）：原来是 bar-row 下面一整条 branch-bar，太显眼
+         太占行；改成 bar-row 里一枚紧凑的「岔路 N」，有岔路才由 refreshBranchBar 放出来。 -->
+    <button class="clock-bar branch-chip hidden" id="chat-branch"></button>
   </div>
-
-  <!-- 分支提示条（v0.5.3.1）：只有真的分过岔才出现。
-       起因（用户实测）：「分支之后既没提示，也没有界面能看分支内容 —— 以为前面的聊天没了」。
-       切支原来只能长按一条【有兄弟】的消息，而那条消息早就滚出屏幕了。 -->
-  <button class="branch-bar hidden" id="chat-branch"></button>
 
   <!-- 阅读模式（v0.5.1.5）：把气泡摊成小说段落时，顶部那三条操作条收起来，换成这一条。
        它只有"退出"一个动作 —— 阅读的时候不该还能点时间、点剧情。 -->
@@ -716,7 +714,9 @@
     <p class="hint-text" style="margin:0 0 14px" data-i18n-en-html="Settings here apply to every character. Per-character parameters live on that character's edit page.">本页设置对所有角色生效。角色单独参数在角色编辑页。</p>
 
     <section class="group">
-      <h3 data-i18n-en="Description & expression">描写与表达</h3>
+      <button class="fold-head" id="desc-fold"><span data-i18n-en="Description & expression">描写与表达</span><em class="fold-num" id="desc-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="desc-wrap">
+        <div class="fold-inner">
       <p class="hint-text" data-i18n-en-html="Quotation marks hold what the character <b>says out loud</b>; everything outside them is action and setting you can see and hear; a pair of <b>*</b> holds what was not said out loud.">引号里是角色<b data-i18n-en="Spoken lines">说出口</b>的话；引号外是看得见、听得见的动作和环境；一对 <b>*</b> 是<b data-i18n-en="What was not said aloud">没说出口</b>的心理。</p>
       <div class="field"><span data-i18n-en="Reply length">回复长度</span>
         <select id="s-verbosity">
@@ -736,12 +736,16 @@
         <i class="fold-arrow">›</i>
       </button>
       <p class="hint-text" data-i18n-en-html="⚠️ Both can be overridden on the <b>character edit page</b>; &quot;follow global&quot; there falls back to these. For a one-off, use <b>+ → This turn's change</b> in the input box.">⚠️ 角色编辑页可单独覆盖。本轮临时破例用「＋ → 本轮更改」。</p>
+        </div>
+      </div>
     </section>
 
     <!-- 活人感 v2 总开关（0.5.3.6）：用户 m02892 第 2 条 ——「开关做两档：开/关，直接管理全部」。
          放在【描写与表达】之后、【记忆】之前：它管的是「这一轮怎么想」，比记忆节奏更靠前。 -->
     <section class="group">
-      <h3 data-i18n-en="How the character thinks">角色怎么想</h3>
+      <button class="fold-head" id="think-fold"><span data-i18n-en="How the character thinks">角色怎么想</span><em class="fold-num" id="think-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="think-wrap">
+        <div class="fold-inner">
       <label class="look-switch" data-i18n-nodes>
         <input type="checkbox" id="s-livev2">
         <span data-i18n-en="Thinking pipeline (live feel v2)">活人感管线（v2）</span>
@@ -751,6 +755,8 @@
         <b>关</b>：一次请求、一条流式。更快更省，但没有内心层。<br>
         关掉同时停用：独白、判断、拟真节奏、主动开场。
       </p>
+        </div>
+      </div>
     </section>
 
     <!-- 「角色自己的生活」（0.5.8.4）：以前这段完全藏在 psyche.js 的作息表里，
@@ -759,7 +765,9 @@
          v0.5.8.5：七个文本框搬进 #life-modal —— 常驻在这里会把设置页撑成两屏多。
          主界面只留「开关 + 一句话 + 入口行」。 -->
     <section class="group">
-      <h3 data-i18n-en="The character's own life">角色自己的生活</h3>
+      <button class="fold-head" id="life-fold"><span data-i18n-en="The character's own life">角色自己的生活</span><em class="fold-num" id="life-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="life-wrap">
+        <div class="fold-inner">
       <label class="look-switch" data-i18n-nodes>
         <input type="checkbox" id="s-lifeself">
         <span data-i18n-en="Say what the character was doing">告诉角色「它本来在做什么」</span>
@@ -773,6 +781,8 @@
         <em id="s-life-brief" data-i18n-en="Default">默认</em>
         <i class="fold-arrow">›</i>
       </button>
+        </div>
+      </div>
     </section>
 
     <!-- 「记住东西在哪」（0.5.8.10）状态卡片。
@@ -783,7 +793,9 @@
          ⚠️ 默认开。不加这一条的话，关着 v2 的用户连『位置』都没有（实测 1253 条注入快照里
             pose 非空 0 条 —— 那条通道从来没跑过）。 -->
     <section class="group">
-      <h3 data-i18n-en="Keeping track of things">记住东西在哪</h3>
+      <button class="fold-head" id="track-fold"><span data-i18n-en="Keeping track of things">记住东西在哪</span><em class="fold-num" id="track-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="track-wrap">
+        <div class="fold-inner">
       <label class="look-switch" data-i18n-nodes>
         <input type="checkbox" id="s-posecard">
         <span data-i18n-en="Note what the character looks like each turn">每轮记下「角色这会儿什么样」</span>
@@ -793,10 +805,14 @@
         只记画面；「活人感管线」关着，它照样工作。<br>
         一次很小的请求（约 200 token）；没连上只是这轮没记上，不挡回复。
       </p>
+        </div>
+      </div>
     </section>
 
     <section class="group">
-      <h3 data-i18n-en="Composer">写字台</h3>
+      <button class="fold-head" id="compose-fold"><span data-i18n-en="Composer">写字台</span><em class="fold-num" id="compose-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="compose-wrap">
+        <div class="fold-inner">
       <p class="hint-text" data-i18n-en-html="Only the <b>input box</b>. It never changes how the character replies.">只改输入框，不影响角色怎么回。</p>
       <div class="field" data-i18n-nodes><span data-i18n-en="Input box height">输入框高度（最高长到几行）</span>
         <div class="seg" id="s-input-h"></div>
@@ -806,10 +822,14 @@
         <div class="seg" id="s-enter-send"></div>
       </div>
       <p class="hint-text" data-i18n-en-html="With &quot;Enter makes a newline&quot;, send with the button on the right.">回车换行时，发送按右侧按钮。</p>
+        </div>
+      </div>
     </section>
 
     <section class="group">
-      <h3 data-i18n-en="Memory">记忆管理</h3>
+      <button class="fold-head" id="memory-fold"><span data-i18n-en="Memory">记忆管理</span><em class="fold-num" id="memory-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="memory-wrap">
+        <div class="fold-inner">
             <p class="hint-text" data-i18n-en-html="Memories are kept <b>per character</b>. Add or remove them on the <b>character edit page → long-term memory</b>.">记忆按角色独立。增删在角色编辑页 → 长期记忆。</p>
       <!-- 记忆健康状态（v1.21.35，P2-2）：把"静默失败"变成看得见。
            起因：用户踩的坑（3369 条被标记、12 个角色总结不触发）在界面上完全不可见，
@@ -884,6 +904,8 @@
         </div>
       </div>
 
+        </div>
+      </div>
     </section>
 
     <section class="group">
@@ -1056,7 +1078,9 @@
   </header>
   <main class="scroll">
     <section class="group">
-      <h3 data-i18n-en="My avatar">我的头像</h3>
+      <button class="fold-head" id="avatar-fold"><span data-i18n-en="My avatar">我的头像</span><em class="fold-num" id="avatar-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="avatar-wrap">
+        <div class="fold-inner">
       <div class="field" data-i18n-nodes>
         <span data-i18n-en="The avatar shown on your side">聊天里你自己那一侧显示的头像</span>
         <div class="avatar-pick">
@@ -1066,6 +1090,8 @@
         </div>
       </div>
       <input id="my-avatar-file" type="file" accept="image/*" hidden>
+        </div>
+      </div>
     </section>
     <section class="group">
       <!-- 「称呼」（v0.5.2 · 小说模式的称谓层）：她怎么叫你、旁白怎么指你。
@@ -1229,7 +1255,9 @@
 
 
     <section class="group" id="data-sec">
-      <h3 data-i18n-en="Data">数据</h3>
+      <button class="fold-head" id="data-fold"><span data-i18n-en="Data">数据</span><em class="fold-num" id="data-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="data-wrap">
+        <div class="fold-inner">
       <button class="ghost-btn" id="btn-export-md" data-i18n-en="Export this chat (Markdown)">导出当前角色的对话（Markdown）</button>
       <!-- 0.5.8.7：从「酒馆」折叠搬来。紧挨着导出，别挪到「导入数据」旁边（那是整机覆盖） -->
       <button class="ghost-btn" id="btn-stchat-import" data-i18n-en="Import SillyTavern chat log (.jsonl)">导入酒馆聊天记录（.jsonl）</button>
@@ -1250,9 +1278,13 @@
       <button class="ghost-btn" id="btn-backup-drill" data-i18n-en="Check whether my latest backup is usable">检查我最近那份备份能不能用</button>
       <p class="hint-text" data-i18n-en="Reads the newest automatic backup. Read-only - nothing is changed.">读取最近一份备份，只读不改。</p>
       <div id="backup-drill-out"></div>
+        </div>
+      </div>
     </section>
     <section class="group">
-      <h3><span data-i18n-en="Character cards">角色卡</span> <span class="sub" data-i18n-en="experimental" style="font-weight:400">实验</span></h3>
+      <button class="fold-head" id="card-fold"><span><span data-i18n-en="Character cards">角色卡</span> <span class="sub" data-i18n-en="experimental" style="font-weight:400">实验</span></span><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="card-wrap">
+        <div class="fold-inner">
       <p class="hint-text" data-i18n-en-html="Interoperates with SillyTavern / chub.ai. <b>The app works out what the file is</b> - a card, a preset or something else. Importing a card creates a new character.">兼容 SillyTavern / chub.ai 卡片。<b>软件自己认文件类型</b>：角色卡、预设还是别的。导入卡会新建角色。</p>
       <button class="ghost-btn" id="btn-cc-import" data-i18n-en="Import (card / preset)">导入角色卡（.json / .png / .charx）</button>
       <input id="cc-import-file" type="file" accept="*/*" hidden>
@@ -1264,11 +1296,15 @@
 
       <button class="ghost-btn" id="btn-cc-export-png" data-i18n-en="Export as PNG card">把当前角色导出为 PNG 卡</button>
       <button class="ghost-btn" id="btn-cc-export-json" data-i18n-en="Export as JSON card">把当前角色导出为 JSON 卡</button>
+        </div>
+      </div>
     </section>
 
     <!-- R45 用量账本：数据在 IndexedDB 的 usage:<本地日>，不进备份、不进同步 -->
     <section class="group">
-      <h3 data-i18n-en="Usage">用量</h3>
+      <button class="fold-head" id="usage-fold"><span data-i18n-en="Usage">用量</span><em class="fold-num" id="usage-hint">—</em><i class="fold-arrow">▾</i></button>
+      <div class="fold-wrap" id="usage-wrap">
+        <div class="fold-inner">
       <label class="look-switch" data-i18n-nodes>
         <input type="checkbox" id="s-litemode">
         <span data-i18n-en="Lite mode (save tokens)">精简模式（省 token）</span>
@@ -1284,6 +1320,8 @@
       <p class="hint-text" id="usage-note">—</p>
       <div id="usage-body"></div>
       <p class="hint-text" data-i18n-en="Only counts model calls made by this device. Never synced, not in backups.">只统计经过本机的模型调用。不同步、不进备份。</p>
+        </div>
+      </div>
     </section>
 
     <div class="ver" data-i18n-nodes>梦弦居 <span id="app-ver">…</span> · 模型默认 deepseek-flash</div>
@@ -1910,6 +1948,7 @@
   <div class="modal-box branch-box">
     <h4 data-i18n-en="Story branches">剧情走向</h4>
     <p class="arc-sub">同一句话后面可以有不同的发展。<br><b>这里列的是当前这条线上分过岔的地方</b> —— 点一下就跳过去，别的走向不会删，只是现在没在屏幕上。</p>
+    <p class="arc-sub" data-i18n-en="A new version only changes this reply's text — it does not change this branch's memory, world book, or time.">换一个版本只换这条回复的文字，不改这一支的记忆、世界书、时间。</p>
     <div id="branch-list"></div>
     <div class="arc-foot">
       <button class="ghost-btn" id="branch-close" data-i18n-en="Close">关闭</button>

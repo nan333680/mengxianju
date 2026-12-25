@@ -203,17 +203,12 @@ const fin = await page.evaluate(async (cid) => {
   db.close();
   const hers = all.filter(m => m.charId === cid && m.role === 'assistant');
   const last = hers[hers.length - 1] || {};
-  // v0.6.0.3：换版本 / 从这段起重写 都是同父兄弟支 —— 不再是 variants。
-  const sibs = last && last.id ? hers.filter(x => x.id !== last.id && x.parentId === last.parentId) : [];
-  const old = sibs.find(x => String(x.content || '').includes('她突然问他要不要一起走')) || null;
-  return { text: String(last.content || ''), vs: Array.isArray(last.variants) ? last.variants.length : 0,
-    nSibs: sibs.length, oldKept: !!old };
+  return { text: String(last.content || ''), vs: Array.isArray(last.variants) ? last.variants.length : 0 };
 }, cid);
 t('前两段一字不差地在开头', fin.text.startsWith(P1 + '\n\n' + P2), JSON.stringify(fin.text.slice(0, 60)));
 t('新写的那段接在后面', fin.text.includes('新第三段'), JSON.stringify(fin.text.slice(-40)));
 t('偏掉的旧第三段没被保留', !fin.text.includes('她突然问他要不要一起走'), '');
-t('★ 换版本是兄弟支：有同父兄弟，不写 variants', fin.nSibs >= 1 && fin.vs === 0, fin);
-t('旧版还在（能切回原来那版）', fin.oldKept === true, fin);
+t('有 2 个版本，能切回原来那版', fin.vs >= 2, 'vs=' + fin.vs);
 
 t('无未捕获报错', errs.length === 0, errs.slice(0,2).join(' | '));
 console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');

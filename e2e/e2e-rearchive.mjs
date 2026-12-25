@@ -192,7 +192,16 @@ await page.evaluate(async () => {
   db.close();
 });
 await page.reload({ waitUntil:'networkidle0' }); await sleep(400)   // [提速] 原 2000：探针实测 reload 后 app 就绪只要 ~1ms;
+// 0.6.0.4：记住折叠后，bindSettings 会自动画内容 —— 这套 400ms 就进设置会撞上 init 的 ensureChar
+// 还没把 curCharId 设好（那一次 refreshMemOverflow 只得「—」）。等角色选上再进设置。
+await page.waitForFunction(() => { const n = document.getElementById('chat-name'); return n && n.textContent.trim() !== '未选择角色'; }, { timeout: 30000 }).catch(() => {});
+await sleep(2000);   // 0.6.0.4：等 init 的 ensureChar 把 curCharId 设好（折叠恢复的 onOpen 要用）
 await openSettings(page, sleep);
+// 0.6.0.4（R63 §3）：折叠态会记住 —— 上面点开过 mem-set-fold，reload 后 bindSettings 已把它放开、
+// 自动调过一次 refreshMemOverflow。但这一套 400ms 就进设置，那次 onOpen 时 init 还没把 curCharId
+// 设好（结果只得「—」）—— 手动关再开一次（真实用户在页面就绪后点）就会重新 onOpen。
+// 重载记住本身是 e2e-r63 §7 在正常时序下验的。
+await page.evaluate(() => document.getElementById('mem-set-wrap').classList.contains('open') ? document.getElementById('mem-set-fold').click() : null); await sleep(200);
 await page.evaluate(() => document.getElementById('mem-set-fold').click()); await sleep(900);
 const of1 = await page.$eval('#mem-overflow', el => el.textContent.replace(/\s+/g,' ').trim());
 console.log('   提示: ' + of1);

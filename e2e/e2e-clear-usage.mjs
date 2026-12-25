@@ -145,6 +145,9 @@ t('有第二层确认', /真的确定/.test(src));
 t('清空后会重置 greeted 标记', /kv\.del\('greeted:' \+ id\)/.test(src));
 
 await openSettings();
+// 0.6.0.4（R63 §3）：「数据」默认折起 —— 像用户那样先点开 data-fold 再点清空。
+await page.evaluate(() => { const f = document.getElementById('data-fold'); if (f && !f.classList.contains('open')) f.click(); });
+await sleep(400);
 await page.click('#btn-clear-chat');
 await sleep(600);
 const d1 = await page.evaluate(() => {

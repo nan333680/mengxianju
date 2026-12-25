@@ -26,7 +26,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let pass=0,fail=0;
 const t=(n,ok,ex='')=>{if(ok){pass++;console.log('  OK   '+n);}else{fail++;console.log('  FAIL '+n+(ex?'  -> '+ex:''));}};
 const drawer = () => page.$$eval('#drawer-menu .drawer-item span', els => els.map(e=>e.textContent.trim()));
-const h3s = () => page.$$eval('#view-settings .group h3', els => els.map(e=>e.textContent.trim()));
+// ⚠️ b 类改（0.6.0.4 / R63 §3）：设置页 10 块裸 h3 改成了 fold-head ——
+// 旧选择器只数 h3，会只剩「联网搜索」。栏目没消失，只是标题变成了 fold-head 的直接子 span。
+const h3s = () => page.$$eval('#view-settings .group h3, #view-settings .group > .fold-head > span', els => els.map(e=>e.textContent.trim()));
 
 // v0.5.8.2：40 秒不够。这一套本地整轮 42.1 秒，是全量里最慢的一批，
 // 而 networkidle0 要 500ms 内零网络连接 —— CI 机器比本地慢，40 秒是结构性贴边不是余量。

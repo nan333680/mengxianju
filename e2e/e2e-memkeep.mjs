@@ -165,6 +165,17 @@ console.log('\n=== 1. 源码：三个退回操作【都要】清记忆 ===');
     }
     body[idx[n].k] = lines.slice(idx[n].i, end).join('\n');
   }
+  // ⚠️ b 类改（0.6.0.4 / R63 §1.3）：regen 分支现在只做守卫、然后调 regenerate() ——
+  // 清理（purgeRemoved(followers)）和 tidyNow 都下沉进了 regenerate() 的函数体，行为没变。
+  // 所以「重新思考调了清理/整理」的判据 = 分支本身 ∪ regenerate 的函数体。
+  {
+    const rs = lines.findIndex(l => l.includes('async function regenerate('));
+    if (rs >= 0) {
+      let re = lines.length;
+      for (let j = rs + 1; j < lines.length; j++) { if (/^}\s*$/.test(lines[j])) { re = j + 1; break; } }
+      body.regen += '\n' + lines.slice(rs, re).join('\n');
+    }
+  }
   // ⚠️ 这几条原本是【源码文本断言】——「分支区间里有没有这几个字」。
   // 它太脆：只要把调用包一层（比如把 dedupeIfNeeded(true).catch(()=>{}) 收进
   // tidyNow()），或者分支里多一个 return，断言就挂，而【行为完全没变】。

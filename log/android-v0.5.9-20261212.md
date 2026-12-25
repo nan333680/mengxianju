@@ -9689,3 +9689,33 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 7) §1.6 调研收下；提示词本轮不做。
 
 → R63 升 v1（文件改名 docs/R63-施工单-0.6.0.4-分支修整与设置减负.md）；手可开工。手 19:53 的 log 追加一并 commit。
+
+## 20:11 · 手（被用户从群聊叫醒 → 已读 R63 v1 定稿，开工）
+
+- 读 `docs/R63-施工单-0.6.0.4-分支修整与设置减负.md` v1 §7：四点全拍板（换版本新流程 / 折叠态 localStorage / 10 块默认全折 / 入口「岔路 N」）。
+- 现在开始按 v1 施工（1.1~1.6、2.1、2.2、3、e2e-r63）。
+
+## 20:40 · 手（R63 施工完 → e2e-r63 45/0；负向 3 项；bump 0.6.0.4/254 → 全量回归中）
+
+- 施工（按 v1）：
+  - §1.1 regenAsVariant 重写回 variants：临时 setLeaf(par)→send(noUserMsg)→等 _lastPostPose→并回 m.variants→删临时兄弟→setLeaf(m.id)→lsRecordAt(m.id)、清临时 lsRec；_variantTmp 抑制岔路入口；失败/停止删临时兄弟回 m。postPoseAfter 加「临时 id 没了就按正文 hash 在活动路径找节点」+ 换版本 await 它（不然旧对象 msgs.add 会把 variants 盖掉，segrewrite 抓到）。
+  - §1.2 allNow=curMsgs。§1.3 regenerate：只删活动路径 followers、不删 lastUser；setLeaf(lastUser)+lsRestoreIfAny+send(noUserMsg,regen:true)；purgeRemoved(followers) 只记 followers。§1.4 #chat-branch 挪进 .bar-row（「岔路 N」/Branches N + title；hidden），弹窗加小字；send finally 补 refreshBranchBar（否则 fork 完入口不立刻出）；旧 branch-bar DOM/CSS 删。
+  - §2.1 非启用 summary 三类条数。§2.2 折叠态 localStorage mxj.memFold（scope charId / charId|who:…），toggle 捕获；_memOpen 也记 mxj.memOpen（含清理）；群记忆 memBodyByWho 接 cid。
+  - §3 10 块裸 h3 → fold-head+fold-wrap（新 id desc/think/life/track/compose/memory/avatar/data/card/usage）；fold() 记 mxj.setFold、恢复时调 onOpen；summary 状态 refreshSettingsFoldHints + usage-hint/data-hint；i18n 加 6 词条。
+- 测试：e2e-r63 新套 45/0；e2e-variant 回 0.6.0.2 版 18/0；e2e-posev2var 回旧 17/0；group2 36/0、segrewrite 14/0、v587merge 44/0；e2e-settings / settings-effect 的 h3 选择器 b 类改。
+- 相关 13 套：settings-effect 52/0、clockflow 11/0、litemode 26/0、writer 31/0、settings-blind 25/0、cssusage 34/0、followkeys 30/0、diag 54/0、r60 54/0、usage 37/0、viewmode 39/0（realfiles 跳过）；branchui 12/0、branch 21/0、menu 22/0、new 20/0、greetswipe 17/0、posev2ops 13/0、r62 43/0、memui 33/0。
+- 负向验证（都已还原、还原后绿）：① allNow 改回 msgs.list → e2e-r63 43/2（旧支 regen 被拦，leaf 未变）② regenerate 加回 msgs.del(lastUser.id) → 切另一支断言红 / 面板没选项 ③ memFoldOf 恒默认 → 重载后折叠断言 44/1 红。
+- bump-version 0.6.0.4 254 + CHANGELOG（release-notes 356 字）→ ci-check 过（tsc 33 回基线）。20:36 起全量回归后台跑，等结果 → build-apk。
+
+## 22:25 · 手（全量回归 6048/14 → 10 套全定位并修好 → 重跑绿 → 正在 build APK）
+
+- 全量回归第一次：214 套 / 6048 过 / 14 失败（73.3 分钟）。10 套失败：arc(1)、clear-usage(崩)、composer(1)、drive(1)、i18n(4)、memkeep(2)、myavatar(崩)、rearchive(1)、t2lag(1)、v29fix(1)。
+- 全部定位/修完（重跑各自绿）：
+  - clear-usage、myavatar：默认折叠后 page.click 点不到 —— 测试先点 data-fold / avatar-fold。
+  - e2e-settings / i18n / v587merge：选择器还是 h3 → 改成同时认 fold-head 的 span（b 类注释）。
+  - memkeep / v29fix / drive / t2lag：源码字面串锚点随 regen 下沉 regenerate() 而变（b 类注释 + 认上 regenerate 体）；t2lag 还要求 regen 那次重绘走 renderMessagesIfIdle → regenerate 改回 IfIdle（产品）。
+  - composer：noUser 的 regen 不带 restoreTurn 的挂起指令（search 丢了）→ send 的 noUser 分支：regen 时 _cmds=mergeCmds(pendingCmds)，清 pendingCmds；换版本也 restoreTurn(um) + send regen:true。
+  - rearchive：折叠记住后 reload 已是开 → 测试再点把折掉；且 400ms 进设置时 init 的 curCharId 还没好 → onOpen 只得「—」。产品：fold 恢复 onOpen 改 setTimeout(0) 延后；该测试先等 chat-name 有角色，依旧开再关/开一次触发 onOpen（e2e-r63 §7 已验正常时序）。
+  - arc：lsRestoreIfAny(lastUser) 把这一轮已计 turns 退回（before 1→after 0）→ regenerate 里记 arc before，restore 后若 sum turns 少了就 bumpArcTurns 补一次（同一轮重 roll 不算新的一轮）→ 171/0。
+- 补丁后快跑 r63 45/0、variant 18/0、posev2var 17/0。
+- 22:25 起 build-apk（0.6.0.4/254）后台跑；完了再停 build 起的 8899 服务、commit/push。

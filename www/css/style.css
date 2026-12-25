@@ -595,6 +595,7 @@ input[type=file]{ width:auto; padding:0; border:none; background:none; }
 .mem-grp > summary::before{ content:'▸ '; }
 .mem-grp[open] > summary::before{ content:'▾ '; }
 .mem-grp > summary em{ font-style:normal; color:var(--fg3); margin-left:4px; }
+.mem-grp > summary .mem-grp-cnt{ margin-left:4px; font-size:11.5px; color:var(--fg3); }
 
 /* 记忆来源弹层（v0.5.1.1）：每条来源一段，讲的人 + 第几天 + 原文 */
 .mem-src{ padding:9px 11px; border-radius:10px; background:var(--bg2); border:1px solid var(--line); margin-bottom:8px; }
@@ -2233,17 +2234,14 @@ input[type="range"] { touch-action: pan-y; }
 .arc-foot #arc-save{ flex:1.4 1 0; height:42px; border-radius:12px; padding:0 6px; }
 
 /* ===== 分支（v0.5.3.1）===== */
-/* 提示条：只有真的分过岔才出现（app.js 的 refreshBranchBar 控制 hidden）。
-   放在 bar-row 下面而不是顶栏里 —— 顶栏那三个位置已经满了，且它不是常驻功能。 */
-.branch-bar{
-  display:flex; align-items:center; gap:8px; width:100%; box-sizing:border-box;
-  padding:8px 12px; border:0; border-bottom:1px solid var(--line);
-  background:rgba(124,92,255,.10);
-  color:var(--fg2); font-family:inherit; font-size:12.5px; line-height:1.5; text-align:left;
+/* 0.6.0.4（R63 §1.4）：入口从 bar-row 下面的一整条 branch-bar，缩成 bar-row 里
+   一枚紧凑的「岔路 N」小按钮 —— 有岔路才出现（refreshBranchBar 管 hidden），不占整行、不加高。 */
+.bar-row .branch-chip{
+  flex:0 0 auto; max-width:none; box-sizing:border-box;
+  padding:6px 9px; border-left:1px solid var(--line);
+  font-size:12px; white-space:nowrap; overflow:visible; text-overflow:clip;
+  color:var(--pri2);
 }
-.branch-bar.hidden{ display:none; }
-.branch-bar b{ color:var(--fg); font-weight:600; }
-.branch-bar .bb-go{ margin-left:auto; flex:0 0 auto; color:var(--pri2); }
 .branch-box{ max-height:82vh; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-bottom:0; }
 .branch-box > h4{ margin-bottom:6px; }
 .br-fork{ margin:0 0 14px; }

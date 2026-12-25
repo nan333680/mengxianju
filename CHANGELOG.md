@@ -5,6 +5,20 @@
 本地迭代用四段（`0.3.0` → `0.3.0.1` → …），**不上传**，只在本地并排留着对比；攒够了再打个三段版发出去。
 每一版对应的 versionCode 写在各节标题上；历史版本见发布页。
 
+### 0.6.0.4（versionCode 254）
+
+<!-- release-notes -->
+0.6.0.4 把分支的手感修好了：分叉以后切到旧的走向，末条也能「重新生成」；重新生成只重写当前这一支，不再删掉两支共用的那条用户消息，另一支和岔路口都还在。
+「换一个版本」回到同一条消息的多个备选：气泡下面 ‹1/2› 来回切，能回到最初那版；它不另开时间线，也不新增岔路口。「从这里重聊」才开新分支。
+岔路入口从聊天区下面的一整条，收成时间条上的一枚「岔路 N」小按钮；点开仍是原来的剧情走向弹窗。
+长期记忆「非启用」组的标题写清已删除 / 已过期 / 已被取代各几条；记忆两组折叠、记忆管理里展开过的角色、设置页的折叠，都记住上次的开合。
+设置页由简入繁：描写与表达、角色怎么想、角色自己的生活、记住东西在哪、写字台、记忆管理、我的头像、数据、角色卡、用量这 10 块默认收起，标题上带状态，点开才展开。
+<!-- /release-notes -->
+
+一句话：**分支重生成只在当前支、换一个版本回到 ‹1/2› 备选；岔路收成小按钮；记忆与设置折叠记住、非启用三类说清、设置 10 块默认收起。**
+
+> 回滚口径（R63 · 0.6.0.4 测试版）：本地测试版（未 tag、未发 Release、version.json 未动）。改动：app.js 的 regenerate 只删活动路径 followers、不删 lastUser 并 setLeaf(lastUser.id)+lsRestoreIfAny+send(noUserMsg)；regen 守卫改 curMsgs；regenAsVariant 回 variants（临时 setLeaf(m.parentId)→send(noUserMsg)→并回 m.variants→删临时兄弟→setLeaf(m.id)→lsRecordAt(m.id)，_variantTmp 抑制岔路入口，postPoseAfter 等完再合并）；refreshBranchBar 文案「岔路 N」；记忆折叠 localStorage（mxj.memFold）＋非启用三类条数；_memOpen 与设置 fold 记 mxj.setFold/mxj.memOpen；设置 10 块改 fold-head+fold-wrap；index.html/style.css/i18n.js 配套；新 e2e-r63，e2e-variant/e2e-posev2var 回 variants 语义，group2/segrewrite/settings/v587merge 的 b 类断言改签。
+
 ### 0.6.0.3（versionCode 253）
 
 <!-- release-notes -->

@@ -113,7 +113,10 @@ await page.evaluate(() => document.getElementById('btn-set-back').click()); awai
 await page.evaluate(() => { const b = document.getElementById('btn-drawer-close'); if (b && document.querySelector('#view-drawer.active')) b.click(); }); await sleep(400);
 await page.evaluate(() => document.getElementById('btn-settings').click()); await sleep(600);
 await page.evaluate(() => { const b = [...document.querySelectorAll('#drawer-menu [data-wb-drawer]')].find(x => x.dataset.wbDrawer === 'mine'); if (b) b.click(); }); await sleep(700);
-const mineGroups = await page.$$eval('#view-mine .group h3', els => els.map(e => e.textContent.trim()));
+// ⚠️ b 类改（0.6.0.4 / R63 §3）：设置页「由简入繁」把这 4 块也改成了 fold-head ——
+//   旧断言选的是 `.group h3`（现在是空列表）。四个栏目还在，只是从 h3 变成折叠头的 span；
+//   改成同时认这两种标题（h3 为将来没折的栏目保留）。
+const mineGroups = await page.$$eval('#view-mine .group h3, #view-mine #avatar-fold > span, #view-mine #data-fold > span, #view-mine #card-fold > span, #view-mine #usage-fold > span', els => els.map(e => e.textContent.trim()));
 console.log('   我的设置栏目: ' + JSON.stringify(mineGroups));
 // v0.4.3.2：外观 + 酒馆三项都收成了折叠头（不再是 <h3>），所以 h3 列表只剩三个
 //

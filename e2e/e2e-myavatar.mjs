@@ -65,6 +65,9 @@ await page.evaluate(() => document.getElementById('btn-settings').click());
 await new Promise(r=>setTimeout(r,600));
 await page.evaluate(() => { const b = [...document.querySelectorAll('#drawer-menu [data-wb-drawer]')].find(x => x.dataset.wbDrawer === 'mine'); if (b) b.click(); });
 await new Promise(r=>setTimeout(r,800));
+// 0.6.0.4（R63 §3）：「我的头像」默认折起 —— 先点开 avatar-fold，page.click 才点得到。
+await page.evaluate(() => { const f = document.getElementById('avatar-fold'); if (f && !f.classList.contains('open')) f.click(); });
+await new Promise(r=>setTimeout(r,400));
 t('「我的设置」页有「我的头像」预览框', !!(await page.$('#my-avatar-prev')));
 t('有「选择图片」按钮', !!(await page.$('#btn-pick-my-avatar')));
 t('有「恢复默认」按钮', !!(await page.$('#btn-clear-my-avatar')));

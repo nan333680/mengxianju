@@ -123,7 +123,9 @@ t('聊天记录的文件框和报告区也在数据区',
   t('聊天记录入口在「导出全部数据」之前', iChat >= 0 && iExp >= 0 && iChat < iExp);
   t('「导出全部数据」在「导入数据」之前（加法不紧挨着整机覆盖）', iExp >= 0 && iImp >= 0 && iExp < iImp);
 }
-t('「角色卡 实验」标题没被改动', (await page.$$eval('#view-mine .group h3', els => els.map(e => e.textContent.trim()))).includes('角色卡 实验'));
+// ⚠️ b 类改（0.6.0.4 / R63 §3）：角色卡从 h3 变成 fold-head（默认折）——
+//   旧断言找 `.group h3` 里的「角色卡 实验」会落空；标题字没改，判据改成折头的文本（去掉 ▾）。
+t('「角色卡 实验」标题没被改动', (await page.$$eval('#view-mine #card-fold', els => els.map(e => e.textContent.replace('▾', '').replace(/\s+/g, ' ').trim()))).includes('角色卡 实验'));
 
 console.log('');
 console.log('=== 3. 五种文件各传一次 ===');

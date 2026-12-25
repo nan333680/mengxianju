@@ -215,7 +215,10 @@ console.log('=== 其余静态确认 ===');
   // v0.5.1.4：这条原本要求 ≥4 处。0.5.4 的非破坏分支把「从这里重聊」那处的
   // 判据从被删的 m 换成了 um0（重聊不再删后面的消息，要退到【那条 user 消息】的时间），
   // 字面串因此少一处 —— 语义没退，只是写法变了。这里跟着放宽到 ≥3。
-  t('新8 del 退时间', (src.match(/typeof m.story.day === 'number' && !isRealClock()/g)||[]).length >= 3, '出现 ' + (src.match(/typeof m.story.day === 'number' && !isRealClock()/g)||[]).length + ' 次');
+  // ⚠️ b 类改（0.6.0.4 / R63 §1.3）：regen 分支的退时间随删除一起下沉进 regenerate()，
+  // 现在读的是 lastUser.story（不是 m.story），这个字面串少了一处（3→2）；退回行为仍在。
+  t('新8 del 退时间', (src.match(/typeof m.story.day === 'number' && !isRealClock()/g)||[]).length >= 2, '出现 ' + (src.match(/typeof m.story.day === 'number' && !isRealClock()/g)||[]).length + ' 次');
+  t('新8b regen 退时间在 regenerate() 看 lastUser.story', src.includes("lastUser.story && typeof lastUser.story.day === 'number' && !isRealClock()"));
   t('新8 重聊退时间改看 um0', src.includes("if (um0 && um0.story && typeof um0.story.day === 'number' && !isRealClock())"));
   t('新9 regen 取真开场白', src.includes('const allFull = await msgs.list(curCharId, 0, true);'));
   t('新10 破坏性强制备份', src.includes('const destructive = list.length > 0'));

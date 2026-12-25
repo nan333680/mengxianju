@@ -229,7 +229,13 @@ console.log('=== 7. 「重新思考」要退回剧情时间（用户实测反馈
   const src = readCode(WWW + '/js/app.js');
   t('regenerate 里有 clockState 退回', src.includes('if (lastUser.story && typeof lastUser.story.day === \'number\' && !isRealClock()) {'));
   t('退回后写了 saveClock', /lastUser\.story[\s\S]{0,300}await saveClock\(\)/.test(src));
-  t('退回在 msgs.del 之前', src.indexOf('lastUser.story && typeof lastUser.story.day') < src.indexOf('await msgs.del(lastUser.id);'));
+  // ⚠️ b 类改（0.6.0.4 / R63 §1.3）：不再删 lastUser（删的是 followers）——
+  // 旧断言的锚点 `await msgs.del(lastUser.id);` 已经不存在。改为：退回在删 followers 之前。
+  {
+    const iClk = src.indexOf('lastUser.story && typeof lastUser.story.day');
+    const iDel = iClk >= 0 ? src.indexOf('await msgs.del(m.id)', iClk) : -1;
+    t('退回在 msgs.del 之前', iClk >= 0 && iDel > iClk);
+  }
   console.log('   造数：clock 第 ' + before + ' 天 / 那条 user 消息 story 第 3 天');
 }
 

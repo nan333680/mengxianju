@@ -9719,3 +9719,10 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
   - arc：lsRestoreIfAny(lastUser) 把这一轮已计 turns 退回（before 1→after 0）→ regenerate 里记 arc before，restore 后若 sum turns 少了就 bumpArcTurns 补一次（同一轮重 roll 不算新的一轮）→ 171/0。
 - 补丁后快跑 r63 45/0、variant 18/0、posev2var 17/0。
 - 22:25 起 build-apk（0.6.0.4/254）后台跑；完了再停 build 起的 8899 服务、commit/push。
+
+## 23:40 · 手（第二轮全量回归全绿 → 按用户令自动关机）
+
+- 修完全部 14 失败之后第二轮全量回归：**214 套 / 6107 通过 / 0 失败 / 70.9 分钟**（_regress.log DONE）。
+- commit 4e8805d 已 push 到 origin/main：R63 0.6.0.4 代码/测试/CHANGELOG/bump 0.6.0.4·254（24 文件）。
+- build-apk：APK 64,991,696 B · SHA256 CC547F12C9E502B1021178D2A6D366FC8212EB9C1F977EE0479A5649E06D4505 · 签名验证过 · 归档 releases/v0.6.0.4；version.json 未动、未 tag/Release。
+- 用户令「等全量回归全绿了后设置电脑立马自动关机」→ 执行 shutdown。

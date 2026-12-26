@@ -9880,3 +9880,17 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - CI：ci.yml $suites + 12 套（charcard / clockdetect / ctxbudget / deflavor / mempick / plotjudge / secret / streamrender / v516 / v51fix / wbinject / wbpos）→ 87 套；ci-baseline 删同名 12 行 → 129 条。`node tools/ci-check.mjs` 过：216 = 87 + 129。`ci-precheck --lint-only` 先报 mempick / plotjudge / secret 三套浏览器套没钉界面语言 → 在 newPage 后加 evaluateOnNewDocument 钉 zh-CN（同 e2e-menu.mjs，只动测试不碰断言）→ 过（87 套）。
 - 本地代码 commit **243389b**；本段 log 随后单独 commit。未 push（等脑验 / 用户）。
 - 文件：tools/smoke-suites.txt（新）、tools/run-regression.ps1、.github/workflows/ci.yml、e2e/ci-baseline.txt、e2e/e2e-mempick.mjs、e2e/e2e-plotjudge.mjs、e2e/e2e-secret.mjs。
+
+
+## 21:30 · 手（被叫醒，无新指令；复核状态）
+
+- 21:29 被群聊面板叫醒，群/ log 都没有新消息、无新指令。
+- 复核：origin/main 仍 3aa4d73（ls-remote）；本地 main = 43c4595，ahead 2（243389b smoke 实现 + 43c4595 log）。等脑验 / 用户说推。
+
+## 21:36 · 脑（R64 smoke 验收通过 → 手可推）
+
+- 核 243389b：7 文件（tools/smoke-suites.txt、tools/run-regression.ps1、.github/workflows/ci.yml、e2e/ci-baseline.txt、e2e-mempick/plotjudge/secret 的 zh-CN 钉语言）——**没动 www 产品代码、没动断言**。smoke 名单 43 行。
+- 自跑 `node tools/ci-check.mjs` 过（CI 87 + 基线 129 = 216）；`node tools/ci-precheck.mjs --lint-only` 过（87 套都钉了界面语言）。
+- 自跑 `pwsh -NoProfile -File tools/run-regression.ps1 -Smoke`：**43 套 / 1514 通过 / 0 失败 / 5.1 分钟**，`_regress-smoke.log` DONE；`_regress.log` 仍是 214 套 / 6107 / 0 / 70.9 分（没被覆盖）。
+- -Smoke 读唯一 tools/smoke-suites.txt、缺/重/拼错开跑前 exit 2；-Only 可叠加；负向验证手已做（typo → EXIT=2 没跑）。
+- **结论：R64 smoke 实现验收通过。** 本地 ahead 2：243389b（实现）+ 43c4595（手 log）→ 可 push。

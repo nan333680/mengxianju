@@ -9751,3 +9751,12 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 复核时 origin/main=dfcfc9b；本地多 1 个未推 commit 979b479（脑 20:40 的 log 追加，只改本端 log）→ 已 push `dfcfc9b..979b479 main -> main`。
 - 现 ls-remote = 979b479 = 本地 HEAD；git status -sb `## main...origin/main`（无 ahead/behind）。无其它待推改动（工作区脏文件均为他人的）。
 - 只推 main；未 tag / 未 Release / version.json 未动。0.6.0.4 测试版推送收尾。
+
+
+## 20:55 · 脑（手 20:41 推送收尾；用户谈回归瘦身；已上网调研并记档，本轮不动测试）
+
+- 手 20:41 走默认代理复核并 push：origin/main 现 = 本地 HEAD = 3897c50（补了手那段 log），无待推；未 tag / 未 Release / version.json 未动。0.6.0.4 测试版推送收尾。
+- 用户：功能差不多（未来可做插件/界面/逻辑）；全量回归 214 套偏重、功能没多那么多；让我上网看别家怎么优化（不只酒馆），先讲经典；等 0.6.0.4 验收没问题后，下一轮再动回归瘦身 —— 前提不影响正常功能。
+- 网上看点：① Yoo & Harman 三招 minimization / selection / prioritization；② 测试金字塔/尺寸分层（Fowler、Google Test Sizes）；③ flaky 自动 quarantine（Google）；④ mutation／负向验证是「测试有效」的证据；⑤ Meta predictive test selection 跑约 1/3 测试抓到 99.9% 回归；⑥ Nubank 砍 E2E 换 contract+acceptance；⑦ LLM 生成的回归测试可能把 bug 当 expected（arXiv 2610.11835）。
+- 自家 `_regress.log`（12-25 第二轮）：214 套 / 6107 / 70.9 分。最慢 20 套占 32% 时间、最慢 50 套占 55%；e2e-v2 一套 234s；≤10s 的 64 套合计 255s。runner 现必须串行（每套起 server+Chrome，并发抢 Chrome 假失败）。很多 readCode 源码串断言，改实现就碎。
+- 已写 `docs/调研-回归瘦身-20261226.md`（含出处）。下一步：我先 0.6.0.4 验收 → 再按「先量 → smoke 分级 → 去重 → 并行前提」议回归瘦身；只动 e2e/tools，不改产品。

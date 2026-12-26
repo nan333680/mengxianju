@@ -39,6 +39,11 @@ const browser = await puppeteer.launch({
   args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
 });
 const page = await browser.newPage();
+// R64：补进 CI 的 no-key 名单；CI runner 是 en-US，进页前钉中文（同 e2e-menu.mjs，不动断言）。
+await page.evaluateOnNewDocument(() => {
+  Object.defineProperty(navigator, 'language', { get: () => 'zh-CN', configurable: true });
+  Object.defineProperty(navigator, 'languages', { get: () => ['zh-CN', 'zh'], configurable: true });
+});
 await page.setCacheEnabled(false);
 await page.setViewport({ width: 393, height: 851, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const errs = [];

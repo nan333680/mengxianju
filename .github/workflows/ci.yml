@@ -256,7 +256,21 @@ jobs:
             'e2e-r62',          # R62：平行宇宙 / 记忆门 / 换版本兄弟支（41 项）
             # ---- R63（0.6.0.4）补进清单的 1 套 ----
             # 分支 regen 两条 / 换版本回 variants / 折叠记忆 / 设置 10 块折叠 / 跟线状态独立。
-            'e2e-r63'           # R63：0.6.0.4 分支修整 + 设置减负
+            'e2e-r63',          # R63：0.6.0.4 分支修整 + 设置减负
+            # ---- R64 补进 CI no-key 清单的 12 套（全是 ≤2s 纯 Node；原在 ci-baseline 欠账）----
+            # smoke 名单见 tools/smoke-suites.txt；这 12 套都在 smoke 的「快层」里。
+            'e2e-charcard',     # 角色卡 PNG / CRC32 / 编码往返（67 项）
+            'e2e-clockdetect',  # 剧情时间 detectClock 规则（55 项）
+            'e2e-ctxbudget',    # 上下文预算纯函数 + 接线（58 项）
+            'e2e-deflavor',     # 去 AI 味 / 模板动作（56 项）
+            'e2e-mempick',      # 记忆相关度打分 / 情绪 / 未完成（80 项）
+            'e2e-plotjudge',    # 剧情方向判断层 / 复读去重（58 项）
+            'e2e-secret',       # 信息差 / 她自己 / 底线（32 项）
+            'e2e-streamrender', # 流式阶段富渲染（14 项）
+            'e2e-v516',         # 0.5.1.6 数据流转静态验收（33 项）
+            'e2e-v51fix',       # v1.21.51 静态验收（18 项）
+            'e2e-wbinject',     # 世界书命中时注入（8 项）
+            'e2e-wbpos'         # 世界书三档生效时间（24 项）
           )
           # 五种汇总格式（各套件不同时期写的，没统一过）—— 和 tools/run-regression.ps1 同一份判据
           # ⚠️ 两处必须一起改：这一份和 run-regression.ps1:70 起那几行是【两份独立实现】。

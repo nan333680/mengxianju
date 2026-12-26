@@ -1,0 +1,61 @@
+# tools/smoke-suites.txt —— R64 · smoke 名单（单一来源，runner -Smoke 只读这一份）
+#
+# 用法：pwsh -NoProfile -File tools/run-regression.ps1 -Smoke
+#   -Smoke 写到 _regress-smoke.log（不覆盖全量 _regress.log），跑完照常打印汇总。
+# 每行一个套名，行尾 # 后可写守什么；空行和 # 开头的行忽略。名单里拼错/缺套，
+# runner 开跑前直接报错退出（不会静默少跑一套）。
+#
+# 名单按脑 21:00 拍板（R64）：方案乙 − slider + r62 + memui = 43 套 / 310.9s。
+# 数据取 12-25 第二轮全量 _regress.log（214 套 / 6107 项 / 70.9 分，全绿）。
+# 准入：no-key、最近全绿、单套 ≤30s（≤2s 的纯 Node 快套全进）；只批 r63、
+# settings-blind 两套 >30s 的破例。若实测 >5:30，脑定先减 e2e-clock-layout。
+# 全量照跑；smoke 名单要定期用全量对照，别让它腐烂。
+
+# ---- 快层：27 套 / 6.3s（≤2s 纯 Node，快、便宜；全绿） ----
+e2e-autobackup        # 0.1s 自动备份纯函数 / 删除边界
+e2e-ccv3              # 0.1s 角色卡 V3 装饰器 / 宏 / CHARX
+e2e-charcard          # 0.1s 角色卡 PNG chunk / CRC32 / 编码往返
+e2e-clockdetect       # 0.1s 剧情时间 detectClock 规则
+e2e-ctxbudget         # 0.1s 上下文预算纯函数 + 接线
+e2e-deflavor          # 0.1s 去 AI 味 / 模板动作
+e2e-deflavor-quote    # 0.1s 去味吃中文双引号
+e2e-format            # 0.1s 格式解析层
+e2e-inputspec         # 1.6s 输入框默认规则特异性
+e2e-mempick           # 0.8s 记忆相关度打分 / 情绪 / 未完成
+e2e-plotjudge         # 0.8s 剧情方向判断层 / 复读去重
+e2e-privacy           # 0.1s 出厂默认文本隐私检查
+e2e-secret            # 0.8s 信息差 / 她自己 / 底线
+e2e-stchat            # 0.1s 酒馆聊天记录解析
+e2e-streamrender      # 0.1s 流式阶段富渲染
+e2e-stregex           # 0.1s 酒馆正则引擎
+e2e-syncscope         # 0.1s 同步键可出可入范围
+e2e-usage             # 0.1s 用量账本
+e2e-v516              # 0.1s 0.5.1.6 数据流转静态验收
+e2e-v51fix            # 0.1s v1.21.51 静态验收
+e2e-v583pov           # 0.1s 叙事视角文案 / 镜头层数锚点
+e2e-v584life          # 0.1s 角色自己的生活 + 位置提取
+e2e-v585gap           # 0.1s 时间差 clockGap 模糊档
+e2e-v586quote         # 0.1s 引号格式：提示词 / 渲染 / 朗读
+e2e-v59beat           # 0.1s 分段提示词读素材
+e2e-wbinject          # 0.1s 世界书命中时注入
+e2e-wbpos             # 0.1s 世界书三档生效时间
+
+# ---- 核心层：12 套 / 193.3s（全在 CI no-key 名单，全绿，都 ≤30s） ----
+e2e-chaos             # 22.0s 发送渲染 · 生成中连点 / 停止 / 切角色 / 刷新 / 断流
+e2e-star              # 3.2s  发送渲染 · 心声星号四种形态
+e2e-branch            # 6.7s  分支版本 · 非破坏分支 / 重聊保旧版 / 只喂活动线
+e2e-branchui          # 5.3s  分支版本 · 分支面板 + 断链修复
+e2e-memreview         # 28.0s 记忆 · 写入前方向复核
+e2e-wbentryio         # 19.5s 世界书 · 条目导入导出往返 / 重复导入
+e2e-scenectx          # 4.3s  世界书 · 小说底色装配（超了先丢世界书）
+e2e-v587merge         # 13.8s 设置备份 · 导入角色卡三入口合并（pickImportKind）
+e2e-sync              # 21.9s 设置备份 · 跨端同步凭证 / 401 / 413 减量
+e2e-group             # 19.0s 群聊 · 记名 / 轮次 / 提示词 / 世界书合并
+e2e-group2            # 28.2s 群聊 · 身份 / 续写 / 删除 / 导入重映射
+e2e-clock-layout      # 21.4s 时间上下文 · 剧情时间弹窗布局
+
+# ---- 破例 4 套 / 111.3s（脑 21:00 批：r63 / settings-blind 可 >30s；r62 / memui 是补漏） ----
+e2e-r63               # 44.4s 0.6.0.4 · 分支 regen/variants、记忆折叠、设置折叠
+e2e-settings-blind    # 39.9s 设置 · 四个没人测过的设置键（no-key，25 项）
+e2e-r62               # 2.1s  线级快照 diff/load/restore / wbSnap / 记忆门 / 兄弟支
+e2e-memui             # 24.9s 记忆 UI · 两组折叠 / 非启用条数

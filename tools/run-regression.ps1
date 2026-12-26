@@ -16,10 +16,12 @@
   用法：
     pwsh -NoProfile -File tools/run-regression.ps1
     pwsh -NoProfile -File tools/run-regression.ps1 -Only "e2e-mem*.mjs"
+    pwsh -NoProfile -File tools/run-regression.ps1 -Smoke   # R64：只跑 tools/smoke-suites.txt 那份名单
 
   结果同时写进 _regress.log（每套一行 + 末尾汇总 + DONE 结尾）。
+  -Smoke 写 _regress-smoke.log，不覆盖全量 _regress.log；名单缺套 / 拼错 / 重复会在开跑前报错退出。
 #>
-param([string]$Only = "")
+param([string]$Only = "", [switch]$Smoke)
 
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -41,7 +43,27 @@ Start-Sleep -Milliseconds 800
 
 $files = Get-ChildItem -Path (Join-Path $root 'e2e') -Filter 'e2e-*.mjs' -File |
          Where-Object { $_.Name -ne 'e2e-helper.mjs' -and $_.Name -ne 'e2e-src.mjs' } | Sort-Object Name
+if ($Smoke) {
+  # R64：smoke 名单是【唯一来源】— tools\smoke-suites.txt。缺套 / 拼错 / 重复都开跑前停。
+  $smokeFile = Join-Path $root 'tools\smoke-suites.txt'
+  if (-not (Test-Path $smokeFile)) { Write-Host "找不到 smoke 名单：$smokeFile" -ForegroundColor Red; exit 2 }
+  $smokeAll = @()
+  foreach ($rawLine in Get-Content $smokeFile -Encoding UTF8) {
+    $nm = ($rawLine -split '#', 2)[0].Trim()
+    if ($nm) { $smokeAll += $nm }
+  }
+  $dupes = @($smokeAll | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name)
+  if ($dupes.Count) { Write-Host "smoke 名单有重复的套件：$($dupes -join ', ')" -ForegroundColor Red; exit 2 }
+  $byName = @{}
+  foreach ($f in $files) { $byName[$f.BaseName] = $f }
+  $unknown = @($smokeAll | Where-Object { -not $byName.ContainsKey($_) })
+  if ($unknown.Count) { Write-Host "smoke 名单里有不存在的套件（拼错 / 改名？）：$($unknown -join ', ')" -ForegroundColor Red; exit 2 }
+  $files = @($smokeAll | ForEach-Object { $byName[$_] })
+  $log = Join-Path $root '_regress-smoke.log'
+  Write-Host "smoke 名单：$($files.Count) 套（tools\smoke-suites.txt）→ $log"
+}
 if ($Only) { $files = $files | Where-Object { $_.Name -like $Only } }
+if ($Smoke -and $files.Count -eq 0) { Write-Host 'smoke 名单 + -Only 筛完是 0 套' -ForegroundColor Red; exit 2 }
 
 Set-Content -Path $log -Value "" -Encoding UTF8
 $pass = 0; $fail = 0; $fails = @()

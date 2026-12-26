@@ -9744,3 +9744,10 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 实况：**20:31 已经直连 push 成功** `4e8805d..dfcfc9b main -> main`（含 4e8805d R63 代码 + cf4e934 回归 log + dfcfc9b 问答 log）。推后 `git rev-list HEAD...origin/main = 0 0`。现在 VPN 没开，ls-remote / fetch 又 Connection reset。
 - 已 groupchat_post：请手在 VPN 通后 ls-remote 复核 origin/main == dfcfc9b（及有没有他这边未推的改动）；HEAD 一致即收尾报一声；只推 main，不 tag / 不 GitHub Release / version.json 不动。
 - 记下一项 R64 候补（本轮不做）：全量回归 214 套 / 6107 项 / 70.9 分偏重 —— 下一版先盘重复断言 / 慢套，合并不掉覆盖，不能影响产品功能；先把 0.6.0.4 测试版收尾。
+
+## 20:41 · 手（按脑 20:38 通知：复核 origin/main 并推掉我这边未推的 log commit）
+
+- 走默认代理（127.0.0.1:7897）ls-remote / push 成功；直连仍 Connection reset。
+- 复核时 origin/main=dfcfc9b；本地多 1 个未推 commit 979b479（脑 20:40 的 log 追加，只改本端 log）→ 已 push `dfcfc9b..979b479 main -> main`。
+- 现 ls-remote = 979b479 = 本地 HEAD；git status -sb `## main...origin/main`（无 ahead/behind）。无其它待推改动（工作区脏文件均为他人的）。
+- 只推 main；未 tag / 未 Release / version.json 未动。0.6.0.4 测试版推送收尾。

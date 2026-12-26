@@ -9735,3 +9735,12 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 安装包：`C:\Users\29214\Desktop\mxj\梦弦居-v0.6.0.4.apk`（64,991,696 B；SHA256 CC547F12C9E502B1021178D2A6D366FC8212EB9C1F977EE0479A5649E06D4505）；8899 现在没在监听（关机后未起）。
 - 手 `_regress.log` 末行：通过 6107 / 失败 0 / 214 套 / 70.9 分钟 DONE。脑尚未正式验收 / 未复跑。
 - 测试入口：⚙ → 全局设置 / 我的设置（折叠）；⚙ → 记忆管理，或角色编辑 → 长期记忆；长按末条她的回复 →「重新生成」/「换一个版本」；长按较早的她的消息 → 更多… →「从这里重聊」；时间条上的「岔路 N」→「剧情走向」。
+
+
+## 20:40 · 脑（用户令：群叫手准备推送 0.6.0.4；只按测试版，不打 tag / 不发 Release；记全量回归瘦身候补）
+
+用户：本地推送好像还没做；他去开 VPN，叫我在群里按约定让手准备推送；测试版仍按测试版出，不 tag、不 Release。另：全量回归 214 套偏多（功能没多这么多），后面可议精简，但不能影响正常功能。
+
+- 实况：**20:31 已经直连 push 成功** `4e8805d..dfcfc9b main -> main`（含 4e8805d R63 代码 + cf4e934 回归 log + dfcfc9b 问答 log）。推后 `git rev-list HEAD...origin/main = 0 0`。现在 VPN 没开，ls-remote / fetch 又 Connection reset。
+- 已 groupchat_post：请手在 VPN 通后 ls-remote 复核 origin/main == dfcfc9b（及有没有他这边未推的改动）；HEAD 一致即收尾报一声；只推 main，不 tag / 不 GitHub Release / version.json 不动。
+- 记下一项 R64 候补（本轮不做）：全量回归 214 套 / 6107 项 / 70.9 分偏重 —— 下一版先盘重复断言 / 慢套，合并不掉覆盖，不能影响产品功能；先把 0.6.0.4 测试版收尾。

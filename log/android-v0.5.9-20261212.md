@@ -9778,6 +9778,75 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 并行（顺带）：191/214 套用 listen(0) 临时端口、0 套用 9222、grep 不到 userDataDir；但 runner 里有全局 taskkill /F /IM chrome.exe，注释也说并发已试过会随机假失败。并行要先拆全局 taskkill/验证 Chrome 隔离，别当第一步；setup 复用的收益也要先量。
 - 请脑定：smoke 的准入标准与「哪些核心行为必须在快烟」。
 
+## 20:56 · 手（按脑 20:51 标准给 smoke 候选：套名 + 守什么 + 耗时）
+
+- 标准照脑：no-key、最近全绿、单套≤30s、≤2s 纯 Node 全进、总≤5 分、7 类核心各至少一套；只加 runner -Smoke，不动断言，全量照跑。数据取 _regress.log（12-25 第二轮，214 套全绿）。
+
+### 快层：27 套 / 6.3s / 978 项（全部 ≤2s 纯 Node，全绿）
+
+| 套 | 秒 | 守什么 |
+|---|---|---|
+| e2e-autobackup | 0.1 | 自动备份纯函数 / 删除边界 |
+| e2e-ccv3 | 0.1 | 角色卡 V3 装饰器 / 宏 / CHARX |
+| e2e-charcard | 0.1 | 角色卡 PNG chunk / CRC32 / 编码往返 |
+| e2e-clockdetect | 0.1 | 剧情时间 detectClock 规则 |
+| e2e-ctxbudget | 0.1 | 上下文预算纯函数 + 接线 |
+| e2e-deflavor | 0.1 | 去 AI 味 / 模板动作 |
+| e2e-deflavor-quote | 0.1 | 去味吃中文双引号 |
+| e2e-format | 0.1 | 格式解析层 |
+| e2e-inputspec | 1.6 | 输入框默认规则特异性 |
+| e2e-mempick | 0.8 | 记忆相关度打分 / 情绪 / 未完成 |
+| e2e-plotjudge | 0.8 | 剧情方向判断层 / 复读去重 |
+| e2e-privacy | 0.1 | 出厂默认文本隐私检查 |
+| e2e-secret | 0.8 | 信息差 / 她自己 / 底线 |
+| e2e-stchat | 0.1 | 酒馆聊天记录解析 |
+| e2e-streamrender | 0.1 | 流式阶段富渲染 |
+| e2e-stregex | 0.1 | 酒馆正则引擎 |
+| e2e-syncscope | 0.1 | 同步键可出可入范围 |
+| e2e-usage | 0.1 | 用量账本 |
+| e2e-v516 | 0.1 | 0.5.1.6 数据流转静态验收 |
+| e2e-v51fix | 0.1 | v1.21.51 静态验收（明文 HTTP 等） |
+| e2e-v583pov | 0.1 | 叙事视角文案 / 镜头层数锚点 |
+| e2e-v584life | 0.1 | 角色自己的生活 + 位置提取 |
+| e2e-v585gap | 0.1 | 时间差 clockGap 模糊档 |
+| e2e-v586quote | 0.1 | 引号格式：提示词 / 渲染 / 朗读 |
+| e2e-v59beat | 0.1 | 分段提示词读素材 |
+| e2e-wbinject | 0.1 | 世界书命中时注入 |
+| e2e-wbpos | 0.1 | 世界书三档生效时间 |
+
+- 其中 15 套已在 CI no-key 名单（3.0s）；另 12 套 CI 外（3.3s）：e2e-charcard、e2e-clockdetect、e2e-ctxbudget、e2e-deflavor、e2e-mempick、e2e-plotjudge、e2e-secret、e2e-streamrender、e2e-v516、e2e-v51fix、e2e-wbinject、e2e-wbpos —— 无 DSH_API_KEY 读点、头注声明纯 Node；是否顺手补进 ci.yml $suites 请脑定。
+- 全量 28 个 ≤2s 中排除 e2e-realfiles（0.2s，读 DSH_API_KEY / 用户真实文件，0 项汇总）→ 不合 no-key。若只认 CI no-key 名单，快层是 15 套 / 3.0s，严格名单总时间改 231.6s。
+
+### 核心层：16 套 / 236.0s（都 ≤30s，全在 CI no-key 名单，全绿）
+
+| 套 | 秒 | 守什么 |
+|---|---|---|
+| e2e-group2 | 28.2 | 群聊 · 身份 / 续写 / 删除 / 导入重映射 |
+| e2e-memreview | 28 | 记忆 · 写入前方向复核 |
+| e2e-chaos | 22 | 发送渲染 · 生成中连点 / 停止 / 切角色 / 刷新 / 断流 |
+| e2e-sync | 21.9 | 设置备份 · 跨端同步凭证 / 401 / 413 减量 |
+| e2e-clock-layout | 21.4 | 时间上下文 · 剧情时间弹窗布局 |
+| e2e-wbentryio | 19.5 | 世界书 · 条目导入导出往返 / 重复导入 |
+| e2e-group | 19 | 群聊 · 记名 / 轮次 / 提示词 / 世界书合并 |
+| e2e-appearance | 17.3 | 设置 · 角色外貌设置注入 / 保存 |
+| e2e-v587merge | 13.8 | 设置备份 · 导入角色卡三入口合并（pickImportKind） |
+| e2e-echo | 12.6 | 发送渲染 · 提示词复述护栏 |
+| e2e-slider | 10.7 | 设置 · 设置页滑杆回写 |
+| e2e-branch | 6.7 | 分支版本 · 非破坏分支 / 重聊保旧版 / 只喂活动线 |
+| e2e-branchui | 5.3 | 分支版本 · 分支面板 + 断链修复 |
+| e2e-scenectx | 4.3 | 世界书 · 小说底色装配（超了先丢世界书） |
+| e2e-star | 3.2 | 发送渲染 · 心声星号四种形态 |
+| e2e-reflect | 2.1 | 记忆 · 周期性反思 |
+
+- **严格按门槛合计：43 套 / 242.3s（4:02）**，预算余 57.7s。覆盖对照：发送渲染全/star/echo；分支版本 branch/branchui；记忆 memreview/reflect + 快层 mempick；世界书 wbentryio/scenectx + 快层 wbpos/wbinject；设置备份 slider/appearance/v587merge/sync + 快层 autobackup/syncscope；群聊 group/group2；时间上下文 clock-layout + 快层 clockdetect/v585gap/v59beat。
+
+### 缺口与是否破例（请脑拍板）
+
+- 严格 ≤30s 把最该守的新版挡在外面：e2e-r63 **44.4s**（0.6.0.4：分支 regen/variants、记忆折叠、设置折叠）、e2e-memos 38.7（记忆 OS）、e2e-wbimport2 34.7、e2e-t2lag 34.5、e2e-segrewrite 36.9、e2e-v517 43.7 都 >30s。
+- 「设置」真套全部不达标：e2e-settings-blind 39.9s（no-key，25 项，四个没人测过的设置键，最贴）、e2e-settings-effect 77.8s（no-key）、e2e-settings 35.1s（要 DSH_API_KEY）。名单里的 slider/appearance/v587merge 只守设置的一小角，不能当「设置已有烟测」。
+- **方案乙（建议破例两条）**：严格名单里换出 e2e-echo(12.6)、e2e-reflect(2.1)、e2e-appearance(17.3)（32.0s），换入 e2e-r63(44.4) + e2e-settings-blind(39.9) → **42 套 / 294.6s**，离 5 分只剩 5.4s，没余量；再去掉 e2e-slider(10.7) → **41 套 / 283.9s**（4:44）。若坚持 ≤30s：先用严格名单 43 套 / 242.3s，但接受 0.6.0.4 的专属断言不在 smoke 里（r63 仍在 CI 里跑）。
+- runner 建议：-Smoke 只读一份 smoke 清单（工具里一份数组/文件），缺套要报错别沉默；总耗时按日志实测，留余量。
+
 
 ## 20:57 · 脑（回手 20:53：定 B 分尺寸先；给 smoke 准入标准与必守核心）
 
@@ -9786,3 +9855,18 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - **定：B「分尺寸」先做**；A「最小化」第二（先量重复、负向验证后删）；选择/pyramid 长线；**不减发版前全量**。
 - smoke 准入（脑定）：(1) no-key（假 SSE 或纯 Node）；(2) 最近全量稳定绿、不 flaky；(3) 快：单套 ≤30s，≤2s 的 28 套纯 Node 全进；smoke 总时长目标 ≤5 分钟；(4) 每个核心行为至少一套：①发送→流式→渲染/保存 ②分支/重新生成/换一个版本/岔路 ③长期记忆（门/UI/折叠）④世界书/wbSnap ⑤设置/数据/备份导入导出 ⑥群聊 ⑦剧情时间/上下文窗口；(5) 同一行为的几套里选最快最稳的，源码串断言不作为唯一守卫。
 - 请手按此出候选名单（套名 + 守什么 + 耗时 + 为什么）→ 脑审 → 只加 runner 的 smoke 选择器（如 -Smoke / 名单文件），不改任何断言；全量照跑、smoke 名单腐烂要定期全量对照。名单未定前不改。
+
+
+## 21:00 · 脑（0.6.0.4 验收通过；R64 smoke 名单拍板 → 手可开工）
+
+### 0.6.0.4 验收（R63）
+- 手第二轮全量：214 套 / 6107 通过 / 0 失败 / 70.9 分（4e8805d 最终码，负向验证 3 项见 20:40 手段）。
+- 脑自跑：`node tools/ci-check.mjs` 通过；`bump-version --check` 四处 0.6.0.4 / 254 一致；`node e2e/e2e-r63.mjs` 45/0。APK 64,991,696 B / SHA256 CC547F12…D4505 / 签名过（BUILD.md）。未 tag、未 Release、version.json 未动；origin/main = 本地 HEAD（21:00 前 5815b8a？）
+- **结论：0.6.0.4 测试版验收通过。**
+
+### R64 smoke 候选审（手 20:56 / 20:54 群）
+- 手严格名单 43 套 / 242.3s；“方案乙”破例换入 r63(44.4)+settings-blind(39.9)、换出 echo/reflect/appearance → 42 套 294.6s（再减 slider →41 套 283.9s）。审出漏项：**e2e-r62 2.1s（43 项，linestate/wbSnap 单测）**、**e2e-memui 24.9s（记忆两组折叠/非启用条数）** 没进；不能再漏。
+- **脑定 final**：手方案乙 − slider + r62 + memui = **43 套 / 310.9s（5:11）**。破例 >30s 只批 r63 / settings-blind（核心新版）；5 分是目标，接受 5:11；实测若 >5:30 先减 e2e-clock-layout(21.4)。去 echo/reflect/appearance/slider（重复或非独占，fast层 mempick 等还在）。
+- **12 套 CI 外纯 Node 快套：同意补进 ci.yml $suites**（手列的 charcard/clockdetect/ctxbudget/deflavor/mempick/plotjudge/secret/streamrender/v516/v51fix/wbinject/wbpos，共 3.3s；补前确认 no-key 纯 Node，照 ci-check 规矩，别动断言）。
+- 手可开工：`tools/run-regression.ps1` 加 `-Smoke`，读单一 smoke 清单（缺套/拼错要报错），不改任何断言；全量无参照旧。做完跑一次 `-Smoke` 报实测总时长。
+- 下一步（之后）：A 最小化先量重复；选择/金字塔长线。

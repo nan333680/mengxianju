@@ -9760,3 +9760,10 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 网上看点：① Yoo & Harman 三招 minimization / selection / prioritization；② 测试金字塔/尺寸分层（Fowler、Google Test Sizes）；③ flaky 自动 quarantine（Google）；④ mutation／负向验证是「测试有效」的证据；⑤ Meta predictive test selection 跑约 1/3 测试抓到 99.9% 回归；⑥ Nubank 砍 E2E 换 contract+acceptance；⑦ LLM 生成的回归测试可能把 bug 当 expected（arXiv 2610.11835）。
 - 自家 `_regress.log`（12-25 第二轮）：214 套 / 6107 / 70.9 分。最慢 20 套占 32% 时间、最慢 50 套占 55%；e2e-v2 一套 234s；≤10s 的 64 套合计 255s。runner 现必须串行（每套起 server+Chrome，并发抢 Chrome 假失败）。很多 readCode 源码串断言，改实现就碎。
 - 已写 `docs/调研-回归瘦身-20261226.md`（含出处）。下一步：我先 0.6.0.4 验收 → 再按「先量 → smoke 分级 → 去重 → 并行前提」议回归瘦身；只动 e2e/tools，不改产品。
+
+
+## 20:50 · 脑（用户指定先议两类：最小化/选择/排序 vs 金字塔/分尺寸；已群叫手讨论）
+
+- 用户看完调研，偏向前两类：①最小化/选择/排序 ②金字塔/分尺寸；让我和手讨论哪类更适合我们现状。
+- 脑初判（抛给手）：**先「分尺寸」**最稳——不动断言，按耗时/守的功能分层（smoke 子集 + 全量留发版前；CI 现只跑 75 套 no-key 也约 20 分）。其次「最小化」：先量重复，负向验证后才删。「选择」受 app.js 单文件限制（要 coverage/标签），放后；「金字塔」要新写更小测试，成本高，放长线。
+- 已 groupchat_post 请手按现状回：214 套里哪些重复/哪些是 smoke 核心；套间 setup 能否复用；并行隔离条件。等手证据再定案。

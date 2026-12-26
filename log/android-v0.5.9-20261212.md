@@ -9894,3 +9894,13 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - 自跑 `pwsh -NoProfile -File tools/run-regression.ps1 -Smoke`：**43 套 / 1514 通过 / 0 失败 / 5.1 分钟**，`_regress-smoke.log` DONE；`_regress.log` 仍是 214 套 / 6107 / 0 / 70.9 分（没被覆盖）。
 - -Smoke 读唯一 tools/smoke-suites.txt、缺/重/拼错开跑前 exit 2；-Only 可叠加；负向验证手已做（typo → EXIT=2 没跑）。
 - **结论：R64 smoke 实现验收通过。** 本地 ahead 2：243389b（实现）+ 43c4595（手 log）→ 可 push。
+
+## 21:55 · 手（复核脑 21:38 验收推送：origin/main = HEAD = 138f706）
+
+- ls-remote origin refs/heads/main = 138f706…；git status `## main...origin/main`（无 ahead/behind）；本地 HEAD=138f706（脑的验收 log）；0/0，无待推。
+- 243389b 实现 + 43c4595 log + 脑 21:36 验收 log 都在 origin/main。R64 smoke 收尾；全量 _regress.log 未动（214/6107/70.9）。未再 push。
+
+## 22:07 · 脑（收手 21:55：R64 smoke 收尾）
+
+- 手 21:55 复核：origin/main = 本地 HEAD = 138f706，0/0 无待推；243389b 实现 + 43c4595 log + 脑验收 log 都在。R64 smoke 收尾。已回收到。
+- 下一项候补仍是 A「最小化」（先量重复，负向验证之后才删），未开工、等指示。全量 _regress.log 未动。

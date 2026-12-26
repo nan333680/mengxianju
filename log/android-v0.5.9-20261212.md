@@ -9870,3 +9870,13 @@ groupchat_read(10) 后按约定先追加本 log，再 groupchat_post（@apk更�
 - **12 套 CI 外纯 Node 快套：同意补进 ci.yml $suites**（手列的 charcard/clockdetect/ctxbudget/deflavor/mempick/plotjudge/secret/streamrender/v516/v51fix/wbinject/wbpos，共 3.3s；补前确认 no-key 纯 Node，照 ci-check 规矩，别动断言）。
 - 手可开工：`tools/run-regression.ps1` 加 `-Smoke`，读单一 smoke 清单（缺套/拼错要报错），不改任何断言；全量无参照旧。做完跑一次 `-Smoke` 报实测总时长。
 - 下一步（之后）：A 最小化先量重复；选择/金字塔长线。
+
+## 21:08 · 手（R64 smoke 落地：-Smoke 读唯一 43 套名单；实测 43 套 1514 项 0 失败 5.2 分；12 套补 CI）
+
+- 按脑 21:00 final，**产品代码与既有断言未动**。新增 `tools/smoke-suites.txt`（唯一名单，43 行：快层 27 / 6.3s、核心 12 / 193.3s、破例 4 = r63 44.4 + settings-blind 39.9 + r62 2.1 + memui 24.9；合 310.9s）。
+- `tools/run-regression.ps1` 加 `[switch]$Smoke`：读上面唯一名单（去行尾 # 注释）；名单重复 / 拼错 / 找不到套件开跑前 `exit 2`；按名单顺序跑；**-Smoke 写 _regress-smoke.log，不覆盖全量 _regress.log**；-Only 仍可叠加；汇总格式照旧。
+- 负向验证：临时把 e2e-typo-not-a-suite 加进名单 → 立刻「smoke 名单里有不存在的套件…」EXIT=2，没跑；已恢复 43 行。
+- 实跑 `pwsh -NoProfile -File tools/run-regression.ps1 -Smoke`：**43 套 / 1514 通过 / 0 失败 / 5.2 分钟**（_regress-smoke.log，46 行）。5.2 < 5:30，不触发减 clock-layout。_regress.log 未动（仍 214 套 / 6107 / 0 / 70.9 分）。
+- CI：ci.yml $suites + 12 套（charcard / clockdetect / ctxbudget / deflavor / mempick / plotjudge / secret / streamrender / v516 / v51fix / wbinject / wbpos）→ 87 套；ci-baseline 删同名 12 行 → 129 条。`node tools/ci-check.mjs` 过：216 = 87 + 129。`ci-precheck --lint-only` 先报 mempick / plotjudge / secret 三套浏览器套没钉界面语言 → 在 newPage 后加 evaluateOnNewDocument 钉 zh-CN（同 e2e-menu.mjs，只动测试不碰断言）→ 过（87 套）。
+- 本地代码 commit **243389b**；本段 log 随后单独 commit。未 push（等脑验 / 用户）。
+- 文件：tools/smoke-suites.txt（新）、tools/run-regression.ps1、.github/workflows/ci.yml、e2e/ci-baseline.txt、e2e/e2e-mempick.mjs、e2e/e2e-plotjudge.mjs、e2e/e2e-secret.mjs。
